@@ -39,8 +39,9 @@ const rowAmount = (r: ImportRow) => (r.proposed?.entries ?? []).filter((e) => e.
 // `then`: the sort before this one, kept for rows equal by this one (decision 157). Array.sort
 // keeps the order of equal rows, so sorting by the earlier one first does it.
 function sortRows(rows: ImportRow[], key: SortKey, desc: boolean, then?: { key: SortKey; desc: boolean }): ImportRow[] {
-  if (then && then.key !== key && then.key !== 'file') rows = sortRows(rows, then.key, then.desc);
+  // As in the file: the order the rows were read in, whatever the sort before it was.
   if (key === 'file') return rows;
+  if (then && then.key !== key && then.key !== 'file') rows = sortRows(rows, then.key, then.desc);
   const by = (a: ImportRow, b: ImportRow): number => {
     if (key === 'date') {
       const x = a.proposed?.occurred_on, y = b.proposed?.occurred_on;
