@@ -3,7 +3,7 @@ import { DateInput } from '@mantine/dates';
 import { modals } from '@mantine/modals';
 import dayjs from 'dayjs';
 import { notifications } from '@mantine/notifications';
-import { IconCheck, IconFile, IconFileTypePdf, IconMail, IconPencil, IconPhoto, IconPlus, IconRepeat, IconTrash, IconX } from '@tabler/icons-react';
+import { IconCheck, IconSearch, IconFile, IconFileTypePdf, IconMail, IconPencil, IconPhoto, IconPlus, IconRepeat, IconTrash, IconX } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -606,6 +606,8 @@ export function Tasks() {
   const setSort = (k: SortKey) => { if (k !== sort) setThen(sort); setSortKey(k); };
   const [state, setState] = useState<'open' | 'done' | 'all'>('open');
   const [filters, setFilters] = useState<TaskFilter[]>([]);
+  // Search (decision 214): words in the subject, the text, who it is with, what it is about, who opened it.
+  const [query, setQuery] = useState('');
   const canDelete = useCanDelete();
   const [adding, setAdding] = useState(false);
   const [created, setCreated] = useState<{ task: OfficeTask; to: Assignee[] } | null>(null);
@@ -634,7 +636,11 @@ export function Tasks() {
     { value: 'mine', label: 'אצלי' }, { value: 'sent', label: 'שפתחתי' },
     ...[...counts].map(([k, n]) => ({ value: k, label: `${dir.nameOf(toAssignee(k))} (${n})` })).sort((a, b) => a.label.localeCompare(b.label, 'he')),
   ];
-  const shown = sortTasks(filterTasks(pool.filter((t) => state === 'all' || (state === 'done') === (t.status === 'done')), filters, me),
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const haystack = (t: OfficeTask) => [t.subject, t.body, ...t.office_task_assignees.map(dir.nameOf), ...t.office_task_links.map(dir.linkName),
+    dir.users.get(t.created_by)?.display_name].filter(Boolean).join(' ').toLowerCase();
+  const searched = (t: OfficeTask) => !words.length || words.every((w) => haystack(t).includes(w));
+  const shown = sortTasks(filterTasks(pool.filter((t) => (state === 'all' || (state === 'done') === (t.status === 'done')) && searched(t)), filters, me),
     sort, dir.nameOf, { trigger: dir.trigRank, category: dir.catRank }, thenSort);
   // Deleting the done tasks shown (after the filters), those the viewer may delete.
   const removeDone = () => {
@@ -679,6 +685,8 @@ export function Tasks() {
         <Text size="sm" c="dimmed">{shown.length} {questions ? 'שאלות' : 'משימות'}</Text>
         {state === 'done' && shown.some(canDelete) && <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={removeDone}>מחיקת המשימות שטופלו ({shown.filter(canDelete).length})</Button>}
       </Group>
+      <TextInput placeholder={questions ? 'חיפוש בשאלות: מילה מהשאלה, שם, לקוח, נכס…' : 'חיפוש במשימות: מילה מהנושא או מהתוכן, שם, לקוח, נכס…'} leftSection={<IconSearch size={16} />}
+        value={query} onChange={(e) => setQuery(e.currentTarget.value)} maw={520} rightSection={query ? <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => setQuery('')} aria-label="ניקוי"><IconX size={14} /></ActionIcon> : null} />
       <TaskFilters filters={filters} setFilters={setFilters} choices={choices} />
       {tasks.error && <Alert color="red">{(tasks.error as Error).message}</Alert>}
       {created && (
