@@ -65,7 +65,20 @@ function useDirectory() {
   const properties = useProperties();
   const cats = useTaskCategories();
   const trigs = useLabelList('task_triggers');
+  // Cities and projects a task can be about (decision 213).
+  const places = useQuery({
+    queryKey: ['task-places'], staleTime: 10 * 60_000,
+    queryFn: async () => {
+      const [c, p] = await Promise.all([
+        supabase.from('cities').select('id, name_he').order('name_he'),
+        supabase.from('projects').select('id, name, city:cities(name_he)').order('name'),
+      ]);
+      return { cities: must(c) as { id: string; name_he: string }[], projects: must(p) as unknown as { id: string; name: string; city: { name_he: string } | null }[] };
+    },
+  });
   return useMemo(() => {
+    const cityName = new Map((places.data?.cities ?? []).map((c) => [c.id, c.name_he]));
+    const project = new Map((places.data?.projects ?? []).map((p) => [p.id, p]));
     const users = new Map((people.data ?? []).map((p) => [p.user_id, p]));
     const parties = new Map<string, { name: string; email: string | null }>();
     for (const c of clients.data ?? []) parties.set(c.id, { name: c.display_name, email: c.email ?? null });
@@ -75,8 +88,12 @@ function useDirectory() {
       (a.user_id ? users.get(a.user_id)?.display_name : a.party_id ? parties.get(a.party_id)?.name : null) ?? 'לא ידוע';
     const emailOf = (a: Assignee) => (a.user_id ? users.get(a.user_id)?.email : a.party_id ? parties.get(a.party_id)?.email : null) ?? null;
     const linkName = (l: TaskLink) => l.kind === 'country' ? `מדינה: ${COUNTRY_HE[l.country_code as keyof typeof COUNTRY_HE] ?? l.country_code}`
+      : l.kind === 'city' ? `עיר: ${cityName.get(l.entity_id ?? '') ?? ''}`
+      : l.kind === 'project' ? `פרויקט: ${project.get(l.entity_id ?? '')?.name ?? ''}`
       : l.kind === 'property' ? `נכס ${props.get(l.entity_id ?? '') ?? ''}` : `${l.kind === 'client' ? 'לקוח' : 'איש קשר'} ${parties.get(l.entity_id ?? '')?.name ?? ''}`;
-    const linkPath = (l: TaskLink) => l.kind === 'property' ? `/properties/${l.entity_id}` : l.kind === 'client' ? `/clients/${l.entity_id}` : l.kind === 'contact' ? `/contacts/${l.entity_id}` : null;
+    const linkPath = (l: TaskLink) => l.kind === 'city' ? `/properties?city=${encodeURIComponent(cityName.get(l.entity_id ?? '') ?? '')}`
+      : l.kind === 'project' ? `/properties?project=${encodeURIComponent(project.get(l.entity_id ?? '')?.name ?? '')}`
+      : l.kind === 'property' ? `/properties/${l.entity_id}` : l.kind === 'client' ? `/clients/${l.entity_id}` : l.kind === 'contact' ? `/contacts/${l.entity_id}` : null;
     // Who a task can be with: users (staff, management, client users), and clients without a login.
     const staffUsers = (people.data ?? []).filter((p) => !p.client_party_id);
     const clientUsers = (people.data ?? []).filter((p) => p.client_party_id);
@@ -91,6 +108,8 @@ function useDirectory() {
       { group: 'נכסים', items: (properties.data ?? []).map((p) => ({ value: `property:${p.id}`, label: propertyTitle(p) })) },
       { group: 'אנשי קשר', items: (contacts.data ?? []).map((c) => ({ value: `contact:${c.id}`, label: c.display_name })) },
       { group: 'מדינות', items: COUNTRIES.map((c) => ({ value: `country:${c}`, label: COUNTRY_HE[c] })) },
+      { group: 'ערים', items: (places.data?.cities ?? []).map((c) => ({ value: `city:${c.id}`, label: c.name_he })) },
+      { group: 'פרויקטים', items: (places.data?.projects ?? []).map((p) => ({ value: `project:${p.id}`, label: `${p.name}${p.city ? ` (${p.city.name_he})` : ''}` })) },
     ];
     const catList = cats.data ?? [];
     const catLabel = (id: string | null | undefined) => catList.find((c) => c.id === id)?.label ?? null;
@@ -101,7 +120,7 @@ function useDirectory() {
     const trigRank = (id: string | null | undefined) => { const i = trList.findIndex((c) => c.id === id); return i < 0 ? 9999 : i; };
     const trigOptions = trList.map((c) => ({ value: c.id, label: c.label }));
     return { nameOf, emailOf, linkName, linkPath, assigneeOptions, linkOptions, users, catLabel, catRank, catOptions, trigLabel, trigRank, trigOptions };
-  }, [people.data, clients.data, contacts.data, properties.data, cats.data, trigs.data, access.isClient]);
+  }, [people.data, clients.data, contacts.data, properties.data, cats.data, trigs.data, places.data, access.isClient]);
 }
 type Directory = ReturnType<typeof useDirectory>;
 
@@ -214,7 +233,7 @@ function TaskForm({ dir, task, question = task?.kind === 'question', onClose, on
           </Group>
           <TaskFiles files={v.kept} onRemove={(f) => setV({ ...v, kept: v.kept.filter((x) => x !== f) })} />
         </div>
-        <MultiSelect label="קשור ל" placeholder="לקוחות, נכסים, אנשי קשר, מדינות" searchable clearable data={dir.linkOptions} value={v.links}
+        <MultiSelect label="קשור ל" placeholder="לקוחות, נכסים, אנשי קשר, מדינות, ערים, פרויקטים" searchable clearable data={dir.linkOptions} value={v.links}
           onChange={(x) => setV({ ...v, links: x })} nothingFoundMessage="לא נמצא" limit={60} />
         <MultiSelect label={question ? 'לשאול את' : 'לטיפול של'} required={question} placeholder="עובד, מנהל או לקוח" searchable clearable data={dir.assigneeOptions} value={v.assignees}
           onChange={(x) => setV({ ...v, assignees: x })} nothingFoundMessage="לא נמצא" limit={60}
