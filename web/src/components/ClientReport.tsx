@@ -1,7 +1,7 @@
 import { Alert, Box, Button, Group, Loader, Modal, SegmentedControl, Stack, Table, Text, TextInput, Title } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
 import { notifications } from '@mantine/notifications';
-import { IconBrandWhatsapp, IconDownload } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconDownload, IconFileTypePdf } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { useMemo, useRef, useState } from 'react';
 import { ACCOUNT_KIND_HE, categoryLabel, CURRENCY_SIGN } from '../lib/format';
@@ -62,11 +62,18 @@ export function ClientReport({ partyId, name, conversationId, canSend, onClose, 
     }
     return doc.output('blob');
   }
-  async function download() {
+  // The PDF itself before sending: opened in a new tab to look at, or saved.
+  async function download(open: boolean) {
+    // The tab opens on the click itself, or the browser blocks it.
+    const tab = open ? window.open('', '_blank') : null;
     setBusy('download');
     try {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(await pdf()); a.download = fileName; a.click();
+      const url = URL.createObjectURL(await pdf());
+      if (tab) tab.location.href = url;
+      else { const a = document.createElement('a'); a.href = url; a.download = fileName; a.click(); }
+    } catch (e) {
+      tab?.close();
+      notifications.show({ color: 'red', title: 'הפקת ה-PDF נכשלה', message: (e as Error).message });
     } finally { setBusy(null); }
   }
   async function send() {
@@ -95,7 +102,11 @@ export function ClientReport({ partyId, name, conversationId, canSend, onClose, 
           <DateInput label="עד תאריך" valueFormat="DD.MM.YYYY" value={to} onChange={(x) => x && setTo(dayjs(x).format('YYYY-MM-DD'))} w={140} />
           <SegmentedControl value={level} onChange={(x) => setLevel(x as typeof level)} data={[{ value: 'summary', label: 'סיכום לפי חודש' }, { value: 'detail', label: 'כל השורות' }]} />
         </Group>
-        <Text size="sm" fw={600}>תצוגה מקדימה</Text>
+        <Group justify="space-between"><Text size="sm" fw={600}>תצוגה מקדימה</Text>
+          <Group gap="xs">
+            <Button size="xs" variant="default" leftSection={<IconFileTypePdf size={14} />} loading={busy === 'download'} disabled={loading || !!busy || !statements.length} onClick={() => download(true)}>צפייה ב-PDF</Button>
+            <Button size="xs" variant="light" leftSection={<IconDownload size={14} />} loading={busy === 'download'} disabled={loading || !!busy || !statements.length} onClick={() => download(false)}>הורדת PDF</Button>
+          </Group></Group>
         <Box style={{ border: '1px solid #dee2e6', maxHeight: '55vh', overflow: 'auto', background: '#f1f3f5', padding: 8 }}>
           {loading ? <Group justify="center" p="xl"><Loader size="sm" /></Group> : (
             <div ref={preview} dir="rtl" style={{ width: 760, margin: '0 auto', background: '#fff', padding: 28, fontFamily: 'Heebo, Arial, sans-serif', color: '#212529' }}>
@@ -133,7 +144,8 @@ export function ClientReport({ partyId, name, conversationId, canSend, onClose, 
         {!canSend && <Alert color="orange">הלקוח לא כתב ב-24 השעות האחרונות: וואטסאפ מאפשר לשלוח קובץ רק אחרי שהוא כותב (אפשר לשלוח לו תבנית קודם). אפשר להוריד את הקובץ.</Alert>}
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>ביטול</Button>
-          <Button variant="light" leftSection={<IconDownload size={16} />} loading={busy === 'download'} disabled={loading || !!busy} onClick={download}>הורדת PDF</Button>
+          <Button variant="default" leftSection={<IconFileTypePdf size={16} />} loading={busy === 'download'} disabled={loading || !!busy || !statements.length} onClick={() => download(true)}>צפייה ב-PDF</Button>
+          <Button variant="light" leftSection={<IconDownload size={16} />} loading={busy === 'download'} disabled={loading || !!busy || !statements.length} onClick={() => download(false)}>הורדת PDF</Button>
           <Button color="green" leftSection={<IconBrandWhatsapp size={16} />} loading={busy === 'send'} disabled={loading || !!busy || !canSend || !statements.length} onClick={send}>שליחה ללקוח בוואטסאפ</Button>
         </Group>
       </Stack>
