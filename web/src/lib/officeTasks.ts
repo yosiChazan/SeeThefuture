@@ -14,7 +14,7 @@ const PRIORITY_RANK: Record<Priority, number> = { high: 0, medium: 1, low: 2 };
 const FIELD_HE: Record<string, string> = { subject: 'הנושא', body: 'התוכן', priority: 'העדיפות', trigger_kind: 'הטריגר', trigger: 'הטריגר', category: 'הקטגוריה' };
 
 export interface Assignee { id?: string; user_id: string | null; party_id: string | null }
-export interface TaskLink { id?: string; kind: 'client' | 'property' | 'contact' | 'country'; entity_id: string | null; country_code: string | null }
+export interface TaskLink { id?: string; kind: 'client' | 'property' | 'contact' | 'country' | 'city' | 'project'; entity_id: string | null; country_code: string | null }
 export interface OfficeTask {
   id: string; created_by: string; created_at: string; updated_at: string; trigger_id: string | null; subject: string; body: string | null;
   priority: Priority; status: TaskStatus; kind?: 'task' | 'question'; files?: string[]; category_id?: string | null; series_id?: string | null; occurrence_on?: string | null; office_task_assignees: Assignee[]; office_task_links: TaskLink[];
