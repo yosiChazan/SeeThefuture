@@ -12,7 +12,8 @@ import type { Currency } from '../lib/types';
 
 // A client's statement from the chat (SPEC decision 208): dates and a level (a line per month, or
 // every entry), a preview, and then it goes to the client as a PDF in WhatsApp, or is downloaded.
-// The PDF is a picture of the preview, so it looks exactly as shown.
+// The PDF is a picture of the preview, so it looks exactly as shown. It carries no name or mark of
+// the company (decision 208): a statement of the client's account, nothing more.
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 const monthHe = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
@@ -50,6 +51,7 @@ export function ClientReport({ partyId, name, conversationId, canSend, onClose, 
     const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
     const canvas = await html2canvas(preview.current!, { scale: 2, backgroundColor: '#ffffff' });
     const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    doc.setProperties({ title: 'דוח חשבון', author: '', creator: '', subject: '', keywords: '' });   // no company name in the file either
     const w = 190, pageH = 277;
     const pxPerMm = canvas.width / w;
     const slice = Math.floor(pageH * pxPerMm);
@@ -112,7 +114,6 @@ export function ClientReport({ partyId, name, conversationId, canSend, onClose, 
             <div ref={preview} dir="rtl" style={{ width: 760, margin: '0 auto', background: '#fff', padding: 28, fontFamily: 'Heebo, Arial, sans-serif', color: '#212529' }}>
               <Group justify="space-between" align="flex-start">
                 <div><Title order={3}>דוח חשבון</Title><Text size="sm">{name}</Text></div>
-                <div style={{ textAlign: 'left' }}><Text size="sm" fw={700}>See the Future LTD</Text><Text size="xs" c="dimmed">לראות את העתיד</Text></div>
               </Group>
               <Text size="sm" mt={6} mb="md">תקופה: {d(from)} – {d(to)} · הופק {dayjs().format('DD.MM.YYYY')}</Text>
               {!statements.length && <Text c="dimmed">אין תנועות בתקופה.</Text>}
