@@ -21,6 +21,9 @@ import { useMe } from '../components/ManualTopics';
 // entered as a sum with a date, then divided: to clients (posted to their accounts) and to
 // the office's fees. What Gershon should hold = received − sent to us.
 
+// The holder's name as the box is called ("קופת גרשון" → גרשון, "קופת אופיר" → אופיר), for the texts
+// that name who holds the money.
+const holderOf = (b: Box) => b.name.replace(/^קופ[תה]\s*/, '');
 interface Box { id: string; name: string; country_code: Country | null; holder_party_id: string | null; linked_manager_ids: string[]; is_office: boolean; notes: string | null; position: number }
 const CURRENCIES: Currency[] = ['UAH', 'USD', 'EUR', 'ILS', 'RON', 'GEL'];
 
@@ -65,7 +68,7 @@ function useAuto(box: Box | null, names: Map<string, string>) {
       for (const r of rows) {
         const fx = r.transactions.category === 'fx';
         const who = fx ? 'המרות' : r.accounts.holder_party_id === box!.holder_party_id
-          ? (r.accounts.kind === 'rent_pool' ? 'שכירות מירח אצל גרשון' : 'קופה אצל גרשון: מהדוחות ומכרטיסי הנכסים')
+          ? (r.accounts.kind === 'rent_pool' ? `שכירות מירח אצל ${holderOf(box!)}` : `קופה אצל ${holderOf(box!)}: מהדוחות ומכרטיסי הנכסים`)
           : `${names.get(r.accounts.holder_party_id) ?? 'מנהל'}, מהדוחות`;
         const k = `${who}|${r.currency}`;
         const a = m.get(k) ?? m.set(k, { who, currency: r.currency, amount: 0, fx }).get(k)!;
@@ -161,7 +164,7 @@ function SendToOffice({ box, onClose }: { box: Box; onClose: () => void }) {
     onClose();
   }
   return (
-    <Modal opened onClose={onClose} title="גרשון העביר אלינו" size="md">
+    <Modal opened onClose={onClose} title={`${holderOf(box)} העביר אלינו`} size="md">
       <Stack>
         <DateInput label="תאריך" required value={v.on} onChange={(d) => setV({ ...v, on: d ? dayjs(d).format('YYYY-MM-DD') : null })} valueFormat="DD.MM.YYYY" />
         <Group gap="xs" wrap="nowrap" align="flex-end">
@@ -169,7 +172,7 @@ function SendToOffice({ box, onClose }: { box: Box; onClose: () => void }) {
           <Select w={90} data={CURRENCIES} value={v.currency} allowDeselect={false} onChange={(x) => x && setV({ ...v, currency: x as Currency })} />
         </Group>
         {withRate && <NumberInput label={`שער: כמה גריבנה ל-1 ${v.currency}`} decimalScale={4} min={0} value={v.rate} onChange={(x) => setV({ ...v, rate: x === '' ? '' : Number(x) })}
-          description="עם שער: החלק של כל לקוח מומר מהגריבנה שלו אצל גרשון ומועבר לו. בלי שער: משלמים ממה שכבר יש ללקוח במטבע הזה" />}
+          description={`עם שער: החלק של כל לקוח מומר מהגריבנה שלו אצל ${holderOf(box)} ומועבר לו. בלי שער: משלמים ממה שכבר יש ללקוח במטבע הזה`} />}
         <TextInput label="פירוט (לא חובה)" value={v.notes} onChange={(e) => setV({ ...v, notes: e.currentTarget.value })} />
         {error && <Alert color="red">{error}</Alert>}
         <Group justify="flex-end"><Button variant="default" onClick={onClose}>ביטול</Button><Button onClick={save} loading={busy} disabled={!v.on || !v.amount}>שמירה</Button></Group>
@@ -202,7 +205,7 @@ function Divide({ box, sum, left, onClose }: { box: Box; sum: CashMovement; left
         .in('beneficiary_party_id', clientIds).in('kind', rate ? ['manager_cash'] : ['manager_cash', 'rent_pool']).eq('currency', from)) as unknown as
         { id: string; kind: string; beneficiary_party_id: string; holder_party_id: string; holder: { display_name: string }; entries: { amount: number; transactions: { status: string } }[] }[];
       return rows.filter((a) => (a.kind === 'manager_cash' && (box.linked_manager_ids.includes(a.holder_party_id) || a.holder_party_id === box.holder_party_id)) || (a.kind === 'rent_pool' && a.holder_party_id === box.holder_party_id))
-        .map((a) => ({ id: a.id, client: a.beneficiary_party_id, label: a.holder_party_id === box.holder_party_id ? (a.kind === 'rent_pool' ? 'שכירות מירח אצל גרשון' : 'קופה אצל גרשון') : `קופה אצל ${a.holder.display_name}`,
+        .map((a) => ({ id: a.id, client: a.beneficiary_party_id, label: a.holder_party_id === box.holder_party_id ? (a.kind === 'rent_pool' ? `שכירות מירח אצל ${holderOf(box)}` : `קופה אצל ${holderOf(box)}`) : `קופה אצל ${a.holder.display_name}`,
           balance: Math.round(a.entries.filter((e) => e.transactions.status === 'posted').reduce((x, e) => x + Number(e.amount), 0) * 100) / 100 }))
         .sort((a, b) => b.balance - a.balance);
     },
@@ -243,7 +246,7 @@ function Divide({ box, sum, left, onClose }: { box: Box; sum: CashMovement; left
     <Modal opened onClose={onClose} title={`חלוקה של ${money(-Number(sum.amount), sum.currency as Currency)} מ-${date(sum.occurred_on)}`} size="xl">
       <Stack>
         <Text size="sm" c="dimmed">נשאר לחלק: {money(left, sum.currency as Currency)}. {rate
-          ? `לקוח: הגריבנה שלו אצל גרשון מומרת בשער ${rate} (המרה בכרטיס שלו), והסכום ב-${sum.currency} מועבר לחשבון הבנק שלו. מה שהומר מעבר לסכום נשאר לו ב-${sum.currency} (מינוס = חייב לקופה).`
+          ? `לקוח: הגריבנה שלו אצל ${holderOf(box)} מומרת בשער ${rate} (המרה בכרטיס שלו), והסכום ב-${sum.currency} מועבר לחשבון הבנק שלו. מה שהומר מעבר לסכום נשאר לו ב-${sum.currency} (מינוס = חייב לקופה).`
           : 'לקוח: הסכום יורד מהכסף שלו בקופה ונרשם בכרטיס שלו כהעברה לחשבון הבנק שלו.'} המשרד: עמלות שהמשרד לקח.</Text>
         {parts.map((p, i) => {
           const acc = accountFor(p);
@@ -359,10 +362,10 @@ export function CashBoxes() {
                   {s.fromManagers.map((f) => <Text key={f.who} size="xs" c="dimmed">{f.who}: {money(f.amount, cur(s.currency))}</Text>)}</Paper>
                 {s.converted !== 0 && <Paper withBorder p="sm"><Text size="sm" c="dimmed">{convLabel(s)}</Text><Text fw={700} fz={22}>{money(s.converted, cur(s.currency))}</Text>
                   <Text size="xs" c="dimmed">{s.converted < 0 ? 'גריבנה של לקוחות שהומרה לפני העברה אליהם' : 'מהגריבנה של הלקוחות, לפני ההעברה אליהם'}</Text>
-                  {s.residual !== 0 && <Text size="xs" c="dimmed">מזה נשאר ללקוחות כיתרה מול גרשון (נספר בקופה): {money(s.residual, cur(s.currency))}</Text>}</Paper>}
-                <Paper withBorder p="sm"><Text size="sm" c="dimmed">{linked ? 'גרשון העביר אלינו' : 'הועבר למשרד'}</Text><Text fw={700} fz={22}>{money(s.sentToOffice, cur(s.currency))}</Text>
+                  {s.residual !== 0 && <Text size="xs" c="dimmed">מזה נשאר ללקוחות כיתרה מול {holderOf(box)} (נספר בקופה): {money(s.residual, cur(s.currency))}</Text>}</Paper>}
+                <Paper withBorder p="sm"><Text size="sm" c="dimmed">{linked ? `${holderOf(box)} העביר אלינו` : 'הועבר למשרד'}</Text><Text fw={700} fz={22}>{money(s.sentToOffice, cur(s.currency))}</Text>
                   {s.toClients > 0 && <Text size="xs" c="dimmed">ועוד ישירות ללקוחות: {money(s.toClients, cur(s.currency))}</Text>}</Paper>
-                <Paper withBorder p="sm" bg="blue.0"><Text size="sm" c="dimmed">{linked ? 'אמור להיות אצל גרשון' : 'אמור להיות בקופה'}</Text><Text fw={700} fz={22}>{money(s.expected, cur(s.currency))}</Text>
+                <Paper withBorder p="sm" bg="blue.0"><Text size="sm" c="dimmed">{linked ? `אמור להיות אצל ${holderOf(box)}` : 'אמור להיות בקופה'}</Text><Text fw={700} fz={22}>{money(s.expected, cur(s.currency))}</Text>
                   <Text size="xs" c="dimmed">{s.converted ? 'התקבל, ± המרות, פחות מה שהועבר אלינו וללקוחות' : 'התקבל פחות מה שהועבר אלינו וללקוחות'}</Text></Paper>
                 <Paper withBorder p="sm"><Text size="sm" c="dimmed">אחרי הוצאות ותנועות אחרות</Text><Text fw={700} fz={22}>{money(s.balance, cur(s.currency))}</Text>
                   <Text size="xs" c="dimmed">{s.others ? `כולל ${money(s.others, cur(s.currency))}` : 'אין הוצאות שנרשמו'}</Text></Paper>
@@ -374,8 +377,8 @@ export function CashBoxes() {
 
           {!box.is_office && <Paper withBorder p="md">
             <Group justify="space-between" mb="sm">
-              <Title order={4}>{linked ? 'מה גרשון העביר אלינו, ולאן זה הלך' : 'העברות למשרד'} ({sent.length})</Title>
-              {canWrite && <Button size="xs" leftSection={<IconPlus size={14} />} onClick={() => setSending(true)}>{linked ? 'גרשון העביר אלינו' : 'העברה למשרד'}</Button>}
+              <Title order={4}>{linked ? `מה ${holderOf(box)} העביר אלינו, ולאן זה הלך` : 'העברות למשרד'} ({sent.length})</Title>
+              {canWrite && <Button size="xs" leftSection={<IconPlus size={14} />} onClick={() => setSending(true)}>{linked ? `${holderOf(box)} העביר אלינו` : 'העברה למשרד'}</Button>}
             </Group>
             {!sent.length ? <Text size="sm" c="dimmed">עוד לא נרשם.</Text> : (
               <Stack gap="sm">
@@ -423,7 +426,7 @@ export function CashBoxes() {
             )}
           </Paper>}
 
-          {linked && box && !box.is_office && <FinalBalance box={box} names={names} />}
+          {linked && box && !box.is_office && box.country_code === 'UA' && <FinalBalance box={box} names={names} />}
           {box?.is_office && <OfficeAtManagers />}
           {box?.is_office && <OfficeByCity />}
 
@@ -492,7 +495,7 @@ function BoxGlance({ box, names }: { box: Box; names: Map<string, string> }) {
                 <Table.Tr><Table.Td>התקבל מהמנהלים</Table.Td><Table.Td ta="left">{money(s.received, c)}</Table.Td></Table.Tr>
                 {s.converted !== 0 && <Table.Tr><Table.Td>{convLabel(s)}</Table.Td><Table.Td ta="left">{money(s.converted, c)}</Table.Td></Table.Tr>}
                 {s.toClients !== 0 && <Table.Tr><Table.Td>הועבר ישירות ללקוחות</Table.Td><Table.Td ta="left">{money(-s.toClients, c)}</Table.Td></Table.Tr>}
-                {s.residual !== 0 && <Table.Tr><Table.Td c="dimmed">· מזה יתרות לקוחות מול גרשון מההמרות (נספרות)</Table.Td><Table.Td ta="left" c="dimmed">{money(s.residual, c)}</Table.Td></Table.Tr>}
+                {s.residual !== 0 && <Table.Tr><Table.Td c="dimmed">· מזה יתרות לקוחות מול {holderOf(box)} מההמרות (נספרות)</Table.Td><Table.Td ta="left" c="dimmed">{money(s.residual, c)}</Table.Td></Table.Tr>}
                 <Table.Tr><Table.Td>הועבר אלינו</Table.Td><Table.Td ta="left">{money(s.sentToOffice, c)}</Table.Td></Table.Tr>
                 <Table.Tr><Table.Td c="dimmed">· מזה ללקוחות</Table.Td><Table.Td ta="left" c="dimmed">{money(toClients, c)}</Table.Td></Table.Tr>
                 <Table.Tr><Table.Td c="dimmed">· מזה עמלות למשרד</Table.Td><Table.Td ta="left" c="dimmed">{money(fees, c)}</Table.Td></Table.Tr>
@@ -640,7 +643,7 @@ function ByClient({ box, currency, names }: { box: Box; currency: string; names:
       return [...m].map(([id, v]) => ({ id, in: Math.round(v.in * 100) / 100, out: Math.round(v.out * 100) / 100, net: Math.round((v.in + v.out) * 100) / 100 }));
     },
   });
-  const nameOf = (id: string) => names.get(id) ?? (id === box.holder_party_id ? 'גרשון' : '—');
+  const nameOf = (id: string) => names.get(id) ?? (id === box.holder_party_id ? `${holderOf(box)}` : '—');
   const val = (r: { id: string; in: number; out: number; net: number }, k: typeof sort.key) => (k === 'name' ? nameOf(r.id) : r[k]);
   const cmp = (a: { id: string; in: number; out: number; net: number }, b: typeof a, k: typeof sort.key, desc: boolean) => {
     const x = val(a, k), y = val(b, k);
