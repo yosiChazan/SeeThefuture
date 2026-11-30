@@ -1,7 +1,7 @@
 import { AppShell, Badge, Burger, Button, Group, Image, NavLink, ScrollArea, Stack, Text, Tooltip } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
-  IconAddressBook, IconBuildingCommunity, IconChecklist, IconFileImport, IconFileText, IconHome, IconLogout, IconMessages, IconSettings, IconSignature, IconUserShield, IconUsers, IconChartBar, IconCash, IconListCheck } from '@tabler/icons-react';
+  IconAddressBook, IconBuildingCommunity, IconChecklist, IconFileImport, IconFileText, IconHome, IconLogout, IconMessages, IconSettings, IconSignature, IconUserShield, IconUsers, IconChartBar, IconCash, IconListCheck, IconInbox } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Navigate, NavLink as RouterLink, Outlet, useLocation } from 'react-router-dom';
 import { useAccess } from '../lib/access';
@@ -16,6 +16,7 @@ const NAV = [
   { to: '/contacts', label: 'אנשי קשר', icon: IconAddressBook },
   { to: '/leases', label: 'חוזי שכירות', icon: IconSignature },
   { to: '/intake', label: 'קליטת דוחות', icon: IconFileImport },
+  { to: '/doc-inbox', label: 'תיבת מסמכים', icon: IconInbox },
   { to: '/completeness', label: 'השלמת פרטים', icon: IconChecklist },
   { to: '/stats', label: 'סטטיסטיקות', icon: IconChartBar },
   { to: '/cash', label: 'קופות', icon: IconCash },
