@@ -9,6 +9,7 @@ import { idNumberOf, RELATION_HE, useClients, usePartyLinks, type ClientRow } fr
 import { COUNTRY_HE } from '../lib/format';
 import type { Country } from '../lib/types';
 import { Phones } from '../components/Phone';
+import { ExportButtons } from '../components/ExportButtons';
 
 // Countries come from the client's properties; parties themselves span countries.
 const countriesOf = (c: ClientRow) => [...new Set(c.ownerships.map((o) => o.property?.country_code).filter((x): x is Country => !!x))];
@@ -88,7 +89,15 @@ export function Clients() {
       </Group>
       <QueryState q={q}>{() => (
         <Paper withBorder p="sm">
-          <Text size="sm" c="dimmed" mb="xs">{rows.length} לקוחות</Text>
+          <Group justify="space-between" mb="xs">
+            <Text size="sm" c="dimmed">{rows.length} לקוחות</Text>
+            {/* The list as filtered and sorted (decision 215). */}
+            <ExportButtons title="לקוחות" subtitle={[country !== 'all' ? COUNTRY_HE[country as Country] : 'כל המדינות', search.trim() && `חיפוש: ${search.trim()}`].filter(Boolean).join(' · ')}
+              headers={['שם פרטי', 'שם משפחה', 'ת.ז.', 'מדינות', 'נכסים', 'טלפון', 'מייל', 'כתובת', 'שותפים']}
+              rows={() => rows.map((c) => [c.first_name ?? (c.last_name ? '' : c.display_name), c.last_name ?? '', idNumberOf(c) ?? '', countriesOf(c).map((x) => COUNTRY_HE[x]).join(', '),
+                propertyCount(c) || '', [c.phone, ...(c.extra_phones ?? []).map((x) => x.phone)].filter(Boolean).join(', '), c.email ?? '', c.address ?? '',
+                (membersOf.get(c.id) ?? []).map((m) => `${m.relation}: ${m.name}`).join(', ')])} />
+          </Group>
           <Table.ScrollContainer minWidth={1100}>
             <Table striped highlightOnHover verticalSpacing="xs">
               <Table.Thead>

@@ -8,6 +8,7 @@ import { CountryBadge, CountryFilter, QueryState, SortHeader, StatusBadge } from
 import { buildingLabel, COUNTRY_HE, currentLease, currentManager, money, owners, projectOf, STATUS_HE } from '../lib/format';
 import type { Property } from '../lib/types';
 import { useProperties } from '../lib/queries';
+import { ExportButtons } from '../components/ExportButtons';
 
 // Sorting by a column (like the clients list, SPEC decision 73): a click sorts A–Z / 1–∞,
 // a second click reverses. Empty values stay at the bottom either way. Rent is sorted by
@@ -104,7 +105,15 @@ export function Properties() {
       </Group>
       <QueryState q={q}>{() => (
         <Paper withBorder p="sm">
-          <Text size="sm" c="dimmed" mb="xs">{rows.length} נכסים</Text>
+          <Group justify="space-between" mb="xs">
+            <Text size="sm" c="dimmed">{rows.length} נכסים</Text>
+            {/* The list as filtered and sorted (decision 215). */}
+            <ExportButtons title="נכסים" subtitle={[country !== 'all' ? COUNTRY_HE[country as keyof typeof COUNTRY_HE] : 'כל המדינות', city, project && (project === '-' ? 'בלי פרויקט' : project),
+                manager && (manager === '-' ? 'בלי מנהל' : managers.find(([id]) => id === manager)?.[1]), status && STATUS_HE[status as keyof typeof STATUS_HE], search.trim() && `חיפוש: ${search.trim()}`].filter(Boolean).join(' · ')}
+              headers={['מדינה', 'עיר', 'פרויקט', 'בניין', 'דירה', 'בעלים', 'מנהל נכס', 'סטטוס', 'שכירות נוכחית']}
+              rows={() => rows.map((p) => { const l = currentLease(p); return [COUNTRY_HE[p.country_code], p.building.city.name_he, projectOf(p) ?? '', buildingLabel(p.building), p.unit_no,
+                owners(p), currentManager(p)?.display_name ?? '', STATUS_HE[p.status], l ? money(l.rent_amount, l.rent_currency) : '']; })} />
+          </Group>
           <Table.ScrollContainer minWidth={1000}>
             <Table striped highlightOnHover verticalSpacing="xs">
               <Table.Thead>
