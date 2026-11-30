@@ -13,7 +13,7 @@ import { documentLink } from '../lib/viewer';
 import type { Country } from '../lib/types';
 import { QueryState } from './common';
 
-interface Doc { id: string; country_code: Country; doc_type: string; storage_path: string; sensitive: boolean; file_name: string | null; uploaded_at: string; source?: string | null }
+export interface Doc { id: string; country_code: Country; doc_type: string; storage_path: string; sensitive: boolean; file_name: string | null; uploaded_at: string; source?: string | null }
 
 // Two groups (SPEC decision 64): passports (and ID cards), and everything else.
 const PASSPORT_TYPES = ['passport', 'id_card'];
@@ -36,7 +36,7 @@ const isPdf = (d: Doc) => /\.pdf$/i.test(d.file_name ?? d.storage_path);
 // which file it is without opening it. They are shown only to who may see the document
 // (row-level security) and come straight from our storage, never through an outside
 // viewer; showing them is logged as a view of each document, once per opening of the card.
-function usePreviews(docs: Doc[]) {
+export function usePreviews(docs: Doc[]) {
   const shown = docs.filter((d) => isImage(d) || isPdf(d));
   const paths = shown.map((d) => d.storage_path);
   const logged = useRef(new Set<string>());
@@ -64,7 +64,7 @@ function usePreviews(docs: Doc[]) {
   return q.data;
 }
 
-function Preview({ d, url }: { d: Doc; url?: string }) {
+export function Preview({ d, url }: { d: Doc; url?: string }) {
   const h = 150;
   if (url && isImage(d)) return <Image src={url} h={h} fit="cover" alt={d.file_name ?? ''} loading="lazy" />;
   if (url && isPdf(d)) return <iframe src={`${url}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`} loading="lazy" title={d.file_name ?? ''} style={{ width: '100%', height: h, border: 0, pointerEvents: 'none', background: '#fff' }} />;

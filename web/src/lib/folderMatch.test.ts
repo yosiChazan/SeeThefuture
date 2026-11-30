@@ -44,3 +44,10 @@ test('folders with their counts', () => {
   const f = folderList(['a/b/x.pdf', 'a/b/y.pdf', 'a/z.pdf']);
   assert.deepEqual(f.map((n) => [n.path, n.own, n.total]), [['a', 1, 3], ['a/b', 2, 2]]);
 });
+
+test('the inbox id, and paths under a folder given to a card', async () => {
+  const { inboxId, pathUnder } = await import('./folderMatch.ts');
+  assert.equal(inboxId('GR'), '00000000-0000-4000-8000-000000004752');
+  assert.equal(pathUnder('נכסים/AKADIMOS/לקוח X/ארנונה/a.pdf', 'נכסים/AKADIMOS/לקוח X'), 'לקוח X/ארנונה/a.pdf');
+  assert.equal(pathUnder('a.pdf', 'x'), 'a.pdf');
+});
