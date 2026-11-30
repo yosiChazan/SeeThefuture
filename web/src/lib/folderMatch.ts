@@ -106,3 +106,13 @@ export function folderList(files: string[]): FolderNode[] {
   }
   return [...m.values()].sort((a, b) => a.path.localeCompare(b.path, 'he', { numeric: true }));
 }
+
+// The inbox of a country, as an entity id (the same as app.inbox_id in the database).
+export const inboxId = (country: string) => `00000000-0000-4000-8000-${(country.charCodeAt(0) * 256 + country.charCodeAt(1)).toString(16).padStart(12, '0')}`;
+
+// When a folder is given to a card, its files keep the path from that folder down, so the card
+// shows the folder as it was ("לקוח X/ארנונה/a.pdf" given as "לקוח X" → "לקוח X/ארנונה/a.pdf").
+export function pathUnder(filePath: string, folder: string): string {
+  const parent = folder.split('/').slice(0, -1).join('/');
+  return parent && filePath.startsWith(`${parent}/`) ? filePath.slice(parent.length + 1) : filePath;
+}
