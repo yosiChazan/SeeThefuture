@@ -1,5 +1,5 @@
 import { Alert, Badge, Button, Card, Checkbox, FileInput, Group, Image, Modal, Paper, ScrollArea, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core';
-import { IconFileText, IconFileZip, IconFolder, IconId, IconUpload } from '@tabler/icons-react';
+import { IconFileText, IconFileZip, IconFolder, IconFolderOpen, IconId, IconUpload } from '@tabler/icons-react';
 import { docTypeFor, pathKey, skipReason } from '../lib/driveZip';
 import { IdFromScans } from './IdFromScans';
 import { useIdentity } from '../lib/queries';
@@ -238,6 +238,40 @@ function UploadDocuments({ partyId, countries, onClose }: { partyId: string; cou
   );
 }
 
+// Documents uploaded as folders are shown as folders (decision 216): each folder opens to its files
+// and its subfolders; files without a folder are at the top.
+interface Folder { name: string; docs: Doc[]; children: Map<string, Folder> }
+const folderOf = (d: Doc) => (d.source?.startsWith('folder:') ? d.source.slice(7).split('/').slice(0, -1) : []);
+const hasFolders = (ds: Doc[]) => ds.some((d) => folderOf(d).length > 0);
+function treeOf(ds: Doc[]): Folder {
+  const root: Folder = { name: '', docs: [], children: new Map() };
+  for (const d of ds) {
+    let at = root;
+    for (const part of folderOf(d)) at = at.children.get(part) ?? at.children.set(part, { name: part, docs: [], children: new Map() }).get(part)!;
+    at.docs.push(d);
+  }
+  return root;
+}
+const countIn = (f: Folder): number => f.docs.length + [...f.children.values()].reduce((a, c) => a + countIn(c), 0);
+function FolderTree({ node, render, depth = 0 }: { node: Folder; render: (docs: Doc[]) => React.ReactNode; depth?: number }) {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const kids = [...node.children.values()].sort((a, b) => a.name.localeCompare(b.name, 'he', { numeric: true }));
+  return (
+    <Stack gap={6}>
+      {node.docs.length > 0 && render(node.docs)}
+      {kids.map((k) => (
+        <div key={k.name} style={{ borderInlineStart: depth ? '2px solid #e9ecef' : undefined, paddingInlineStart: depth ? 10 : 0 }}>
+          <Group gap={6} style={{ cursor: 'pointer' }} onClick={() => setOpen((o) => ({ ...o, [k.name]: !o[k.name] }))}>
+            {open[k.name] ? <IconFolderOpen size={18} color="#f59f00" /> : <IconFolder size={18} color="#f59f00" />}
+            <Text size="sm" fw={600} dir="auto">{k.name}</Text><Badge size="xs" variant="light">{countIn(k)}</Badge>
+          </Group>
+          {open[k.name] && <div style={{ marginTop: 6, paddingInlineStart: 14 }}><FolderTree node={k} render={render} depth={depth + 1} /></div>}
+        </div>
+      ))}
+    </Stack>
+  );
+}
+
 // A person's documents. Row-level security shows sensitive ones only to staff with the
 // country's sensitive-documents flag; every opening is logged.
 export function ClientDocuments({ partyId, countries = [] }: { partyId: string; countries?: Country[] }) {
@@ -245,6 +279,7 @@ export function ClientDocuments({ partyId, countries = [] }: { partyId: string; 
   const qc = useQueryClient();
   const [uploading, setUploading] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [view, setView] = useState<'folders' | 'types'>('folders');   // decision 216
   const canUpload = access.countries.some((c) => access.canEdit(c));
   const identity = useIdentity(partyId);
   const docs = useQuery({
@@ -287,8 +322,12 @@ export function ClientDocuments({ partyId, countries = [] }: { partyId: string; 
           primary={docs.data.filter(isPassport)} others={docs.data.filter((d) => !isPassport(d))} />
       )}
       {uploading && <UploadDocuments partyId={partyId} countries={countries} onClose={() => setUploading(false)} />}
+      {hasFolders(docs.data ?? []) && <SegmentedControl size="xs" mb="xs" value={view} onChange={(x) => setView(x as typeof view)}
+        data={[{ value: 'folders', label: 'לפי תיקיות' }, { value: 'types', label: 'לפי סוג' }]} />}
       <Text size="xs" c="dimmed" mb="sm">מסמכים רגישים מוצגים רק למי שיש לו הרשאה למסמכים רגישים במדינה. כל פתיחה, וגם הצגת התצוגה המקדימה, נרשמת.</Text>
-      <QueryState q={docs}>{(ds) => ds.length ? (
+      <QueryState q={docs}>{(ds) => ds.length ? (view === 'folders' && hasFolders(ds) ? (
+        <FolderTree node={treeOf(ds)} render={(list) => <DocGrid docs={list} previews={previews} canChange={(d) => access.canEdit(d.country_code)} onOpen={open} onType={setType} />} />
+      ) : (
         <Stack>
           {([['דרכונים', ds.filter(isPassport)], ['מסמכים נוספים', ds.filter((d) => !isPassport(d))]] as const).map(([title, list]) => (
             <div key={title}>
@@ -297,7 +336,7 @@ export function ClientDocuments({ partyId, countries = [] }: { partyId: string; 
             </div>
           ))}
         </Stack>
-      ) : <Text c="dimmed" size="sm">אין מסמכים שאפשר להציג</Text>}</QueryState>
+      )) : <Text c="dimmed" size="sm">אין מסמכים שאפשר להציג</Text>}</QueryState>
     </Paper>
   );
 }
