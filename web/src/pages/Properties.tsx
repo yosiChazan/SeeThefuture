@@ -90,6 +90,7 @@ export function Properties() {
         {access.countries.some((c) => access.canEdit(c)) && (
           <Group gap="xs">
             <Button variant="default" component={Link} to="/documents-zip">ייבוא מסמכים מ-ZIP</Button>
+            <Button variant="default" component={Link} to="/folders-import">ייבוא תיקיות של מדינה</Button>
             <Button leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>נכס חדש</Button>
           </Group>
         )}

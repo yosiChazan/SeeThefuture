@@ -10,6 +10,7 @@ import { CashBoxes } from './pages/CashBoxes';
 import { Tasks } from './pages/Tasks';
 import { Messages } from './pages/Messages';
 import { DriveZipImport } from './pages/DriveZipImport';
+import { FolderImport } from './pages/FolderImport';
 import { Dashboard } from './pages/Dashboard';
 import { Intake } from './pages/Intake';
 import { IntakeBatch } from './pages/IntakeBatch';
@@ -43,6 +44,7 @@ export function App() {
             <Route path="tasks" element={<Tasks />} />
             <Route path="messages" element={<Messages />} />
             <Route path="documents-zip" element={<DriveZipImport />} />
+            <Route path="folders-import" element={<FolderImport />} />
             <Route path="leases" element={<Leases />} />
             <Route path="leases/:id" element={<LeaseCard />} />
             <Route path="intake" element={<Intake />} />
