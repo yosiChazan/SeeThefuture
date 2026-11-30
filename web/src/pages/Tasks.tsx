@@ -226,7 +226,8 @@ function TaskForm({ dir, task, question = task?.kind === 'question', onClose, on
         </Group>}
         <TextInput label={question ? 'השאלה' : 'נושא'} required value={v.subject} onChange={(e) => setV({ ...v, subject: e.currentTarget.value })} />
         <div>
-          <Textarea label={question ? 'פירוט (לא חובה)' : 'תוכן'} autosize minRows={3} value={v.body} onChange={(e) => setV({ ...v, body: e.currentTarget.value })} />
+          <Textarea label={question ? 'פירוט (לא חובה)' : 'תוכן'} autosize minRows={3} value={v.body} onChange={(e) => setV({ ...v, body: e.currentTarget.value })}
+            onPaste={pasteFiles((f) => setNewFiles((x) => [...x, ...f]))} description="אפשר להדביק כאן תמונה (Ctrl+V): היא מצורפת" />
           <Group gap="xs" align="center">
             <AddLink onAdd={(l) => setV({ ...v, body: append(v.body, l) })} />
             <AddImages files={newFiles} onChange={setNewFiles} />
@@ -366,7 +367,7 @@ function TaskView({ task, dir, onClose }: { task: OfficeTask; dir: Directory; on
 
         <Paper withBorder p="sm">
           <Stack gap="xs">
-            <Textarea label={task.kind === 'question' ? 'תשובה' : 'תגובה חדשה (פותחת ענף)'} autosize minRows={2} value={reply} onChange={(e) => setReply(e.currentTarget.value)} />
+            <Textarea label={task.kind === 'question' ? 'תשובה' : 'תגובה חדשה (פותחת ענף)'} autosize minRows={2} onPaste={pasteFiles((f) => setImages((x) => [...x, ...f]))} value={reply} onChange={(e) => setReply(e.currentTarget.value)} />
             <Group justify="space-between" align="flex-end">
               <Group gap="xs" align="flex-end">
                 <AddLink onAdd={(l) => setReply(append(reply, l))} />
@@ -864,6 +865,19 @@ function TaskFiles({ files, onRemove }: { files: string[]; onRemove?: (f: string
   );
 }
 
+// A picture pasted into a text (Ctrl+V of a screenshot or a copied image) is attached, not typed
+// (decision 220); text pasted stays text.
+function pasteFiles(add: (files: File[]) => void) {
+  return (e: React.ClipboardEvent) => {
+    const files = [...e.clipboardData.items].filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter((f): f is File => !!f)
+      .map((f, i) => (f.name && f.name !== 'image.png' ? f : new File([f], `תמונה-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}${i ? `-${i}` : ''}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type })));
+    if (!files.length) return;
+    e.preventDefault();
+    add(files);
+    notifications.show({ color: 'teal', message: files.length === 1 ? 'התמונה צורפה' : `${files.length} קבצים צורפו` });
+  };
+}
+
 function AddImages({ files, onChange }: { files: File[]; onChange: (f: File[]) => void }) {
   return (
     <Group gap={4}>
@@ -895,7 +909,7 @@ function Composer({ taskId, initialText = '', initialFiles = [], placeholder, su
   }
   return (
     <Stack gap={4} mt={4}>
-      <Textarea size="xs" autosize minRows={1} placeholder={placeholder} value={text} onChange={(x) => setText(x.currentTarget.value)} />
+      <Textarea size="xs" autosize minRows={1} placeholder={placeholder} value={text} onChange={(x) => setText(x.currentTarget.value)} onPaste={pasteFiles((f) => setFresh((x) => [...x, ...f]))} />
       <TaskFiles files={kept} onRemove={(f) => setKept((k) => k.filter((x) => x !== f))} />
       <Group gap={4} justify="space-between">
         <Group gap={4}>
