@@ -1,4 +1,4 @@
-import { Affix, Alert, Button, Checkbox, Group, Modal, Paper, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput } from '@mantine/core';
+import { Affix, Alert, Button, Checkbox, Group, Modal, MultiSelect, Paper, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAccess } from '../lib/access';
@@ -148,7 +148,7 @@ export function AccountLedger({ accounts, entries, property = false, edit }: {
   accounts: Account[]; entries: EntryRow[]; property?: boolean; edit?: { can: (e: EntryRow) => boolean; open: (transactionId: string) => void };
 }) {
   const [range, setRange] = useState<'2026' | 'all'>('2026');
-  const [view, setView] = useState<'date' | 'account'>('date');
+  const [view, setView] = useState<'date' | 'account' | 'both'>('date');
   const [sortA, setSortA] = useState<LedgerSort>({ key: 'date', desc: false });
   const marks = useMarks();
   const [voiding, setVoiding] = useState<EntryRow | null>(null);
@@ -162,8 +162,8 @@ export function AccountLedger({ accounts, entries, property = false, edit }: {
   return (
     <Stack>
       <Group gap="sm">
-        <SegmentedControl value={view} onChange={(v) => setView(v as 'date' | 'account')} w="fit-content"
-          data={[{ value: 'date', label: 'לפי תאריך' }, { value: 'account', label: 'לפי קופה' }]} />
+        <SegmentedControl value={view} onChange={(v) => setView(v as 'date' | 'account' | 'both')} w="fit-content"
+          data={[{ value: 'date', label: 'לפי תאריך' }, { value: 'account', label: 'לפי קופה' }, { value: 'both', label: 'תאריך + יתרות' }]} />
         <SegmentedControl value={range} onChange={(v) => setRange(v as '2026' | 'all')} w="fit-content"
           data={[{ value: '2026', label: 'מתחילת 2026' }, { value: 'all', label: 'כל התנועות' }]} />
         <Switch size="sm" label="הצגת מבוטלות" checked={showVoid} onChange={(x) => setShowVoid(x.currentTarget.checked)} />
@@ -171,6 +171,7 @@ export function AccountLedger({ accounts, entries, property = false, edit }: {
       {voiding && <VoidTxn e={voiding} onClose={() => setVoiding(null)} />}
       {!shown.length && <Text c="dimmed" size="sm">עוד אין תנועות. הן ייכנסו עם קליטת הדוחות מהמנהלים המקומיים.</Text>}
       {view === 'date' && !!shown.length && <ByDate accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} sources={showSrc ? sources.data : undefined} marks={marks} onVoid={setVoiding} />}
+      {view === 'both' && !!shown.length && <Combined accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} marks={marks} onVoid={setVoiding} />}
       {showVoid && <Voided accountIds={accounts.map((a) => a.id)} />}
       {marked.length > 0 && (
         <Affix position={{ bottom: 16, left: 16, right: 16 }}>
@@ -292,6 +293,84 @@ function ByDate({ accounts, entries, from, property, edit, sources, marks, onVoi
                 </Table.Tr>
               );
             })}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
+      {!rows.length && <Text c="dimmed" size="sm">אין תנועות בטווח הזה.</Text>}
+    </Paper>
+  );
+}
+
+// By date, with every account's running total (SPEC decision 226): the rows of all the accounts in
+// one list, as by date, and a column per account with its balance after each row; the row's own
+// account in bold, the others carried over. The totals follow the date, oldest first; the list is
+// shown newest first.
+function Combined({ accounts, entries, from, property, edit, marks, onVoid }: {
+  accounts: Account[]; entries: EntryRow[]; from: string | null; property: boolean; edit?: Edit; marks: Marks; onVoid: (e: EntryRow) => void;
+}) {
+  const [cols, setCols] = useState<string[]>(accounts.map((a) => a.id));
+  const [newest, setNewest] = useState(true);
+  const shownCols = accounts.filter((a) => cols.includes(a.id));
+  const ids = new Set(shownCols.map((a) => a.id));
+  const mine = entries.filter((e) => ids.has(e.account_id ?? ''))
+    .sort((a, b) => a.transaction.occurred_on.localeCompare(b.transaction.occurred_on) || a.transaction.id.localeCompare(b.transaction.id) || a.id.localeCompare(b.id));
+  const run = new Map<string, number>(shownCols.map((a) => [a.id, 0]));
+  const opening = new Map<string, number>();
+  const rows: { e: EntryRow; bal: Map<string, number> }[] = [];
+  for (const e of mine) {
+    run.set(e.account_id!, (run.get(e.account_id!) ?? 0) + Number(e.amount));
+    if (from && e.transaction.occurred_on < from) continue;
+    if (from && !opening.size) shownCols.forEach((a) => opening.set(a.id, run.get(a.id)! - (a.id === e.account_id ? Number(e.amount) : 0)));
+    rows.push({ e, bal: new Map(run) });
+  }
+  if (from && !opening.size) shownCols.forEach((a) => opening.set(a.id, run.get(a.id) ?? 0));
+  const list = newest ? [...rows].reverse() : rows;
+  const order = list.map((r) => r.e.id);
+  const head = (a: Account) => `${ACCOUNT_KIND_HE[a.kind] ?? a.kind} · ${a.holder.display_name}${property ? ` · של ${a.beneficiary.display_name}` : ''}`;
+  const openRow = from && (
+    <Table.Tr fw={600}>
+      <Table.Td /><Table.Td>01.01.2026</Table.Td>
+      <Table.Td colSpan={property ? 3 : 4}>יתרות ב-1.1.2026</Table.Td>
+      {shownCols.map((a) => <Table.Td key={a.id} style={{ whiteSpace: 'nowrap' }}>{money(opening.get(a.id) ?? 0, a.currency)}</Table.Td>)}
+      <Table.Td />
+    </Table.Tr>
+  );
+  return (
+    <Paper withBorder p="sm">
+      <Group gap="sm" mb="xs" align="flex-end">
+        <MultiSelect size="xs" label="קופות" value={cols} onChange={(v) => v.length && setCols(v)} miw={280} maw={700}
+          data={accounts.map((a) => ({ value: a.id, label: `${head(a)} · ${a.currency}` }))} />
+        <Switch size="sm" label="החדשות למעלה" checked={newest} onChange={(x) => setNewest(x.currentTarget.checked)} />
+        <Text size="xs" c="dimmed">{rows.length} תנועות</Text>
+      </Group>
+      <Table.ScrollContainer minWidth={600 + shownCols.length * 130}>
+        <Table verticalSpacing={4} striped>
+          <Table.Thead>
+            <Table.Tr>
+              <MarkAll m={marks} ids={order} />
+              <Table.Th w={100}>תאריך</Table.Th><Table.Th w={110}>סוג</Table.Th>{!property && <Table.Th w={150}>דירה</Table.Th>}<Table.Th>תיאור</Table.Th><Table.Th w={120}>סכום</Table.Th>
+              {shownCols.map((a) => <Table.Th key={a.id} w={130} style={{ borderInlineStart: '1px solid var(--mantine-color-gray-3)' }}><Text size="xs" fw={600} lh={1.2}>{head(a)}</Text><Text size="xs" c="dimmed">יתרה · {a.currency}</Text></Table.Th>)}
+              <Table.Th w={110} />
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {!newest && openRow}
+            {list.map(({ e, bal }) => (
+              <Table.Tr key={e.id} onClick={rowClick(marks, order, e.id)} style={markStyle(marks.selected.has(e.id))}>
+                <MarkBox m={marks} order={order} id={e.id} />
+                <Table.Td>{date(e.transaction.occurred_on)}</Table.Td>
+                <Table.Td>{typeOf(e)}</Table.Td>
+                {!property && <Table.Td><Text size="xs">{unitOf(e)}</Text></Table.Td>}
+                <Table.Td><Text size="sm" lineClamp={2}>{descOf(e)}</Text></Table.Td>
+                <Table.Td style={{ whiteSpace: 'nowrap' }} c={Number(e.amount) < 0 ? 'red.7' : undefined}>{money(Number(e.amount), e.currency as Currency)}</Table.Td>
+                {shownCols.map((a) => {
+                  const own = a.id === e.account_id;
+                  return <Table.Td key={a.id} style={{ whiteSpace: 'nowrap', borderInlineStart: '1px solid var(--mantine-color-gray-3)' }} fw={own ? 700 : undefined} c={own ? undefined : 'dimmed'}>{money(bal.get(a.id) ?? 0, a.currency)}</Table.Td>;
+                })}
+                <Actions e={e} edit={edit} onVoid={onVoid} />
+              </Table.Tr>
+            ))}
+            {newest && openRow}
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>

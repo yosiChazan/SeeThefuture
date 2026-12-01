@@ -209,6 +209,8 @@ function NewEntry({ propertyId, country, accounts, editing, onClose }: { propert
           if (posted) await supabase.from('transactions').update({ status: 'void' }).eq('id', fresh); else await supabase.from('transactions').delete().eq('id', fresh);
           throw new Error(gone.error?.message ?? 'אין הרשאה להחליף את התנועה');
         }
+        // From a report (decision 227): the report's row now points at the corrected movement.
+        if (posted) must(await supabase.rpc('relink_import', { p_old: editing.id, p_new: fresh }));
         notifications.show({ color: 'teal', message: posted ? 'התנועה תוקנה: הקודמת בוטלה והמתוקנת נרשמה' : 'התנועה עודכנה' });
         await qc.invalidateQueries();
         onClose();
@@ -355,7 +357,8 @@ export function PropertyEntries({ propertyId, country, accounts, children }: { p
 export function useCanEditEntry() {
   const access = useAccess();
   const me = useMe();
-  return (e: EntryRow) => e.transaction.import_batch_id === null && e.transaction.status === 'posted'
+  // A movement from a report: by an admin only (decision 227).
+  return (e: EntryRow) => (e.transaction.import_batch_id === null || access.isAdmin) && e.transaction.status === 'posted'
     // A movement on the client with no apartment (decision 176) is corrected by voiding it and entering it again.
     && !!e.property
     // A payment made from a box ("העברה ללקוח מקופת…") is edited in the box; one entered on a card here (decision 152).
@@ -370,7 +373,7 @@ function EditTransaction({ txnId, onClose }: { txnId: string; onClose: () => voi
     queryFn: async () => {
       const rows = must(await supabase.from('entries')
         .select('amount, currency, property_id, transaction:transactions!inner(id, occurred_on, period, category, description, status, created_by, country_code), account:accounts(kind, holder_party_id, beneficiary_party_id, holder:parties!accounts_holder_party_id_fkey(display_name), beneficiary:parties!accounts_beneficiary_party_id_fkey(display_name))')
-        .eq('transaction_id', txnId)) as unknown as { amount: number; currency: Currency; property_id: string; transaction: Draft & { country_code: Country };
+        .eq('transaction_id', txnId).not('account_id', 'is', null)) as unknown as { amount: number; currency: Currency; property_id: string; transaction: Draft & { country_code: Country };
           account: { kind: string; holder_party_id: string; beneficiary_party_id: string; holder: { display_name: string }; beneficiary: { display_name: string } } }[];
       const a = rows[0].account;
       const draft: Draft = { ...rows[0].transaction, currency: rows[0].currency, total: rows.reduce((x, r) => x + Number(r.amount), 0),
