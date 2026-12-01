@@ -36,7 +36,7 @@ test('Mosilor: rent in euro, fee in euro, change to lei; his totals hold', () =>
   const r = parseOfir(fixture('ofir_mosilor.json'));
   assert.equal(r.rows[0].property.ref, 'Mosilor ap 2');
   const rent = r.rows.filter((x) => x.proposed?.category === 'rent');
-  const fx = r.rows.filter((x) => x.proposed?.category === 'fx');
+  const fx = r.rows.filter((x) => x.proposed?.category === 'fx' && !x.ref.endsWith('x'));
   // 15.6.2024: 550 € rent, 60 € fee, 490 € → 2401 lei.
   const june = r.rows.filter((x) => x.proposed?.occurred_on === '2024-06-15');
   assert.deepEqual(june.map((x) => x.proposed!.category).sort(), ['fx', 'mgmt_fee', 'rent']);
@@ -58,6 +58,11 @@ test('Mosilor: rent in euro, fee in euro, change to lei; his totals hold', () =>
   const undated = r.rows.find((x) => /טיפול בסידור כל החובות/.test(String(x.raw.text)))!;
   assert.equal(undated.proposed!.occurred_on, '2025-05-05');
   assert.equal(undated.raw.date_guess, true);
+  // "הוצאות יורו : 190 יורו = 950 רון": the lei changed to pay the euro expenses, on the summary's date.
+  const paid = r.rows.filter((x) => x.proposed?.category === 'fx' && x.ref.endsWith('x'));
+  assert.equal(paid.length, 1);
+  assert.equal(paid[0].proposed!.occurred_on, '2025-05-05');
+  assert.deepEqual(paid[0].proposed!.entries.map((e) => [e.amount, e.currency]), [[-950, 'RON'], [190, 'EUR']]);
   // From July 2026 the same 490 € are 2500 lei.
   assert.equal(r.rows.find((x) => x.proposed?.category === 'fx' && x.proposed.occurred_on === '2026-07-15')!.proposed!.entries[1].amount, 2500);
 });

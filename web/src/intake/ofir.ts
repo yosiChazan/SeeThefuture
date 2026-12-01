@@ -130,6 +130,18 @@ export function parseOfir(doc: Doc, fileName = ''): ParseResult {
       if (HEADER.test(t) || SEPARATOR.test(t)) { if (SEPARATOR.test(t)) { inSummary = false; toOwner = false; } continue; }
       if (inSummary) {
         // After a summary, before its separator: what was handed to the owner, or paid out of the balance.
+        // "הוצאות יורו : 140 יורו = 700 רון": the block's euro expenses were paid with lei Ofir changed
+        // to euro (decision 224). A change of 700 lei to 140 €, on the summary's date.
+        const fx = /^הוצאות\s*יורו\s*:?\s*(\d+(?:[.,]\d+)?)\s*(?:יורו|euro|eur|€)\s*=\s*(\d+(?:[.,]\d+)?)\s*(?:רון|ron|lei)/i.exec(t);
+        if (fx && Number(fx[1].replace(',', '.')) > 0) {
+          const eur = Number(fx[1].replace(',', '.')); const lei = Number(fx[2].replace(',', '.'));
+          const rate = round2(lei / eur);
+          const on = guess ?? latest;
+          add(i, 'x', 'המרה', 'fx', on, lei, `המרה ${lei} רון → ${eur} € (להוצאות ביורו)`,
+            [{ ...cash(-lei, RON), fx_rate: rate }, { ...cash(eur, EUR), fx_rate: rate }],
+            [...(guess ? [] : ['אין תאריך לסיכום: לבחור תאריך']), ...(rate < 4.5 || rate > 5.5 ? [`שער ההמרה ${rate} רון ליורו חריג`] : [])]);
+          continue;
+        }
         if (/^(הוצאות|הכנסות)\s|^סיכום/.test(t)) continue;   // Ofir's totals: checked by verify()
         if (/^הועבר(ו)?\s*לחשבונך|^הועבר/.test(t)) toOwner = true;
         // The first amount with its currency ("7000 euro = 23027 Nis" → 7000 €).
