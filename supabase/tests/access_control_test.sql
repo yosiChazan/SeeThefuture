@@ -1123,16 +1123,35 @@ select pg_temp.check((select status from app.transactions where id = '75000000-0
   and (select count(*) from app.transactions where description = 'תוקן שוב' and status = 'posted') = 1,
   'editing a posted movement voids it and posts the corrected one');
 
--- A report's movement is not edited here.
-select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+-- A report's movement is edited by an admin only (decision 227).
+create temp table rep_txn as
+  select t.id, t.country_code, t.import_batch_id, e.account_id, a.kind, e.currency from app.transactions t
+  join app.entries e on e.transaction_id = t.id and e.account_id is not null join app.accounts a on a.id = e.account_id
+  where t.import_batch_id is not null and t.status = 'posted'
+    and exists (select 1 from app.import_rows r where r.transaction_id = t.id)
+    and not exists (select 1 from app.cash_movements c where c.transaction_id = t.id)
+    and (select count(distinct property_id) from app.entries x where x.transaction_id = t.id) = 1
+  limit 1;
+grant select on rep_txn to authenticated;
+select pg_temp.check((select count(*) from rep_txn) = 1, 'there is a posted movement from a report to edit');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
 do $$ begin
-  perform app.edit_manual_entry((select id from app.transactions where import_batch_id is not null limit 1), '2026-01-01', '2026-01-01', 'rent', null, 1, 'UAH', 'manager_cash', null);
-  raise exception 'FAILED: a report''s movement was edited by hand';
+  perform app.edit_manual_entry((select id from rep_txn), '2026-01-01', '2026-01-01', 'rent', null, 1, (select currency from rep_txn), (select kind from rep_txn), null);
+  raise exception 'FAILED: a report''s movement was edited by finance';
 exception when raise_exception then
   if sqlerrm like 'FAILED%' then raise; end if;
-  raise notice 'ok - a movement from a report is not edited by hand';
+  raise notice 'ok - finance does not edit a movement from a report';
 end $$;
 reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select app.edit_manual_entry((select id from rep_txn), '2026-01-02', '2026-01-01', 'other', 'תוקן מהדוח', 123, (select currency from rep_txn), (select kind from rep_txn), null);
+reset role;
+select pg_temp.check((select status from app.transactions where id = (select id from rep_txn)) = 'void', 'the report''s movement was voided');
+select pg_temp.check((select t.status = 'posted' and t.import_batch_id = r.import_batch_id from app.transactions t, rep_txn r where t.description = 'תוקן מהדוח'),
+  'the corrected one is posted and keeps its report');
+select pg_temp.check((select count(*) from app.import_rows where transaction_id = (select id from rep_txn)) = 0
+  and (select count(*) from app.import_rows ir join app.transactions t on t.id = ir.transaction_id where t.description = 'תוקן מהדוח') >= 1,
+  'the report''s row follows the corrected movement');
 delete from app.ownerships where property_id = '30000000-0000-0000-0000-000000000002';
 
 -- Tasks (decision 128): only the author, who it is with, management and admins see it.
