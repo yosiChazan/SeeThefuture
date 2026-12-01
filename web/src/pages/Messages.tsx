@@ -2,6 +2,7 @@ import { ActionIcon, Alert, SegmentedControl, Anchor, Avatar, Badge, Box, Button
 import { notifications } from '@mantine/notifications';
 import { IconAlertCircle, IconArrowBackUp, IconArrowRight, IconRobot, IconBrandWhatsapp, IconCheck, IconChecks, IconDeviceMobile, IconDotsVertical, IconExternalLink, IconFileText, IconMicrophone, IconSearch, IconSend, IconTemplate, IconX } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import dayjs from 'dayjs';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { useStaff } from '../components/ManualTopics';
@@ -14,6 +15,8 @@ import { WaSaveDoc, type WaFile } from '../components/WaSaveDoc';
 import { ClientForm } from '../components/ClientForm';
 import { ClientReport } from '../components/ClientReport';
 import { WaGroups } from '../components/WaGroups';
+import { YarachMonth } from '../components/YarachMonth';
+import { MANUAL } from '../lib/manual';
 import { toE164 } from '../lib/phone';
 import { useAiGuides } from '../components/AiGuidesSettings';
 import { ChatSummary } from '../components/ChatSummary';
@@ -276,6 +279,26 @@ export function Messages() {
     return docx.find((s) => s.holder_party_id && s.holder_party_id === current.client_party_id) ?? (self ? docx[0] ?? null : null);
   };
   const [reading, setReading] = useState<string | null>(null);
+  // Yarach's transfer screenshots (decision 223): from his chat (or forwarded to the company's own
+  // chat), an image or a PDF opens his month with the file as the transfer's proof.
+  const yarachSource = (m: Message): Source | null => {
+    if (!current || !(m.kind === 'image' || (m.kind === 'document' && /\.(jpe?g|png|webp|heic|pdf)$/i.test(m.file_name ?? '')))) return null;
+    const y = (sources.data ?? []).find((s) => MANUAL[s.adapter]?.kind === 'yarach' && s.holder_party_id);
+    if (!y) return null;
+    const self = !!account.data?.display_phone && digitsOf(current.wa_phone) === digitsOf(account.data.display_phone);
+    return current.client_party_id === y.holder_party_id || self ? y : null;
+  };
+  const [yarachIntake, setYarachIntake] = useState<{ source: Source; file: File; on: string } | null>(null);
+  async function intakeYarach(m: Message, source: Source) {
+    setReading(m.id);
+    try {
+      const { data, error } = await supabase.storage.from('whatsapp').download(m.media_path!);
+      if (error || !data) throw new Error(error?.message ?? 'הקובץ לא נמצא');
+      const ext = (data.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
+      const name = m.file_name ?? `ירח ${dayjs(m.created_at).format('DD.MM.YYYY HH-mm')}.${ext}`;
+      setYarachIntake({ source, file: new File([data], name, { type: data.type }), on: dayjs(m.created_at).format('YYYY-MM-DD') });
+    } catch (e) { notifications.show({ color: 'red', title: 'פתיחת הקובץ נכשלה', message: (e as Error).message }); } finally { setReading(null); }
+  }
   async function intake(m: Message, source: Source) {
     setReading(m.id);
     try {
@@ -503,7 +526,8 @@ export function Messages() {
                               <Group gap={4} mt={4}>{saved.data?.has(m.id)
                                 ? <Badge size="xs" variant="light" color="teal" leftSection={<IconCheck size={10} />} style={{ cursor: 'pointer' }} onClick={() => setSaving(m as WaFile)}>נשמר במערכת</Badge>
                                 : <Button size="compact-xs" variant="light" leftSection={<IconFileText size={12} />} onClick={() => setSaving(m as WaFile)}>שמירה במערכת</Button>}
-                                {reportSource(m) && <Button size="compact-xs" variant="light" color="grape" loading={reading === m.id} onClick={() => intake(m, reportSource(m)!)}>קליטת דוח</Button>}</Group>)}
+                                {reportSource(m) && <Button size="compact-xs" variant="light" color="grape" loading={reading === m.id} onClick={() => intake(m, reportSource(m)!)}>קליטת דוח</Button>}
+                                {!demo && yarachSource(m) && <Button size="compact-xs" variant="light" color="grape" loading={reading === m.id} onClick={() => intakeYarach(m, yarachSource(m)!)}>קליטת דוח ירח</Button>}</Group>)}
                             {m.kind === 'contacts' && m.body ? <SharedContacts body={m.body} known={(e) => partyByPhone(e)?.display_name ?? null}
                                 onChat={openChat} onAdd={(name, phone) => setAddingContact({ name, phone })} />
                               : (m.body || !m.media_path) && <Text size="sm" c={WA.text} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }} dir="auto">{m.body ?? kindLabel(m)}</Text>}
@@ -556,6 +580,7 @@ export function Messages() {
         <ClientReport partyId={current.client_party_id} name={who(current)} conversationId={current.id} canSend={connected && windowOpen}
           onClose={() => setReporting(false)} onSent={() => { qc.invalidateQueries({ queryKey: ['messages', current.id] }); qc.invalidateQueries({ queryKey: ['messages-recent'] }); }} />
       )}
+      {yarachIntake && <YarachMonth source={yarachIntake.source} initial={{ file: yarachIntake.file, on: yarachIntake.on }} onClose={() => setYarachIntake(null)} />}
       {saving && current && <WaSaveDoc file={saving} partyId={roleOf(current.client_party_id)?.label === 'לקוח' ? current.client_party_id : null} onClose={() => setSaving(null)} />}
       {demo && <Text size="xs" c="dimmed">תצוגה לדוגמה: שמות והודעות מומצאים, לא נשמר כלום.</Text>}
       {!demo && conversations.length > 0 && <Anchor size="xs" c="dimmed" onClick={() => qc.invalidateQueries({ queryKey: ['conversations'] })}>רענון</Anchor>}

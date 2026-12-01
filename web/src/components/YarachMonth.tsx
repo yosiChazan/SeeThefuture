@@ -42,12 +42,14 @@ const imageOf = (d: DataTransfer | null): File | null => {
 };
 const divided = (m: Moved) => !!m.allocated_batch && m.batch?.status !== 'rejected';
 
-export function YarachMonth({ source, onClose }: { source: Source; onClose: () => void }) {
+// `initial`: a file Yarach sent in WhatsApp (decision 223), the proof of the first transfer, dated
+// the day it was sent; the amount is typed from the picture.
+export function YarachMonth({ source, onClose, initial }: { source: Source; onClose: () => void; initial?: { file: File; on: string } }) {
   const cfg = MANUAL[source.adapter];
   const qc = useQueryClient();
   const yarach = source.holder_party_id;
-  const [month, setMonth] = useState(dayjs().startOf('month').format('YYYY-MM-DD'));
-  const [rows, setRows] = useState<NewTransfer[]>([{ on: '', amount: 0, file: null }]);
+  const [month, setMonth] = useState(dayjs(initial?.on).startOf('month').format('YYYY-MM-DD'));
+  const [rows, setRows] = useState<NewTransfer[]>([{ on: initial?.on ?? '', amount: 0, file: initial?.file ?? null }]);
   const [last, setLast] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -133,6 +135,7 @@ export function YarachMonth({ source, onClose }: { source: Source; onClose: () =
               <Button size="xs" variant="default" leftSection={<IconClipboard size={14} />} onClick={() => pasteInto(i)}>הדבקה</Button>
             </Tooltip>
             {t.file && <Text size="xs" c="dimmed" maw={140} truncate>{t.file.name}</Text>}
+            {t.file?.type.startsWith('image/') && <Proof file={t.file} />}
             <ActionIcon variant="subtle" color="red" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} aria-label="הסרה"><IconTrash size={16} /></ActionIcon>
           </Group>
         ))}
@@ -149,6 +152,17 @@ export function YarachMonth({ source, onClose }: { source: Source; onClose: () =
       </Stack>
       {dividing && cfg && <Divide source={source} month={month} transfers={open} gershon={gershon.data!} onClose={() => setDividing(false)} />}
     </Modal>
+  );
+}
+
+// The proof's picture beside its row, large on hover, so the amount is typed from it.
+function Proof({ file }: { file: File }) {
+  const url = useMemo(() => URL.createObjectURL(file), [file]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  return (
+    <Tooltip label={<img src={url} alt="" style={{ maxWidth: 420, maxHeight: 560, display: 'block' }} />} position="left" color="white" withinPortal>
+      <img src={url} alt="הוכחה" style={{ height: 36, borderRadius: 4, border: '1px solid #dee2e6', cursor: 'zoom-in' }} />
+    </Tooltip>
   );
 }
 

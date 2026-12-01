@@ -1,9 +1,9 @@
-import { ActionIcon, Alert, Anchor, Badge, Box, Button, Card, FileButton, Group, Image, Modal, MultiSelect, NumberInput, Paper, SegmentedControl, Select, Stack, Switch, Tabs, Text, Textarea, TextInput, Timeline, Title } from '@mantine/core';
+import { ActionIcon, Alert, Table, Anchor, Badge, Box, Button, Card, FileButton, Group, Image, Modal, MultiSelect, NumberInput, Paper, SegmentedControl, Select, Stack, Switch, Tabs, Text, Textarea, TextInput, Timeline, Title } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
 import { modals } from '@mantine/modals';
 import dayjs from 'dayjs';
 import { notifications } from '@mantine/notifications';
-import { IconCheck, IconFile, IconFileTypePdf, IconMail, IconPencil, IconPhoto, IconPlus, IconRepeat, IconTrash, IconX } from '@tabler/icons-react';
+import { IconCheck, IconSearch, IconFile, IconFileTypePdf, IconMail, IconPencil, IconPhoto, IconPlus, IconRepeat, IconTrash, IconX } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -65,7 +65,20 @@ function useDirectory() {
   const properties = useProperties();
   const cats = useTaskCategories();
   const trigs = useLabelList('task_triggers');
+  // Cities and projects a task can be about (decision 213).
+  const places = useQuery({
+    queryKey: ['task-places'], staleTime: 10 * 60_000,
+    queryFn: async () => {
+      const [c, p] = await Promise.all([
+        supabase.from('cities').select('id, name_he').order('name_he'),
+        supabase.from('projects').select('id, name, city:cities(name_he)').order('name'),
+      ]);
+      return { cities: must(c) as { id: string; name_he: string }[], projects: must(p) as unknown as { id: string; name: string; city: { name_he: string } | null }[] };
+    },
+  });
   return useMemo(() => {
+    const cityName = new Map((places.data?.cities ?? []).map((c) => [c.id, c.name_he]));
+    const project = new Map((places.data?.projects ?? []).map((p) => [p.id, p]));
     const users = new Map((people.data ?? []).map((p) => [p.user_id, p]));
     const parties = new Map<string, { name: string; email: string | null }>();
     for (const c of clients.data ?? []) parties.set(c.id, { name: c.display_name, email: c.email ?? null });
@@ -75,8 +88,12 @@ function useDirectory() {
       (a.user_id ? users.get(a.user_id)?.display_name : a.party_id ? parties.get(a.party_id)?.name : null) ?? 'לא ידוע';
     const emailOf = (a: Assignee) => (a.user_id ? users.get(a.user_id)?.email : a.party_id ? parties.get(a.party_id)?.email : null) ?? null;
     const linkName = (l: TaskLink) => l.kind === 'country' ? `מדינה: ${COUNTRY_HE[l.country_code as keyof typeof COUNTRY_HE] ?? l.country_code}`
+      : l.kind === 'city' ? `עיר: ${cityName.get(l.entity_id ?? '') ?? ''}`
+      : l.kind === 'project' ? `פרויקט: ${project.get(l.entity_id ?? '')?.name ?? ''}`
       : l.kind === 'property' ? `נכס ${props.get(l.entity_id ?? '') ?? ''}` : `${l.kind === 'client' ? 'לקוח' : 'איש קשר'} ${parties.get(l.entity_id ?? '')?.name ?? ''}`;
-    const linkPath = (l: TaskLink) => l.kind === 'property' ? `/properties/${l.entity_id}` : l.kind === 'client' ? `/clients/${l.entity_id}` : l.kind === 'contact' ? `/contacts/${l.entity_id}` : null;
+    const linkPath = (l: TaskLink) => l.kind === 'city' ? `/properties?city=${encodeURIComponent(cityName.get(l.entity_id ?? '') ?? '')}`
+      : l.kind === 'project' ? `/properties?project=${encodeURIComponent(project.get(l.entity_id ?? '')?.name ?? '')}`
+      : l.kind === 'property' ? `/properties/${l.entity_id}` : l.kind === 'client' ? `/clients/${l.entity_id}` : l.kind === 'contact' ? `/contacts/${l.entity_id}` : null;
     // Who a task can be with: users (staff, management, client users), and clients without a login.
     const staffUsers = (people.data ?? []).filter((p) => !p.client_party_id);
     const clientUsers = (people.data ?? []).filter((p) => p.client_party_id);
@@ -91,6 +108,8 @@ function useDirectory() {
       { group: 'נכסים', items: (properties.data ?? []).map((p) => ({ value: `property:${p.id}`, label: propertyTitle(p) })) },
       { group: 'אנשי קשר', items: (contacts.data ?? []).map((c) => ({ value: `contact:${c.id}`, label: c.display_name })) },
       { group: 'מדינות', items: COUNTRIES.map((c) => ({ value: `country:${c}`, label: COUNTRY_HE[c] })) },
+      { group: 'ערים', items: (places.data?.cities ?? []).map((c) => ({ value: `city:${c.id}`, label: c.name_he })) },
+      { group: 'פרויקטים', items: (places.data?.projects ?? []).map((p) => ({ value: `project:${p.id}`, label: `${p.name}${p.city ? ` (${p.city.name_he})` : ''}` })) },
     ];
     const catList = cats.data ?? [];
     const catLabel = (id: string | null | undefined) => catList.find((c) => c.id === id)?.label ?? null;
@@ -101,7 +120,7 @@ function useDirectory() {
     const trigRank = (id: string | null | undefined) => { const i = trList.findIndex((c) => c.id === id); return i < 0 ? 9999 : i; };
     const trigOptions = trList.map((c) => ({ value: c.id, label: c.label }));
     return { nameOf, emailOf, linkName, linkPath, assigneeOptions, linkOptions, users, catLabel, catRank, catOptions, trigLabel, trigRank, trigOptions };
-  }, [people.data, clients.data, contacts.data, properties.data, cats.data, trigs.data, access.isClient]);
+  }, [people.data, clients.data, contacts.data, properties.data, cats.data, trigs.data, places.data, access.isClient]);
 }
 type Directory = ReturnType<typeof useDirectory>;
 
@@ -207,14 +226,15 @@ function TaskForm({ dir, task, question = task?.kind === 'question', onClose, on
         </Group>}
         <TextInput label={question ? 'השאלה' : 'נושא'} required value={v.subject} onChange={(e) => setV({ ...v, subject: e.currentTarget.value })} />
         <div>
-          <Textarea label={question ? 'פירוט (לא חובה)' : 'תוכן'} autosize minRows={3} value={v.body} onChange={(e) => setV({ ...v, body: e.currentTarget.value })} />
+          <Textarea label={question ? 'פירוט (לא חובה)' : 'תוכן'} autosize minRows={3} value={v.body} onChange={(e) => setV({ ...v, body: e.currentTarget.value })}
+            onPaste={pasteFiles((f) => setNewFiles((x) => [...x, ...f]))} description="אפשר להדביק כאן תמונה (Ctrl+V): היא מצורפת" />
           <Group gap="xs" align="center">
             <AddLink onAdd={(l) => setV({ ...v, body: append(v.body, l) })} />
             <AddImages files={newFiles} onChange={setNewFiles} />
           </Group>
           <TaskFiles files={v.kept} onRemove={(f) => setV({ ...v, kept: v.kept.filter((x) => x !== f) })} />
         </div>
-        <MultiSelect label="קשור ל" placeholder="לקוחות, נכסים, אנשי קשר, מדינות" searchable clearable data={dir.linkOptions} value={v.links}
+        <MultiSelect label="קשור ל" placeholder="לקוחות, נכסים, אנשי קשר, מדינות, ערים, פרויקטים" searchable clearable data={dir.linkOptions} value={v.links}
           onChange={(x) => setV({ ...v, links: x })} nothingFoundMessage="לא נמצא" limit={60} />
         <MultiSelect label={question ? 'לשאול את' : 'לטיפול של'} required={question} placeholder="עובד, מנהל או לקוח" searchable clearable data={dir.assigneeOptions} value={v.assignees}
           onChange={(x) => setV({ ...v, assignees: x })} nothingFoundMessage="לא נמצא" limit={60}
@@ -333,6 +353,8 @@ function TaskView({ task, dir, onClose }: { task: OfficeTask; dir: Directory; on
         </Group>
         {mailTo && <Paper withBorder p="sm"><MailLinks task={task} to={mailTo} dir={dir} from={access.displayName} /></Paper>}
 
+        <AiSummary taskId={task.id} />
+
         <Threads task={task} events={events.data ?? []} dir={dir} />
 
         <Title order={5}>היסטוריה</Title>
@@ -347,7 +369,7 @@ function TaskView({ task, dir, onClose }: { task: OfficeTask; dir: Directory; on
 
         <Paper withBorder p="sm">
           <Stack gap="xs">
-            <Textarea label={task.kind === 'question' ? 'תשובה' : 'תגובה חדשה (פותחת ענף)'} autosize minRows={2} value={reply} onChange={(e) => setReply(e.currentTarget.value)} />
+            <Textarea label={task.kind === 'question' ? 'תשובה' : 'תגובה חדשה (פותחת ענף)'} autosize minRows={2} onPaste={pasteFiles((f) => setImages((x) => [...x, ...f]))} value={reply} onChange={(e) => setReply(e.currentTarget.value)} />
             <Group justify="space-between" align="flex-end">
               <Group gap="xs" align="flex-end">
                 <AddLink onAdd={(l) => setReply(append(reply, l))} />
@@ -587,6 +609,8 @@ export function Tasks() {
   const setSort = (k: SortKey) => { if (k !== sort) setThen(sort); setSortKey(k); };
   const [state, setState] = useState<'open' | 'done' | 'all'>('open');
   const [filters, setFilters] = useState<TaskFilter[]>([]);
+  // Search (decision 214): words in the subject, the text, who it is with, what it is about, who opened it.
+  const [query, setQuery] = useState('');
   const canDelete = useCanDelete();
   const [adding, setAdding] = useState(false);
   const [created, setCreated] = useState<{ task: OfficeTask; to: Assignee[] } | null>(null);
@@ -615,7 +639,11 @@ export function Tasks() {
     { value: 'mine', label: 'אצלי' }, { value: 'sent', label: 'שפתחתי' },
     ...[...counts].map(([k, n]) => ({ value: k, label: `${dir.nameOf(toAssignee(k))} (${n})` })).sort((a, b) => a.label.localeCompare(b.label, 'he')),
   ];
-  const shown = sortTasks(filterTasks(pool.filter((t) => state === 'all' || (state === 'done') === (t.status === 'done')), filters, me),
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const haystack = (t: OfficeTask) => [t.subject, t.body, ...t.office_task_assignees.map(dir.nameOf), ...t.office_task_links.map(dir.linkName),
+    dir.users.get(t.created_by)?.display_name].filter(Boolean).join(' ').toLowerCase();
+  const searched = (t: OfficeTask) => !words.length || words.every((w) => haystack(t).includes(w));
+  const shown = sortTasks(filterTasks(pool.filter((t) => (state === 'all' || (state === 'done') === (t.status === 'done')) && searched(t)), filters, me),
     sort, dir.nameOf, { trigger: dir.trigRank, category: dir.catRank }, thenSort);
   // Deleting the done tasks shown (after the filters), those the viewer may delete.
   const removeDone = () => {
@@ -660,6 +688,8 @@ export function Tasks() {
         <Text size="sm" c="dimmed">{shown.length} {questions ? 'שאלות' : 'משימות'}</Text>
         {state === 'done' && shown.some(canDelete) && <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={removeDone}>מחיקת המשימות שטופלו ({shown.filter(canDelete).length})</Button>}
       </Group>
+      <TextInput placeholder={questions ? 'חיפוש בשאלות: מילה מהשאלה, שם, לקוח, נכס…' : 'חיפוש במשימות: מילה מהנושא או מהתוכן, שם, לקוח, נכס…'} leftSection={<IconSearch size={16} />}
+        value={query} onChange={(e) => setQuery(e.currentTarget.value)} maw={520} rightSection={query ? <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => setQuery('')} aria-label="ניקוי"><IconX size={14} /></ActionIcon> : null} />
       <TaskFilters filters={filters} setFilters={setFilters} choices={choices} />
       {tasks.error && <Alert color="red">{(tasks.error as Error).message}</Alert>}
       {created && (
@@ -837,6 +867,58 @@ function TaskFiles({ files, onRemove }: { files: string[]; onRemove?: (f: string
   );
 }
 
+// An AI summary of the task, made only when the button is pressed (decision 222): what it is,
+// what was done, what is open; and a table when the task holds data that reads best as one.
+function AiSummary({ taskId }: { taskId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [out, setOut] = useState<{ summary: string; table: { columns: string[]; rows: string[][] } | null } | null>(null);
+  async function run() {
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('task-ai', { body: { task_id: taskId } });
+      if (error) {
+        let msg = error.message;
+        try { msg = (await (error as { context?: Response }).context?.json())?.error ?? msg; } catch { /* keep */ }
+        throw new Error(msg);
+      }
+      setOut(data);
+    } catch (e) { notifications.show({ color: 'red', title: 'הסיכום נכשל', message: (e as Error).message }); } finally { setBusy(false); }
+  }
+  return (
+    <Paper withBorder p="sm" bg={out ? 'violet.0' : undefined}>
+      <Group justify="space-between">
+        <Text size="sm" fw={600} c="violet.8">סיכום AI</Text>
+        <Button size="compact-xs" variant="light" color="violet" loading={busy} onClick={run}>{out ? 'סיכום מחדש' : 'סיכום AI של המשימה'}</Button>
+      </Group>
+      {out && <Stack gap="xs" mt="xs">
+        <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{out.summary}</Text>
+        {out.table && out.table.rows.length > 0 && (
+          <Table.ScrollContainer minWidth={400}>
+            <Table fz="xs" withTableBorder withColumnBorders verticalSpacing={3}>
+              <Table.Thead><Table.Tr>{out.table.columns.map((c, i) => <Table.Th key={i}>{c}</Table.Th>)}</Table.Tr></Table.Thead>
+              <Table.Tbody>{out.table.rows.map((r, i) => <Table.Tr key={i}>{r.map((c, j) => <Table.Td key={j}>{c}</Table.Td>)}</Table.Tr>)}</Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
+        <Text size="10px" c="dimmed">נוצר ע"י AI מתוך המשימה והתגובות; לא נשמר. כדאי לבדוק מול המשימה.</Text>
+      </Stack>}
+    </Paper>
+  );
+}
+
+// A picture pasted into a text (Ctrl+V of a screenshot or a copied image) is attached, not typed
+// (decision 220); text pasted stays text.
+function pasteFiles(add: (files: File[]) => void) {
+  return (e: React.ClipboardEvent) => {
+    const files = [...e.clipboardData.items].filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter((f): f is File => !!f)
+      .map((f, i) => (f.name && f.name !== 'image.png' ? f : new File([f], `תמונה-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}${i ? `-${i}` : ''}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type })));
+    if (!files.length) return;
+    e.preventDefault();
+    add(files);
+    notifications.show({ color: 'teal', message: files.length === 1 ? 'התמונה צורפה' : `${files.length} קבצים צורפו` });
+  };
+}
+
 function AddImages({ files, onChange }: { files: File[]; onChange: (f: File[]) => void }) {
   return (
     <Group gap={4}>
@@ -868,7 +950,7 @@ function Composer({ taskId, initialText = '', initialFiles = [], placeholder, su
   }
   return (
     <Stack gap={4} mt={4}>
-      <Textarea size="xs" autosize minRows={1} placeholder={placeholder} value={text} onChange={(x) => setText(x.currentTarget.value)} />
+      <Textarea size="xs" autosize minRows={1} placeholder={placeholder} value={text} onChange={(x) => setText(x.currentTarget.value)} onPaste={pasteFiles((f) => setFresh((x) => [...x, ...f]))} />
       <TaskFiles files={kept} onRemove={(f) => setKept((k) => k.filter((x) => x !== f))} />
       <Group gap={4} justify="space-between">
         <Group gap={4}>

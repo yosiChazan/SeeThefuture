@@ -2,6 +2,9 @@
 //   POST { groups: [{ title, jid? }], messages: [{ group, jid?, wa_id?, preview_key?, sender?, body?,
 //          sent_at_text?, kind?, file_name?, image? (base64 jpeg/png) }] }
 //   Authorization: Bearer <the extension's key, made in Settings ← WhatsApp>
+//   POST { reads: [{ phone?, title }] }: a private chat was open on the screen of WhatsApp Web
+//        (decision 225): its conversation is marked read by the office, by its number, or by its
+//        title when it names one conversation only.
 // Deployed with verify_jwt off: the key is the check. A message already here adds nothing.
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
@@ -49,6 +52,27 @@ Deno.serve(async (req) => {
   };
   for (const g of b.groups ?? []) if (g?.title) await group(g.title, g.jid);
 
+  let read = 0;
+  for (const r of (b.reads ?? []).slice(0, 20)) {
+    const phone = String(r?.phone ?? '').replace(/\D/g, '');
+    const title = String(r?.title ?? '').trim();
+    let ids: string[] = [];
+    if (phone.length >= 8) {
+      const { data } = await admin.from('conversations').select('id').in('wa_phone', [`+${phone}`, phone]);
+      ids = (data ?? []).map((c) => c.id);
+    }
+    if (!ids.length && title) {
+      const { data: byName } = await admin.from('conversations').select('id').eq('contact_name', title);
+      const { data: parties } = await admin.from('parties').select('id').eq('display_name', title);
+      const { data: byParty } = parties?.length ? await admin.from('conversations').select('id').in('client_party_id', parties.map((p) => p.id)) : { data: [] };
+      const all = [...new Set([...(byName ?? []), ...(byParty ?? [])].map((c) => c.id))];
+      if (all.length === 1) ids = all;
+    }
+    if (!ids.length) continue;
+    const { error } = await admin.from('conversations').update({ staff_read_at: new Date().toISOString() }).in('id', ids);
+    if (!error) read += ids.length;
+  }
+
   let added = 0;
   for (const m of (b.messages ?? []).slice(0, 500)) {
     if (!m?.group || (!m.wa_id && !m.preview_key)) continue;
@@ -73,5 +97,5 @@ Deno.serve(async (req) => {
     }
     await admin.from('wa_groups').update({ last_message_at: at ?? new Date().toISOString() }).eq('id', gid);
   }
-  return reply(200, { ok: true, added });
+  return reply(200, { ok: true, added, read });
 });

@@ -1,7 +1,7 @@
 import { Alert, Box, Button, Group, Loader, Modal, SegmentedControl, Stack, Table, Text, TextInput, Title } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
 import { notifications } from '@mantine/notifications';
-import { IconBrandWhatsapp, IconDownload } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconDownload, IconFileTypePdf } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { useMemo, useRef, useState } from 'react';
 import { ACCOUNT_KIND_HE, categoryLabel, CURRENCY_SIGN } from '../lib/format';
@@ -12,7 +12,8 @@ import type { Currency } from '../lib/types';
 
 // A client's statement from the chat (SPEC decision 208): dates and a level (a line per month, or
 // every entry), a preview, and then it goes to the client as a PDF in WhatsApp, or is downloaded.
-// The PDF is a picture of the preview, so it looks exactly as shown.
+// The PDF is a picture of the preview, so it looks exactly as shown. It carries no name or mark of
+// the company (decision 208): a statement of the client's account, nothing more.
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 const monthHe = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
@@ -50,6 +51,7 @@ export function ClientReport({ partyId, name, conversationId, canSend, onClose, 
     const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
     const canvas = await html2canvas(preview.current!, { scale: 2, backgroundColor: '#ffffff' });
     const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    doc.setProperties({ title: 'דוח חשבון', author: '', creator: '', subject: '', keywords: '' });   // no company name in the file either
     const w = 190, pageH = 277;
     const pxPerMm = canvas.width / w;
     const slice = Math.floor(pageH * pxPerMm);
@@ -62,11 +64,18 @@ export function ClientReport({ partyId, name, conversationId, canSend, onClose, 
     }
     return doc.output('blob');
   }
-  async function download() {
+  // The PDF itself before sending: opened in a new tab to look at, or saved.
+  async function download(open: boolean) {
+    // The tab opens on the click itself, or the browser blocks it.
+    const tab = open ? window.open('', '_blank') : null;
     setBusy('download');
     try {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(await pdf()); a.download = fileName; a.click();
+      const url = URL.createObjectURL(await pdf());
+      if (tab) tab.location.href = url;
+      else { const a = document.createElement('a'); a.href = url; a.download = fileName; a.click(); }
+    } catch (e) {
+      tab?.close();
+      notifications.show({ color: 'red', title: 'הפקת ה-PDF נכשלה', message: (e as Error).message });
     } finally { setBusy(null); }
   }
   async function send() {
@@ -95,13 +104,16 @@ export function ClientReport({ partyId, name, conversationId, canSend, onClose, 
           <DateInput label="עד תאריך" valueFormat="DD.MM.YYYY" value={to} onChange={(x) => x && setTo(dayjs(x).format('YYYY-MM-DD'))} w={140} />
           <SegmentedControl value={level} onChange={(x) => setLevel(x as typeof level)} data={[{ value: 'summary', label: 'סיכום לפי חודש' }, { value: 'detail', label: 'כל השורות' }]} />
         </Group>
-        <Text size="sm" fw={600}>תצוגה מקדימה</Text>
+        <Group justify="space-between"><Text size="sm" fw={600}>תצוגה מקדימה</Text>
+          <Group gap="xs">
+            <Button size="xs" variant="default" leftSection={<IconFileTypePdf size={14} />} loading={busy === 'download'} disabled={loading || !!busy || !statements.length} onClick={() => download(true)}>צפייה ב-PDF</Button>
+            <Button size="xs" variant="light" leftSection={<IconDownload size={14} />} loading={busy === 'download'} disabled={loading || !!busy || !statements.length} onClick={() => download(false)}>הורדת PDF</Button>
+          </Group></Group>
         <Box style={{ border: '1px solid #dee2e6', maxHeight: '55vh', overflow: 'auto', background: '#f1f3f5', padding: 8 }}>
           {loading ? <Group justify="center" p="xl"><Loader size="sm" /></Group> : (
             <div ref={preview} dir="rtl" style={{ width: 760, margin: '0 auto', background: '#fff', padding: 28, fontFamily: 'Heebo, Arial, sans-serif', color: '#212529' }}>
               <Group justify="space-between" align="flex-start">
                 <div><Title order={3}>דוח חשבון</Title><Text size="sm">{name}</Text></div>
-                <div style={{ textAlign: 'left' }}><Text size="sm" fw={700}>See the Future LTD</Text><Text size="xs" c="dimmed">לראות את העתיד</Text></div>
               </Group>
               <Text size="sm" mt={6} mb="md">תקופה: {d(from)} – {d(to)} · הופק {dayjs().format('DD.MM.YYYY')}</Text>
               {!statements.length && <Text c="dimmed">אין תנועות בתקופה.</Text>}
@@ -133,7 +145,8 @@ export function ClientReport({ partyId, name, conversationId, canSend, onClose, 
         {!canSend && <Alert color="orange">הלקוח לא כתב ב-24 השעות האחרונות: וואטסאפ מאפשר לשלוח קובץ רק אחרי שהוא כותב (אפשר לשלוח לו תבנית קודם). אפשר להוריד את הקובץ.</Alert>}
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>ביטול</Button>
-          <Button variant="light" leftSection={<IconDownload size={16} />} loading={busy === 'download'} disabled={loading || !!busy} onClick={download}>הורדת PDF</Button>
+          <Button variant="default" leftSection={<IconFileTypePdf size={16} />} loading={busy === 'download'} disabled={loading || !!busy || !statements.length} onClick={() => download(true)}>צפייה ב-PDF</Button>
+          <Button variant="light" leftSection={<IconDownload size={16} />} loading={busy === 'download'} disabled={loading || !!busy || !statements.length} onClick={() => download(false)}>הורדת PDF</Button>
           <Button color="green" leftSection={<IconBrandWhatsapp size={16} />} loading={busy === 'send'} disabled={loading || !!busy || !canSend || !statements.length} onClick={send}>שליחה ללקוח בוואטסאפ</Button>
         </Group>
       </Stack>

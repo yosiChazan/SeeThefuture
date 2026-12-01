@@ -98,7 +98,7 @@ function NewEntry({ propertyId, country, accounts, editing, onClose }: { propert
   const holders = useMemo(() => {
     const m = new Map<string, string>();
     // The box's holder's cash is the box (decision 121): "קופה אצל גרשון".
-    for (const b of local.data?.boxes ?? []) if (b.holder_party_id) m.set(`manager_cash|${b.holder_party_id}`, `קופה אצל גרשון (${b.name})`);
+    for (const b of local.data?.boxes ?? []) if (b.holder_party_id) m.set(`manager_cash|${b.holder_party_id}`, `קופה אצל ${b.name.replace(/^קופ[תה]\s*/, '')}`);
     for (const a of accounts) {
       const holder = a.kind === 'client_bank' ? 'beneficiary' : a.holder.id;
       if (!m.has(`${a.kind}|${holder}`)) m.set(`${a.kind}|${holder}`, a.kind === 'client_bank' ? 'חשבון הבנק של הלקוח' : `${ACCOUNT_KIND_HE[a.kind] ?? a.kind} · ${a.holder.display_name}`);

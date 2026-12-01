@@ -2,7 +2,9 @@
 //  · the chat list: the last line of each group (a group's line names who wrote it);
 //  · a group open on the screen: every message shown, with WhatsApp's own id, who and when,
 //    the pictures shown (as they are on the screen) and the names of files.
-// Only groups: one-to-one chats reach the system through the WhatsApp connection.
+// Only groups: one-to-one chats reach the system through the WhatsApp connection. Of a private chat
+// only this is sent (decision 225): that it was open on the screen, so the system marks it read
+// (its number, or its title when the page shows no number), and nothing of its content.
 (() => {
   const sent = new Set();
   let queue = [];
@@ -46,6 +48,7 @@
     if (!main) return;
     const title = text(main.querySelector('header span[dir="auto"]'));
     if (!title) return;
+    readPrivate(main, title);
     for (const row of main.querySelectorAll('[data-id]')) {
       const id = row.getAttribute('data-id') || '';
       if (!id.includes('@g.us')) continue;
@@ -62,6 +65,24 @@
       push({ group: title, jid, wa_id: id, sender, body, sent_at_text: (/\[(.*?)\]/.exec(pre) || [])[0] || null, kind,
         file_name: file ? file.replace(/^(הורדה|Download)\s*"?|"$/g, '') : null, image: img ? await picture(img) : null });
     }
+  }
+
+  // A private chat open on the screen, in a window that is in front: read up to its last message
+  // from the client. Sent once per new message.
+  let lastRead = '';
+  function readPrivate(main, title) {
+    if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
+    const ids = [...main.querySelectorAll('[data-id]')].map((r) => r.getAttribute('data-id') || '').filter((id) => /^(true|false)_/.test(id));
+    if (!ids.length || ids.some((id) => id.includes('@g.us'))) return;
+    const incoming = ids.filter((id) => id.startsWith('false_'));
+    if (!incoming.length) return;
+    const last = incoming[incoming.length - 1];
+    if (last === lastRead) return;
+    lastRead = last;
+    const phone = (/_(\d{8,15})@c\.us_/.exec(last) || [])[1] || null;
+    chrome.runtime.sendMessage({ type: 'send', payload: { reads: [{ phone, title }] } }, () => {
+      if (chrome.runtime.lastError) lastRead = '';
+    });
   }
 
   // The chat list: a group's last line starts with who wrote it, in a span of its own ("Dana:").

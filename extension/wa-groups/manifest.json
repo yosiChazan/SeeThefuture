@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "See the Future · קבוצות וואטסאפ (קריאה בלבד)",
-  "version": "1.0.0",
-  "description": "קורא את הקבוצות שמוצגות ב-WhatsApp Web ושולח אותן למערכת. לא לוחץ ולא כותב.",
+  "version": "1.1.0",
+  "description": "קורא את הקבוצות שמוצגות ב-WhatsApp Web ושולח אותן למערכת, ומסמן במערכת כנקרא צ'אט פרטי שנפתח. לא לוחץ ולא כותב.",
   "permissions": ["storage"],
   "host_permissions": ["https://oqvanprfxsdonzldgtnq.supabase.co/*"],
   "background": { "service_worker": "background.js" },
