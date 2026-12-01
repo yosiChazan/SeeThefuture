@@ -802,9 +802,9 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
   const q = useQuery({
     queryKey: ['final-balance', box.id, asOf, since], enabled: open && holders.length > 0,
     queryFn: async () => {
-      const out: { amount: number; accounts: { beneficiary_party_id: string; currency: string }; transactions: { category: string; occurred_on: string }; property: { building: { city: { name_he: string } | null } | null } | null }[] = [];
+      const out: { amount: number; accounts: { beneficiary_party_id: string; currency: string }; transactions: { id: string; category: string; occurred_on: string }; property: { building: { city: { name_he: string } | null } | null } | null }[] = [];
       for (let at = 0; ; at += 1000) {
-        let qq = supabase.from('entries').select('amount, accounts!inner(kind, currency, holder_party_id, beneficiary_party_id), transactions!inner(status, occurred_on, category), property:properties(building:buildings(city:cities(name_he)))')
+        let qq = supabase.from('entries').select('amount, accounts!inner(kind, currency, holder_party_id, beneficiary_party_id), transactions!inner(id, status, occurred_on, category), property:properties(building:buildings(city:cities(name_he)))')
           .eq('accounts.kind', 'manager_cash').in('accounts.holder_party_id', holders).eq('transactions.status', 'posted');
         if (asOf) qq = qq.lte('transactions.occurred_on', asOf);
         const page = must(await qq.order('id').range(at, at + 999)) as unknown as typeof out;
@@ -816,8 +816,20 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
       const cities = new Map<string, Set<string>>();   // the client's city, from the apartments of its entries
       // The company's own money is shown per city, Kyiv and Odessa apart (decision 221).
       const office = must(await supabase.rpc('office_party')) as string | null;
+      // The company's entries without an apartment (a commission on a client's sum): the city of
+      // the client in the same transaction, when all their apartments are in one city.
+      const loose = [...new Set(out.filter((e) => e.accounts.beneficiary_party_id === office && !e.property?.building?.city).map((e) => e.transactions.id))];
+      const cityOfTxn = new Map<string, string>();
+      if (office && loose.length) {
+        const other = must(await supabase.from('entries').select('transaction_id, accounts!inner(beneficiary_party_id)').in('transaction_id', loose).neq('accounts.beneficiary_party_id', office)) as unknown as { transaction_id: string; accounts: { beneficiary_party_id: string } }[];
+        const parties = [...new Set(other.map((o) => o.accounts.beneficiary_party_id))];
+        const owned = parties.length ? must(await supabase.from('ownerships').select('party_id, property:properties(building:buildings(city:cities(name_he)))').in('party_id', parties).is('valid_to', null)) as unknown as { party_id: string; property: { building: { city: { name_he: string } | null } | null } | null }[] : [];
+        const cityOfParty = new Map<string, Set<string>>();
+        for (const o of owned) { const c = o.property?.building?.city?.name_he; if (c) (cityOfParty.get(o.party_id) ?? cityOfParty.set(o.party_id, new Set()).get(o.party_id)!).add(c); }
+        for (const o of other) { const cs = cityOfParty.get(o.accounts.beneficiary_party_id); if (cs?.size === 1) cityOfTxn.set(o.transaction_id, [...cs][0]); }
+      }
       for (const e of out) {
-        const city = e.property?.building?.city?.name_he;
+        const city = e.property?.building?.city?.name_he ?? (e.accounts.beneficiary_party_id === office ? cityOfTxn.get(e.transactions.id) : undefined);
         const id = e.accounts.beneficiary_party_id === office ? `${office}|${city ?? 'בלי עיר'}` : e.accounts.beneficiary_party_id;
         if (city) (cities.get(id) ?? cities.set(id, new Set()).get(id)!).add(city);
         const r = m.get(id) ?? m.set(id, {}).get(id)!;
