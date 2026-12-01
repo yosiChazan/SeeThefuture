@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Anchor, Badge, Box, Button, Card, FileButton, Group, Image, Modal, MultiSelect, NumberInput, Paper, SegmentedControl, Select, Stack, Switch, Tabs, Text, Textarea, TextInput, Timeline, Title } from '@mantine/core';
+import { ActionIcon, Alert, Table, Anchor, Badge, Box, Button, Card, FileButton, Group, Image, Modal, MultiSelect, NumberInput, Paper, SegmentedControl, Select, Stack, Switch, Tabs, Text, Textarea, TextInput, Timeline, Title } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
 import { modals } from '@mantine/modals';
 import dayjs from 'dayjs';
@@ -352,6 +352,8 @@ function TaskView({ task, dir, onClose }: { task: OfficeTask; dir: Directory; on
           {!access.isClient && task.office_task_assignees.length > 0 && <Button size="compact-xs" variant="subtle" leftSection={<IconMail size={12} />} onClick={() => setMailTo(task.office_task_assignees)}>מייל</Button>}
         </Group>
         {mailTo && <Paper withBorder p="sm"><MailLinks task={task} to={mailTo} dir={dir} from={access.displayName} /></Paper>}
+
+        <AiSummary taskId={task.id} />
 
         <Threads task={task} events={events.data ?? []} dir={dir} />
 
@@ -862,6 +864,45 @@ function TaskFiles({ files, onRemove }: { files: string[]; onRemove?: (f: string
         </Box>
       ))}
     </Group>
+  );
+}
+
+// An AI summary of the task, made only when the button is pressed (decision 222): what it is,
+// what was done, what is open; and a table when the task holds data that reads best as one.
+function AiSummary({ taskId }: { taskId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [out, setOut] = useState<{ summary: string; table: { columns: string[]; rows: string[][] } | null } | null>(null);
+  async function run() {
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('task-ai', { body: { task_id: taskId } });
+      if (error) {
+        let msg = error.message;
+        try { msg = (await (error as { context?: Response }).context?.json())?.error ?? msg; } catch { /* keep */ }
+        throw new Error(msg);
+      }
+      setOut(data);
+    } catch (e) { notifications.show({ color: 'red', title: 'הסיכום נכשל', message: (e as Error).message }); } finally { setBusy(false); }
+  }
+  return (
+    <Paper withBorder p="sm" bg={out ? 'violet.0' : undefined}>
+      <Group justify="space-between">
+        <Text size="sm" fw={600} c="violet.8">סיכום AI</Text>
+        <Button size="compact-xs" variant="light" color="violet" loading={busy} onClick={run}>{out ? 'סיכום מחדש' : 'סיכום AI של המשימה'}</Button>
+      </Group>
+      {out && <Stack gap="xs" mt="xs">
+        <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{out.summary}</Text>
+        {out.table && out.table.rows.length > 0 && (
+          <Table.ScrollContainer minWidth={400}>
+            <Table fz="xs" withTableBorder withColumnBorders verticalSpacing={3}>
+              <Table.Thead><Table.Tr>{out.table.columns.map((c, i) => <Table.Th key={i}>{c}</Table.Th>)}</Table.Tr></Table.Thead>
+              <Table.Tbody>{out.table.rows.map((r, i) => <Table.Tr key={i}>{r.map((c, j) => <Table.Td key={j}>{c}</Table.Td>)}</Table.Tr>)}</Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
+        <Text size="10px" c="dimmed">נוצר ע"י AI מתוך המשימה והתגובות; לא נשמר. כדאי לבדוק מול המשימה.</Text>
+      </Stack>}
+    </Paper>
   );
 }
 
