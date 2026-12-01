@@ -1,4 +1,4 @@
-import { Affix, Alert, Button, Checkbox, Group, Modal, MultiSelect, Paper, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput } from '@mantine/core';
+import { Affix, Alert, Button, Checkbox, CloseButton, Group, Modal, Paper, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAccess } from '../lib/access';
@@ -301,6 +301,40 @@ function ByDate({ accounts, entries, from, property, edit, sources, marks, onVoi
   );
 }
 
+// The account columns as chips, dragged into order (the first is the rightmost column), removed
+// with ×, added back from the list (decision 228).
+function ColumnOrder({ cols, all, label, onChange }: { cols: Account[]; all: Account[]; label: (a: Account) => string; onChange: (ids: string[]) => void }) {
+  const [drag, setDrag] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const ids = cols.map((a) => a.id);
+  const move = (from: number, to: number) => { const n = [...ids]; const [x] = n.splice(from, 1); n.splice(to, 0, x); onChange(n); };
+  const hidden = all.filter((a) => !ids.includes(a.id));
+  return (
+    <Stack gap={4}>
+      <Text size="xs" fw={500}>קופות (גוררים כדי לסדר את העמודות)</Text>
+      <Group gap={6}>
+        {cols.map((a, i) => (
+          <Paper key={a.id} withBorder px={8} py={2} radius="xl" draggable
+            onDragStart={(e) => { setDrag(i); e.dataTransfer.effectAllowed = 'move'; }}
+            onDragOver={(e) => { e.preventDefault(); setOver(i); }}
+            onDragLeave={() => setOver((o) => (o === i ? null : o))}
+            onDrop={(e) => { e.preventDefault(); if (drag !== null && drag !== i) move(drag, i); setDrag(null); setOver(null); }}
+            onDragEnd={() => { setDrag(null); setOver(null); }}
+            style={{ cursor: 'grab', opacity: drag === i ? 0.4 : 1, borderColor: over === i && drag !== i ? 'var(--mantine-color-blue-5)' : undefined, background: 'var(--mantine-color-gray-0)', userSelect: 'none' }}>
+            <Group gap={4} wrap="nowrap">
+              <Text size="xs" c="dimmed">⋮⋮</Text>
+              <Text size="xs">{label(a)}</Text>
+              {cols.length > 1 && <CloseButton size="xs" aria-label="הסרה" onClick={() => onChange(ids.filter((x) => x !== a.id))} />}
+            </Group>
+          </Paper>
+        ))}
+        {hidden.length > 0 && <Select size="xs" placeholder="+ הוספת קופה" value={null} w={200} data={hidden.map((a) => ({ value: a.id, label: label(a) }))}
+          onChange={(v) => v && onChange([...ids, v])} />}
+      </Group>
+    </Stack>
+  );
+}
+
 // By date, with every account's running total (SPEC decision 226): the rows of all the accounts in
 // one list, as by date, and a column per account with its balance after each row; the row's own
 // account in bold, the others carried over. The totals follow the date, oldest first; the list is
@@ -308,9 +342,20 @@ function ByDate({ accounts, entries, from, property, edit, sources, marks, onVoi
 function Combined({ accounts, entries, from, property, edit, marks, onVoid }: {
   accounts: Account[]; entries: EntryRow[]; from: string | null; property: boolean; edit?: Edit; marks: Marks; onVoid: (e: EntryRow) => void;
 }) {
-  const [cols, setCols] = useState<string[]>(accounts.map((a) => a.id));
+  // The columns, in the order chosen (dragged), kept in this browser for this set of accounts.
+  const storeKey = `ledger-cols:${accounts.map((a) => a.id).sort().join(',')}`;
+  const [cols, setColsRaw] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storeKey) ?? 'null') as string[] | null;
+      const ok = saved?.filter((id) => accounts.some((a) => a.id === id));
+      if (ok?.length) return ok;
+    } catch { /* no storage */ }
+    return accounts.map((a) => a.id);
+  });
+  const setCols = (v: string[]) => { setColsRaw(v); try { localStorage.setItem(storeKey, JSON.stringify(v)); } catch { /* no storage */ } };
   const [newest, setNewest] = useState(true);
-  const shownCols = accounts.filter((a) => cols.includes(a.id));
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  const shownCols = cols.map((id) => byId.get(id)).filter((a): a is Account => !!a);
   const ids = new Set(shownCols.map((a) => a.id));
   const mine = entries.filter((e) => ids.has(e.account_id ?? ''))
     .sort((a, b) => a.transaction.occurred_on.localeCompare(b.transaction.occurred_on) || a.transaction.id.localeCompare(b.transaction.id) || a.id.localeCompare(b.id));
@@ -338,8 +383,7 @@ function Combined({ accounts, entries, from, property, edit, marks, onVoid }: {
   return (
     <Paper withBorder p="sm">
       <Group gap="sm" mb="xs" align="flex-end">
-        <MultiSelect size="xs" label="קופות" value={cols} onChange={(v) => v.length && setCols(v)} miw={280} maw={700}
-          data={accounts.map((a) => ({ value: a.id, label: `${head(a)} · ${a.currency}` }))} />
+        <ColumnOrder cols={shownCols} all={accounts} label={(a) => `${head(a)} · ${a.currency}`} onChange={setCols} />
         <Switch size="sm" label="החדשות למעלה" checked={newest} onChange={(x) => setNewest(x.currentTarget.checked)} />
         <Text size="xs" c="dimmed">{rows.length} תנועות</Text>
       </Group>
