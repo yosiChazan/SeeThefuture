@@ -802,9 +802,9 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
   const q = useQuery({
     queryKey: ['final-balance', box.id, asOf, since], enabled: open && holders.length > 0,
     queryFn: async () => {
-      const out: { amount: number; accounts: { beneficiary_party_id: string; currency: string }; transactions: { category: string; occurred_on: string }; property: { building: { city: { name_he: string } | null } | null } | null }[] = [];
+      const out: { amount: number; accounts: { beneficiary_party_id: string; currency: string }; transactions: { id: string; category: string; occurred_on: string }; property: { building: { city: { name_he: string } | null } | null } | null }[] = [];
       for (let at = 0; ; at += 1000) {
-        let qq = supabase.from('entries').select('amount, accounts!inner(kind, currency, holder_party_id, beneficiary_party_id), transactions!inner(status, occurred_on, category), property:properties(building:buildings(city:cities(name_he)))')
+        let qq = supabase.from('entries').select('amount, accounts!inner(kind, currency, holder_party_id, beneficiary_party_id), transactions!inner(id, status, occurred_on, category), property:properties(building:buildings(city:cities(name_he)))')
           .eq('accounts.kind', 'manager_cash').in('accounts.holder_party_id', holders).eq('transactions.status', 'posted');
         if (asOf) qq = qq.lte('transactions.occurred_on', asOf);
         const page = must(await qq.order('id').range(at, at + 999)) as unknown as typeof out;
@@ -814,9 +814,23 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
       const m = new Map<string, Record<string, number>>();
       const h = new Map<string, Hryvnia>();
       const cities = new Map<string, Set<string>>();   // the client's city, from the apartments of its entries
+      // The company's own money is shown per city, Kyiv and Odessa apart (decision 221).
+      const office = must(await supabase.rpc('office_party')) as string | null;
+      // The company's entries without an apartment (a commission on a client's sum): the city of
+      // the client in the same transaction, when all their apartments are in one city.
+      const loose = [...new Set(out.filter((e) => e.accounts.beneficiary_party_id === office && !e.property?.building?.city).map((e) => e.transactions.id))];
+      const cityOfTxn = new Map<string, string>();
+      if (office && loose.length) {
+        const other = must(await supabase.from('entries').select('transaction_id, accounts!inner(beneficiary_party_id)').in('transaction_id', loose).neq('accounts.beneficiary_party_id', office)) as unknown as { transaction_id: string; accounts: { beneficiary_party_id: string } }[];
+        const parties = [...new Set(other.map((o) => o.accounts.beneficiary_party_id))];
+        const owned = parties.length ? must(await supabase.from('ownerships').select('party_id, property:properties(building:buildings(city:cities(name_he)))').in('party_id', parties).is('valid_to', null)) as unknown as { party_id: string; property: { building: { city: { name_he: string } | null } | null } | null }[] : [];
+        const cityOfParty = new Map<string, Set<string>>();
+        for (const o of owned) { const c = o.property?.building?.city?.name_he; if (c) (cityOfParty.get(o.party_id) ?? cityOfParty.set(o.party_id, new Set()).get(o.party_id)!).add(c); }
+        for (const o of other) { const cs = cityOfParty.get(o.accounts.beneficiary_party_id); if (cs?.size === 1) cityOfTxn.set(o.transaction_id, [...cs][0]); }
+      }
       for (const e of out) {
-        const id = e.accounts.beneficiary_party_id;
-        const city = e.property?.building?.city?.name_he;
+        const city = e.property?.building?.city?.name_he ?? (e.accounts.beneficiary_party_id === office ? cityOfTxn.get(e.transactions.id) : undefined);
+        const id = e.accounts.beneficiary_party_id === office ? `${office}|${city ?? 'בלי עיר'}` : e.accounts.beneficiary_party_id;
         if (city) (cities.get(id) ?? cities.set(id, new Set()).get(id)!).add(city);
         const r = m.get(id) ?? m.set(id, {}).get(id)!;
         r[e.accounts.currency] = (r[e.accounts.currency] ?? 0) + Number(e.amount);
@@ -824,7 +838,7 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
         const x = h.get(id) ?? h.set(id, { opening: 0, inflow: 0, paid: 0, fees: 0, other: 0 }).get(id)!;
         x[since && e.transactions.occurred_on < since ? 'opening' : hryvniaPart(e.transactions.category, Number(e.amount))] += Number(e.amount);
       }
-      return [...m].map(([id, b]) => ({ id, b, city: [...(cities.get(id) ?? [])].sort((x, y) => x.localeCompare(y, 'he')).join(', '), h: h.get(id) ?? { opening: 0, inflow: 0, paid: 0, fees: 0, other: 0 } }));
+      return [...m].map(([key, b]) => ({ key, id: key.split('|')[0], part: key.split('|')[1] ?? null, b, city: key.split('|')[1] ??  [...(cities.get(key) ?? [])].sort((x, y) => x.localeCompare(y, 'he')).join(', '), h: h.get(key) ?? { opening: 0, inflow: 0, paid: 0, fees: 0, other: 0 } }));
     },
   });
   const rateOf = (c: string) => (c === 'UAH' ? 1 : Number(rates[c]) || saved[c] || 0);
@@ -832,7 +846,7 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const rows = (q.data ?? []).map((r) => {
     const uah = ['UAH', ...FB_CURRENCIES].reduce((a, c) => a + (r.b[c] ?? 0) * rateOf(c), 0);
-    return { id: r.id, name: names.get(r.id) ?? '—', city: r.city, opening: r2(r.h.opening), inflow: r2(r.h.inflow), paid: r2(-r.h.paid), fees: r2(-r.h.fees), other: r2(-r.h.other), UAH: r2(r.b.UAH ?? 0), USD: r2(r.b.USD ?? 0), EUR: r2(r.b.EUR ?? 0), ILS: r2(r.b.ILS ?? 0), total: r2(uah), shown: show === 'UAH' ? r2(uah) : rateOf(show) ? r2(uah / rateOf(show)) : 0 };
+    return { key: r.key, id: r.id, name: `${names.get(r.id) ?? '—'}${r.part ? ` · ${r.part}` : ''}`, city: r.city, opening: r2(r.h.opening), inflow: r2(r.h.inflow), paid: r2(-r.h.paid), fees: r2(-r.h.fees), other: r2(-r.h.other), UAH: r2(r.b.UAH ?? 0), USD: r2(r.b.USD ?? 0), EUR: r2(r.b.EUR ?? 0), ILS: r2(r.b.ILS ?? 0), total: r2(uah), shown: show === 'UAH' ? r2(uah) : rateOf(show) ? r2(uah / rateOf(show)) : 0 };
   }).filter((r) => r.UAH || r.USD || r.EUR || r.ILS || r.inflow || r.paid || r.fees || r.other);
   type Row = (typeof rows)[number];
   const sorted = [...rows].sort((a, b) => {
@@ -885,7 +899,7 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
                 <Table.Tr>{th('name', 'לקוח')}{th('city', 'עיר')}{PARTS.map((p) => th(p.key, p.label))}{th('UAH', 'גריבנה')}{th('USD', 'דולר')}{th('EUR', 'יורו')}{th('ILS', 'שקל')}{th('total', 'סה"כ בגריבנה')}{th('shown', `סה"כ ב-${show}`)}</Table.Tr></Table.Thead>
               <Table.Tbody>
                 {sorted.map((r) => (
-                  <Table.Tr key={r.id}>
+                  <Table.Tr key={r.key}>
                     <Table.Td><Anchor component={Link} to={`/clients/${r.id}`} size="sm">{r.name}</Anchor></Table.Td>
                     <Table.Td c={r.city ? undefined : 'dimmed'}>{r.city || '—'}</Table.Td>
                     {PARTS.map((p) => <Table.Td key={p.key} bg="gray.0" c={r[p.key] ? undefined : 'dimmed'}>{r[p.key] ? money(r[p.key], 'UAH') : '—'}</Table.Td>)}
