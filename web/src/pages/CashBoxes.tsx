@@ -814,9 +814,11 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
       const m = new Map<string, Record<string, number>>();
       const h = new Map<string, Hryvnia>();
       const cities = new Map<string, Set<string>>();   // the client's city, from the apartments of its entries
+      // The company's own money is shown per city, Kyiv and Odessa apart (decision 221).
+      const office = must(await supabase.rpc('office_party')) as string | null;
       for (const e of out) {
-        const id = e.accounts.beneficiary_party_id;
         const city = e.property?.building?.city?.name_he;
+        const id = e.accounts.beneficiary_party_id === office ? `${office}|${city ?? 'בלי עיר'}` : e.accounts.beneficiary_party_id;
         if (city) (cities.get(id) ?? cities.set(id, new Set()).get(id)!).add(city);
         const r = m.get(id) ?? m.set(id, {}).get(id)!;
         r[e.accounts.currency] = (r[e.accounts.currency] ?? 0) + Number(e.amount);
@@ -824,7 +826,7 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
         const x = h.get(id) ?? h.set(id, { opening: 0, inflow: 0, paid: 0, fees: 0, other: 0 }).get(id)!;
         x[since && e.transactions.occurred_on < since ? 'opening' : hryvniaPart(e.transactions.category, Number(e.amount))] += Number(e.amount);
       }
-      return [...m].map(([id, b]) => ({ id, b, city: [...(cities.get(id) ?? [])].sort((x, y) => x.localeCompare(y, 'he')).join(', '), h: h.get(id) ?? { opening: 0, inflow: 0, paid: 0, fees: 0, other: 0 } }));
+      return [...m].map(([key, b]) => ({ key, id: key.split('|')[0], part: key.split('|')[1] ?? null, b, city: key.split('|')[1] ??  [...(cities.get(key) ?? [])].sort((x, y) => x.localeCompare(y, 'he')).join(', '), h: h.get(key) ?? { opening: 0, inflow: 0, paid: 0, fees: 0, other: 0 } }));
     },
   });
   const rateOf = (c: string) => (c === 'UAH' ? 1 : Number(rates[c]) || saved[c] || 0);
@@ -832,7 +834,7 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const rows = (q.data ?? []).map((r) => {
     const uah = ['UAH', ...FB_CURRENCIES].reduce((a, c) => a + (r.b[c] ?? 0) * rateOf(c), 0);
-    return { id: r.id, name: names.get(r.id) ?? '—', city: r.city, opening: r2(r.h.opening), inflow: r2(r.h.inflow), paid: r2(-r.h.paid), fees: r2(-r.h.fees), other: r2(-r.h.other), UAH: r2(r.b.UAH ?? 0), USD: r2(r.b.USD ?? 0), EUR: r2(r.b.EUR ?? 0), ILS: r2(r.b.ILS ?? 0), total: r2(uah), shown: show === 'UAH' ? r2(uah) : rateOf(show) ? r2(uah / rateOf(show)) : 0 };
+    return { key: r.key, id: r.id, name: `${names.get(r.id) ?? '—'}${r.part ? ` · ${r.part}` : ''}`, city: r.city, opening: r2(r.h.opening), inflow: r2(r.h.inflow), paid: r2(-r.h.paid), fees: r2(-r.h.fees), other: r2(-r.h.other), UAH: r2(r.b.UAH ?? 0), USD: r2(r.b.USD ?? 0), EUR: r2(r.b.EUR ?? 0), ILS: r2(r.b.ILS ?? 0), total: r2(uah), shown: show === 'UAH' ? r2(uah) : rateOf(show) ? r2(uah / rateOf(show)) : 0 };
   }).filter((r) => r.UAH || r.USD || r.EUR || r.ILS || r.inflow || r.paid || r.fees || r.other);
   type Row = (typeof rows)[number];
   const sorted = [...rows].sort((a, b) => {
@@ -885,7 +887,7 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
                 <Table.Tr>{th('name', 'לקוח')}{th('city', 'עיר')}{PARTS.map((p) => th(p.key, p.label))}{th('UAH', 'גריבנה')}{th('USD', 'דולר')}{th('EUR', 'יורו')}{th('ILS', 'שקל')}{th('total', 'סה"כ בגריבנה')}{th('shown', `סה"כ ב-${show}`)}</Table.Tr></Table.Thead>
               <Table.Tbody>
                 {sorted.map((r) => (
-                  <Table.Tr key={r.id}>
+                  <Table.Tr key={r.key}>
                     <Table.Td><Anchor component={Link} to={`/clients/${r.id}`} size="sm">{r.name}</Anchor></Table.Td>
                     <Table.Td c={r.city ? undefined : 'dimmed'}>{r.city || '—'}</Table.Td>
                     {PARTS.map((p) => <Table.Td key={p.key} bg="gray.0" c={r[p.key] ? undefined : 'dimmed'}>{r[p.key] ? money(r[p.key], 'UAH') : '—'}</Table.Td>)}
