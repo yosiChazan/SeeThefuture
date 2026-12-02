@@ -4,7 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAccess } from '../lib/access';
 import { must, supabase } from '../lib/supabase';
 import { useState } from 'react';
-import { ACCOUNT_KIND_HE, categoryLabel, amountLabel, date, money, propertyTitle } from '../lib/format';
+import { ACCOUNT_KIND_HE, categoryLabel, amountLabel, date, money, owners, propertyTitle } from '../lib/format';
+import { useProperties } from '../lib/queries';
 import type { EntryRow } from '../lib/queries';
 import { nextSort, sortLedger, type LedgerKey, type LedgerSort } from '../lib/ledgerSort';
 import { toggleRows, totalsByCurrency } from '../lib/selection';
@@ -62,6 +63,44 @@ function Actions({ e, edit, onVoid }: { e: EntryRow; edit?: Edit; onVoid: (e: En
       {edit?.can(e) && <Button size="compact-xs" variant="subtle" onClick={() => edit.open(e.transaction.id)}>עריכה</Button>}
       {canVoid && <Button size="compact-xs" variant="subtle" color="red" onClick={() => onVoid(e)}>ביטול</Button>}
     </Table.Td>
+  );
+}
+
+// The marked movements to another apartment (decision 238): each is voided here and posted again there.
+function MoveToProperty({ entries, onClose }: { entries: EntryRow[]; onClose: (done: boolean) => void }) {
+  const qc = useQueryClient();
+  const properties = useProperties();
+  const txns = [...new Set(entries.map((e) => e.transaction.id))];
+  const country = entries[0]?.transaction.country_code;
+  const from = new Set(entries.map((e) => e.property?.id).filter(Boolean));
+  const [target, setTarget] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const options = (properties.data ?? []).filter((p) => p.country_code === country && !from.has(p.id))
+    .map((p) => ({ value: p.id, label: `${propertyTitle(p)} · ${owners(p) || 'ללא בעלים'}` }));
+  async function go() {
+    setBusy(true); setError(null);
+    const { data, error: err } = await supabase.rpc('move_to_property', { p_txns: txns, p_property: target, p_reason: reason.trim() });
+    setBusy(false);
+    if (err) { setError(err.message.includes('has no owner') ? 'לנכס שנבחר אין בעלים בתאריך של אחת התנועות' : err.message); return; }
+    notifications.show({ color: 'teal', message: `${data} תנועות הועברו. הקודמות בוטלו ונשארות בהיסטוריה` });
+    await qc.invalidateQueries();
+    onClose(true);
+  }
+  return (
+    <Modal opened onClose={() => onClose(false)} title="שיוך לנכס אחר">
+      <Stack>
+        <Text size="sm">{txns.length} תנועות יבוטלו כאן וירשמו מחדש בנכס שנבחר, באותו תאריך, סוג, תיאור וסכום, אצל הבעלים של הנכס ההוא. תנועה מדוח נשארת מקושרת לדוח. דמי ניהול של STF עוברים יחד עם השכירות.</Text>
+        <Select label="לנכס" searchable data={options} value={target} onChange={setTarget} required />
+        <TextInput label="סיבה" required placeholder="למשל: הדירה התפצלה, השורות של אדלינה שייכות ל-31-SMALL" value={reason} onChange={(x) => setReason(x.currentTarget.value)} />
+        {error && <Alert color="red">{error}</Alert>}
+        <Group justify="flex-end">
+          <Button variant="default" onClick={() => onClose(false)}>ביטול</Button>
+          <Button color="grape" onClick={go} loading={busy} disabled={!target || !reason.trim()}>העברה</Button>
+        </Group>
+      </Stack>
+    </Modal>
   );
 }
 
@@ -155,6 +194,11 @@ export function AccountLedger({ accounts, entries, property = false, edit, title
   const marks = useMarks();
   const [voiding, setVoiding] = useState<EntryRow | null>(null);
   const [showVoid, setShowVoid] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const access = useAccess();
+  // Moving marked movements to another apartment (decision 238): finance of their country, or an admin.
+  const canMove = (es: EntryRow[]) => es.length > 0 && es.every((e) => e.transaction.status === 'posted' && !!e.property
+    && (access.isAdmin || (!!e.transaction.country_code && access.canApprove(e.transaction.country_code as never) && e.transaction.import_batch_id === null)));
   const marked = entries.filter((e) => marks.selected.has(e.id));
   const sums = totalsByCurrency(marked.map((e) => ({ amount: Number(e.amount), currency: e.currency })));
   const shown = accounts.filter((a) => entries.some((e) => e.account_id === a.id));
@@ -190,6 +234,7 @@ export function AccountLedger({ accounts, entries, property = false, edit, title
         )}
       </Group>
       {voiding && <VoidTxn e={voiding} onClose={() => setVoiding(null)} />}
+      {moving && <MoveToProperty entries={marked} onClose={(done) => { setMoving(false); if (done) marks.clear(); }} />}
       {!shown.length && <Text c="dimmed" size="sm">עוד אין תנועות. הן ייכנסו עם קליטת הדוחות מהמנהלים המקומיים.</Text>}
       {view === 'date' && !!shown.length && <ByDate title={title} accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} sources={showSrc ? sources.data : undefined} marks={marks} onVoid={setVoiding} />}
       {view === 'both' && !!shown.length && <Combined title={title} accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} marks={marks} onVoid={setVoiding} />}
@@ -199,7 +244,10 @@ export function AccountLedger({ accounts, entries, property = false, edit, title
           <Paper withBorder shadow="md" p="xs" radius="md" maw={640} mx="auto">
             <Group justify="space-between" wrap="nowrap" gap="sm">
               <Text size="sm">נבחרו <b>{marked.length}</b> שורות · סה"כ {sums.map((x, i) => <b key={x.currency}>{i ? ' · ' : ''}<span dir="ltr">{money(x.total, x.currency as Currency)}</span></b>)}</Text>
-              <Button size="compact-xs" variant="subtle" onClick={marks.clear}>ניקוי</Button>
+              <Group gap={4} wrap="nowrap">
+                {canMove(marked) && <Button size="compact-xs" variant="light" color="grape" onClick={() => setMoving(true)}>שיוך לנכס אחר</Button>}
+                <Button size="compact-xs" variant="subtle" onClick={marks.clear}>ניקוי</Button>
+              </Group>
             </Group>
           </Paper>
         </Affix>

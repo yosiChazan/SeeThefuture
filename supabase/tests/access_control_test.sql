@@ -1123,6 +1123,32 @@ select pg_temp.check((select status from app.transactions where id = '75000000-0
   and (select count(*) from app.transactions where description = 'תוקן שוב' and status = 'posted') = 1,
   'editing a posted movement voids it and posts the corrected one');
 
+-- Moving a posted movement to another apartment (decision 238): voided, and posted again there,
+-- for that apartment's owner.
+insert into app.properties (id, building_id, unit_no, status) values
+  ('30000000-0000-0000-0000-000000000009', '22000000-0000-0000-0000-000000000002', '57-SMALL', 'rented');
+insert into app.ownerships (property_id, party_id, share_pct, valid_from) values
+  ('30000000-0000-0000-0000-000000000009', '10000000-0000-0000-0000-000000000001', 100, '2023-01-01');
+create temp table mv as select id from app.transactions where description = 'תוקן שוב' and status = 'posted';
+grant select on mv to authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+do $$ begin
+  perform app.move_to_property(array(select id from mv), '30000000-0000-0000-0000-000000000009', 'בדיקה');
+  raise exception 'FAILED: finance of another country moved a movement';
+exception when raise_exception or insufficient_privilege then
+  if sqlerrm like 'FAILED%' then raise; end if;
+  raise notice 'ok - finance of another country does not move a movement';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select app.move_to_property(array(select id from mv), '30000000-0000-0000-0000-000000000009', 'הדירה התפצלה');
+reset role;
+select pg_temp.check((select status from app.transactions where id = (select id from mv)) = 'void', 'the moved movement is voided');
+select pg_temp.check((select count(*) from app.entries e join app.transactions t on t.id = e.transaction_id join app.accounts a on a.id = e.account_id
+  where t.description = 'תוקן שוב' and t.status = 'posted' and e.property_id = '30000000-0000-0000-0000-000000000009'
+    and a.beneficiary_party_id = '10000000-0000-0000-0000-000000000001' and e.amount = -170) = 1,
+  'it is posted on the other apartment, for its owner');
+
 -- A report's movement is edited by an admin only (decision 227).
 create temp table rep_txn as
   select t.id, t.country_code, t.import_batch_id, e.account_id, a.kind, e.currency from app.transactions t
