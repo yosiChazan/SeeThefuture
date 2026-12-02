@@ -16,7 +16,9 @@ export const KIND_HE: Record<string, string> = {
 // as money received from the managers.
 // residual: what conversions left in clients' dollars/euros/shekels after their transfers
 // (decision 125): their balance with Gershon, not cash in the box.
-export interface AutoIn { who: string; currency: string; amount: number; fx?: boolean; residual?: boolean }
+// toClient: money handed to a client that a report recorded, with no line of its own in the box
+// (Ofir's "הועבר לחשבונך", decision 242): counted as handed to clients, like a payment from the box.
+export interface AutoIn { who: string; currency: string; amount: number; fx?: boolean; residual?: boolean; toClient?: boolean }
 
 export interface BoxSummary {
   currency: string;
@@ -40,13 +42,14 @@ export function summarize(ms: CashMovement[], nameOf: (m: CashMovement) => strin
   for (const a of auto) if (!by.has(a.currency)) by.set(a.currency, []);
   return [...by].map(([currency, list]) => {
     const managers = new Map<string, number>();
-    let converted = 0, residual = 0;
+    let converted = 0, residual = 0, reportedToClients = 0;
     for (const a of auto) if (a.currency === currency) {
-      if (a.residual) residual += a.amount;
+      if (a.toClient) reportedToClients -= a.amount;
+      else if (a.residual) residual += a.amount;
       else if (a.fx) converted += a.amount;
       else managers.set(a.who, (managers.get(a.who) ?? 0) + a.amount);
     }
-    let sentToOffice = 0, toClients = 0, others = 0;
+    let sentToOffice = 0, toClients = reportedToClients, others = 0;
     for (const m of list) {
       const n = Number(m.amount);
       if (m.kind === 'from_manager') managers.set(nameOf(m), (managers.get(nameOf(m)) ?? 0) + n);
