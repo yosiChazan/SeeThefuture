@@ -4,7 +4,7 @@ import { IconAddressBook, IconPencil, IconPlus, IconTrash, IconUserCheck } from 
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MemberOf, Partners } from '../components/Partners';
-import { Activities, CompanyPartners, ContactAssignments, PartnerIn } from '../components/CardExtras';
+import { CompanyPartners, ContactAssignments, PartnerIn } from '../components/CardExtras';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DeleteRecord } from '../components/DeleteRecord';
@@ -114,7 +114,6 @@ export function ClientCard() {
         {/* A contact is responsible for places, it does not own them (SPEC decision 79). */}
         {!isClient && <ContactAssignments partyId={c.id} />}
         <Notes entityType="party" entityId={c.id} />
-        <Activities entityType="party" entityId={c.id} />
         {!isClient && <ClientDocuments partyId={c.id} countries={[]} />}
 
         {isClient && c.kind === 'company' && <CompanyPartners companyId={c.id} />}

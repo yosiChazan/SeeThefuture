@@ -1,9 +1,7 @@
-import { ActionIcon, Anchor, Badge, Button, Group, Modal, NumberInput, Paper, SegmentedControl, Select, Stack, Table, Text, TextInput, Textarea, Title, Tooltip } from '@mantine/core';
-import { modals } from '@mantine/modals';
+import { ActionIcon, Anchor, Badge, Button, Group, Modal, NumberInput, Paper, SegmentedControl, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconPencil, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccess } from '../lib/access';
@@ -13,74 +11,6 @@ import { must, supabase } from '../lib/supabase';
 import type { Country } from '../lib/types';
 
 const useCanEdit = () => { const a = useAccess(); return a.isAdmin || a.countries.some((c) => a.canEdit(c)); };
-const confirmDelete = (title: string, onConfirm: () => void) => modals.openConfirmModal({
-  title, children: <Text size="sm">למחוק? אי אפשר לבטל.</Text>, labels: { confirm: 'מחיקה', cancel: 'ביטול' }, confirmProps: { color: 'red' }, onConfirm,
-});
-
-// ---- Activities: a title, the text and when it was written (SPEC decision 80) ----------
-
-interface Activity { id: string; title: string; body: string | null; created_at: string }
-
-export function Activities({ entityType, entityId }: { entityType: 'party' | 'property' | 'lease'; entityId: string }) {
-  const qc = useQueryClient();
-  const canEdit = useCanEdit();
-  const key = ['activities', entityType, entityId];
-  const q = useQuery({
-    queryKey: key,
-    queryFn: async () => must(await supabase.from('activities').select('id, title, body, created_at').eq('entity_type', entityType).eq('entity_id', entityId)
-      .order('created_at', { ascending: false })) as Activity[],
-  });
-  const [adding, setAdding] = useState(false);
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  async function add() {
-    setBusy(true);
-    const { error } = await supabase.from('activities').insert({ entity_type: entityType, entity_id: entityId, title: title.trim(), body: body.trim() || null });
-    setBusy(false);
-    if (error) { notifications.show({ color: 'red', message: error.message }); return; }
-    setTitle(''); setBody(''); setAdding(false);
-    await qc.invalidateQueries({ queryKey: key });
-  }
-  async function remove(a: Activity) {
-    const { error } = await supabase.from('activities').delete().eq('id', a.id);
-    if (error) notifications.show({ color: 'red', message: error.message });
-    await qc.invalidateQueries({ queryKey: key });
-  }
-
-  return (
-    <Paper withBorder p="md">
-      <Group justify="space-between" mb="sm">
-        <Title order={4}>פעולות</Title>
-        {canEdit && !adding && <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setAdding(true)}>הוספה</Button>}
-      </Group>
-      {adding && (
-        <Stack gap="xs" mb="sm">
-          <TextInput label="כותרת" required value={title} onChange={(e) => setTitle(e.currentTarget.value)} data-autofocus />
-          <Textarea label="תוכן" autosize minRows={2} value={body} onChange={(e) => setBody(e.currentTarget.value)} />
-          <Group justify="flex-end">
-            <Button size="xs" variant="default" onClick={() => setAdding(false)}>ביטול</Button>
-            <Button size="xs" onClick={add} loading={busy} disabled={!title.trim()}>שמירה</Button>
-          </Group>
-        </Stack>
-      )}
-      {q.data?.length ? (
-        <Stack gap="xs">
-          {q.data.map((a) => (
-            <Group key={a.id} justify="space-between" align="flex-start" wrap="nowrap" pb={6} style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }}>
-              <div style={{ minWidth: 0 }}>
-                <Group gap="xs"><Text fw={600} size="sm">{a.title}</Text><Text size="xs" c="dimmed">{dayjs(a.created_at).format('DD.MM.YYYY HH:mm')}</Text></Group>
-                {a.body && <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{a.body}</Text>}
-              </div>
-              {canEdit && <Tooltip label="מחיקה"><ActionIcon variant="subtle" color="red" aria-label="מחיקה" onClick={() => confirmDelete(`מחיקת "${a.title}"`, () => remove(a))}><IconTrash size={16} /></ActionIcon></Tooltip>}
-            </Group>
-          ))}
-        </Stack>
-      ) : !adding && <Text c="dimmed" size="sm">אין פעולות</Text>}
-    </Paper>
-  );
-}
 
 // ---- What a contact is responsible for (SPEC decision 79) -------------------------------
 

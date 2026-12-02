@@ -1,17 +1,17 @@
-import { Anchor, Badge, Breadcrumbs, Button, Group, Switch, Paper, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core';
+import { Anchor, Badge, Breadcrumbs, Button, Group, Switch, Paper, SimpleGrid, Stack, Table, Tabs, Text, Title } from '@mantine/core';
 import { Notes } from '../components/Notes';
 import { IconPencil, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { notifications } from '@mantine/notifications';
 import { must, supabase } from '../lib/supabase';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DeleteRecord } from '../components/DeleteRecord';
 import { OwnershipChange, PropertyEdit } from '../components/PropertyEdit';
 import { PropertyFiles } from '../components/PropertyFiles';
 import { PropertyCategories } from '../components/PropertyCategories';
 import { PropertyDeals } from '../components/PropertyDeals';
-import { Activities, PropertyContacts } from '../components/CardExtras';
+import { PropertyContacts } from '../components/CardExtras';
 import { PropertyCharges, PropertyServices } from '../components/PropertyServices';
 import { useAccess } from '../lib/access';
 import { CountryBadge, QueryState, StatusBadge } from '../components/common';
@@ -52,6 +52,10 @@ export function PropertyCard() {
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState(false);
+  // The open tab, in the address (?tab=entries), so a link or a refresh keeps it.
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') ?? 'general';
+  const setTab = (v: string) => setParams((ps) => { const n = new URLSearchParams(ps); if (v === 'general') n.delete('tab'); else n.set('tab', v); return n; }, { replace: true });
   const [owning, setOwning] = useState(false);
   return (
     <QueryState q={q}>{(p) => {
@@ -79,61 +83,75 @@ export function PropertyCard() {
               onDeleted={() => navigate('/properties', { replace: true })} />
           )}
 
-          <Paper withBorder p="md">
-            <SimpleGrid cols={{ base: 2, sm: 4 }}>
-              <Field label="מדינה">{COUNTRY_HE[p.country_code]}</Field>
-              <Field label="עיר">{p.building.city.name_he}</Field>
-              <div><Text size="xs" c="dimmed">פרויקט · מנהל נכס</Text><PropertyCategories p={p} canEdit={access.canEdit(p.country_code)} /></div>
-              <Field label="בניין">{p.building.name}</Field>
-              <Field label="כתובת">{p.building.address}</Field>
-              <Field label="קומה">{p.floor}</Field>
-              <Field label="דירה">{p.unit_no}</Field>
-              <Field label='שטח (מ"ר)'>{p.sqm}</Field>
-            </SimpleGrid>
-            {p.notes && <Text size="sm" mt="md" style={{ whiteSpace: 'pre-wrap' }}>{p.notes}</Text>}
-          </Paper>
+          {/* The card in tabs (decision 240): general first; purchase, movements and documents a click away. */}
+          <Tabs value={tab} onChange={(v) => setTab(v ?? 'general')} keepMounted={false}>
+            <Tabs.List mb="md">
+              <Tabs.Tab value="general">כללי</Tabs.Tab>
+              <Tabs.Tab value="purchase">רכישה</Tabs.Tab>
+              <Tabs.Tab value="entries">תנועות</Tabs.Tab>
+              <Tabs.Tab value="documents">מסמכים</Tabs.Tab>
+            </Tabs.List>
+            <Tabs.Panel value="general"><Stack>
+              <Paper withBorder p="md">
+                <SimpleGrid cols={{ base: 2, sm: 4 }}>
+                  <Field label="מדינה">{COUNTRY_HE[p.country_code]}</Field>
+                  <Field label="עיר">{p.building.city.name_he}</Field>
+                  <div><Text size="xs" c="dimmed">פרויקט · מנהל נכס</Text><PropertyCategories p={p} canEdit={access.canEdit(p.country_code)} /></div>
+                  <Field label="בניין">{p.building.name}</Field>
+                  <Field label="כתובת">{p.building.address}</Field>
+                  <Field label="קומה">{p.floor}</Field>
+                  <Field label="דירה">{p.unit_no}</Field>
+                  <Field label='שטח (מ"ר)'>{p.sqm}</Field>
+                </SimpleGrid>
+                {p.notes && <Text size="sm" mt="md" style={{ whiteSpace: 'pre-wrap' }}>{p.notes}</Text>}
+              </Paper>
 
-          <Paper withBorder p="md">
-            <Group justify="space-between" mb="sm">
-              <Title order={4}>בעלים</Title>
-              {access.canEdit(p.country_code) && <Button size="xs" variant="light" onClick={() => setOwning(true)}>שינוי בעלות</Button>}
-            </Group>
-            <Table verticalSpacing="xs">
-              <Table.Thead>
-                <Table.Tr><Table.Th>שם</Table.Th><Table.Th>חלק</Table.Th><Table.Th>מתאריך</Table.Th><Table.Th>עד</Table.Th><Table.Th>הערות</Table.Th></Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {ownerships.map((o) => (
-                  <Table.Tr key={o.id} c={isCurrentOwnership(o) ? undefined : 'dimmed'}>
-                    <Table.Td><Anchor component={Link} to={`/clients/${o.party.id}`} size="sm">{o.party.display_name}</Anchor></Table.Td>
-                    <Table.Td>{Number(o.share_pct)}%</Table.Td>
-                    <Table.Td>{o.notes?.includes('Start date unknown') ? <Text size="sm" c="dimmed">לא ידוע</Text> : date(o.valid_from)}</Table.Td>
-                    <Table.Td>{o.valid_to ? date(o.valid_to) : <Badge size="xs" variant="light" color="teal">נוכחי</Badge>}</Table.Td>
-                    <Table.Td><Text size="xs" c="dimmed">{o.notes}</Text></Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Paper>
+              <Paper withBorder p="md">
+                <Group justify="space-between" mb="sm">
+                  <Title order={4}>בעלים</Title>
+                  {access.canEdit(p.country_code) && <Button size="xs" variant="light" onClick={() => setOwning(true)}>שינוי בעלות</Button>}
+                </Group>
+                <Table verticalSpacing="xs">
+                  <Table.Thead>
+                    <Table.Tr><Table.Th>שם</Table.Th><Table.Th>חלק</Table.Th><Table.Th>מתאריך</Table.Th><Table.Th>עד</Table.Th><Table.Th>הערות</Table.Th></Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {ownerships.map((o) => (
+                      <Table.Tr key={o.id} c={isCurrentOwnership(o) ? undefined : 'dimmed'}>
+                        <Table.Td><Anchor component={Link} to={`/clients/${o.party.id}`} size="sm">{o.party.display_name}</Anchor></Table.Td>
+                        <Table.Td>{Number(o.share_pct)}%</Table.Td>
+                        <Table.Td>{o.notes?.includes('Start date unknown') ? <Text size="sm" c="dimmed">לא ידוע</Text> : date(o.valid_from)}</Table.Td>
+                        <Table.Td>{o.valid_to ? date(o.valid_to) : <Badge size="xs" variant="light" color="teal">נוכחי</Badge>}</Table.Td>
+                        <Table.Td><Text size="xs" c="dimmed">{o.notes}</Text></Table.Td>
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              </Paper>
 
-          <PropertyContacts propertyId={p.id} buildingId={p.building.id} countryCode={p.country_code} />
-          <Notes entityType="property" entityId={p.id} country={p.country_code} />
-          <Activities entityType="property" entityId={p.id} />
-          <PropertyDeals propertyId={p.id} country={p.country_code} canEdit={access.canEdit(p.country_code)} ownerId={ownerships.find((o) => !o.valid_to)?.party.id ?? null} />
+              <PropertyContacts propertyId={p.id} buildingId={p.building.id} countryCode={p.country_code} />
+              <Notes entityType="property" entityId={p.id} country={p.country_code} />
 
-          <Paper withBorder p="md">
-            <Title order={4} mb="sm">חוזי שכירות</Title>
-            <LeaseTable leases={leases} country={p.country_code} />
-          </Paper>
+              <Paper withBorder p="md">
+                <Title order={4} mb="sm">חוזי שכירות</Title>
+                <LeaseTable leases={leases} country={p.country_code} />
+              </Paper>
 
-          <PropertyServices propertyId={p.id} />
-          <PropertyCharges propertyId={p.id} />
-
-          <PropertyFiles propertyId={p.id} country={p.country_code} />
-
-          <PropertyEntries propertyId={p.id} country={p.country_code} accounts={ledger.data?.accounts ?? []}>
-            <QueryState q={ledger}>{(m) => <EditableLedger accounts={m.accounts} entries={m.entries} property title={`תנועות ${propertyTitle(p)}`} />}</QueryState>
-          </PropertyEntries>
+              <PropertyServices propertyId={p.id} />
+              <PropertyCharges propertyId={p.id} />
+            </Stack></Tabs.Panel>
+            <Tabs.Panel value="purchase">
+              <PropertyDeals propertyId={p.id} country={p.country_code} canEdit={access.canEdit(p.country_code)} ownerId={ownerships.find((o) => !o.valid_to)?.party.id ?? null} />
+            </Tabs.Panel>
+            <Tabs.Panel value="entries">
+              <PropertyEntries propertyId={p.id} country={p.country_code} accounts={ledger.data?.accounts ?? []}>
+                <QueryState q={ledger}>{(m) => <EditableLedger accounts={m.accounts} entries={m.entries} property title={`תנועות ${propertyTitle(p)}`} />}</QueryState>
+              </PropertyEntries>
+            </Tabs.Panel>
+            <Tabs.Panel value="documents">
+              <PropertyFiles propertyId={p.id} country={p.country_code} />
+            </Tabs.Panel>
+          </Tabs>
         </Stack>
       );
     }}</QueryState>
