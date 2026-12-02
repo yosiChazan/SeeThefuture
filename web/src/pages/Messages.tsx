@@ -682,6 +682,8 @@ function Composer({ conversation, connected, windowOpen, quoting, quoteName, onU
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
+  // A picture pasted in the typing bar (decision 235): shown first, with a caption, then sent.
+  const [pasted, setPasted] = useState<File | null>(null);
   async function send(body: Record<string, unknown>) {
     setBusy(true);
     try {
@@ -708,13 +710,54 @@ function Composer({ conversation, connected, windowOpen, quoting, quoteName, onU
         <Textarea style={{ flex: 1 }} radius="md" autosize minRows={1} maxRows={6} disabled={!connected || !windowOpen || busy}
           placeholder={!connected ? 'השליחה תופעל כשהוואטסאפ יחובר למערכת' : windowOpen ? 'הקלדת הודעה (Enter שולח, Shift+Enter שורה חדשה)' : 'אפשר לשלוח רק תבנית'}
           value={text} onChange={(e) => setText(e.currentTarget.value)} styles={{ input: { background: '#fff', border: 'none' } }}
+          onPaste={(e) => { const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); setPasted(f); } }}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && text.trim()) { e.preventDefault(); send({ text, reply_to: quoting?.wa_message_id }); } }} />
         <ActionIcon size={42} radius="xl" color={WA.green} variant="filled" disabled={!connected || !windowOpen || !text.trim()} loading={busy} onClick={() => send({ text, reply_to: quoting?.wa_message_id })} aria-label="שליחה">
           <IconSend size={20} style={{ transform: 'scaleX(-1)' }} />
         </ActionIcon>
       </Group>
+      {pasted && <PastedImage file={pasted} initial={text} busy={busy} onClose={() => setPasted(null)}
+        onSend={async (image, caption) => { if (await send({ image: { ...image, caption: caption.trim() || undefined }, reply_to: quoting?.wa_message_id })) setPasted(null); }} />}
       {picking && <TemplatePicker busy={busy} onClose={() => setPicking(false)} onSend={(t, params) => send({ template: t.name, language: t.language, params, preview: fill(t.body, params) })} />}
     </Box>
+  );
+}
+
+// A pasted picture as WhatsApp takes it: PNG or JPEG under 5 MB; anything else, or larger, is
+// drawn again as a JPEG (at most 2560 px on its long side).
+async function toWaImage(file: File): Promise<{ base64: string; mime: string }> {
+  const b64 = (blob: Blob) => new Promise<string>((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = bad; r.readAsDataURL(blob); });
+  if ((file.type === 'image/png' || file.type === 'image/jpeg') && file.size < 4_500_000) return { base64: await b64(file), mime: file.type };
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, 2560 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+  const blob = await new Promise<Blob>((ok) => c.toBlob((x) => ok(x!), 'image/jpeg', 0.88));
+  return { base64: await b64(blob), mime: 'image/jpeg' };
+}
+
+function PastedImage({ file, initial, busy, onClose, onSend }: { file: File; initial: string; busy: boolean; onClose: () => void; onSend: (image: { base64: string; mime: string }, caption: string) => void }) {
+  const url = useMemo(() => URL.createObjectURL(file), [file]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  const [caption, setCaption] = useState(initial);
+  const [preparing, setPreparing] = useState(false);
+  const go = async () => {
+    setPreparing(true);
+    try { onSend(await toWaImage(file), caption); } catch (e) { notifications.show({ color: 'red', message: (e as Error).message }); } finally { setPreparing(false); }
+  };
+  return (
+    <Modal opened onClose={onClose} title="שליחת תמונה" size="lg" centered>
+      <Stack>
+        <Box bg="#f0f2f5" p="xs" style={{ borderRadius: 8, textAlign: 'center' }}><img src={url} alt="" style={{ maxWidth: '100%', maxHeight: '60vh', borderRadius: 6 }} /></Box>
+        <Textarea placeholder="כיתוב (לא חובה)" autosize minRows={1} maxRows={4} value={caption} onChange={(e) => setCaption(e.currentTarget.value)} data-autofocus
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } }} />
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>ביטול</Button>
+          <Button color={WA.green} leftSection={<IconSend size={16} style={{ transform: 'scaleX(-1)' }} />} loading={busy || preparing} onClick={go}>שליחה</Button>
+        </Group>
+      </Stack>
+    </Modal>
   );
 }
 

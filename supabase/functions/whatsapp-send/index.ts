@@ -5,6 +5,7 @@
 //                                                       params fill {{1}}, {{2}}… of its body
 //   { action: 'templates' }                            → the approved templates, for the picker
 //   { conversation_id, document: { base64, file_name, caption? } } → a file (a client's statement, decision 208),
+//   { conversation_id, image: { base64, mime, caption? }, reply_to? } → a picture pasted in the typing bar (decision 235),
 //                                                       kept in the chat's storage and sent within the 24 hours
 // Staff who completed their second step only. The message is written to app.messages with who
 // sent it; its delivery (sent, delivered, read, failed) arrives later at whatsapp-webhook.
@@ -124,6 +125,26 @@ Deno.serve(async (req) => {
     payload = { type: 'document', document: { id: uj.id, filename: fileName, ...(caption ? { caption } : {}) } };
     body = caption ?? null;
     kind = 'document';
+  } else if (b.image) {
+    // A picture (decision 235): JPEG or PNG up to 5 MB, as WhatsApp takes it; kept with the chat's files.
+    const type = String(b.image.mime ?? '') === 'image/png' ? 'image/png' : 'image/jpeg';
+    const bytes = Uint8Array.from(atob(String(b.image.base64 ?? '')), (c) => c.charCodeAt(0));
+    if (!bytes.length || bytes.length > 5_000_000) return reply(400, { error: 'התמונה ריקה או גדולה מ-5MB' });
+    fileName = `image-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${type === 'image/png' ? 'png' : 'jpg'}`;
+    mediaPath = `${conv.id}/out-${crypto.randomUUID()}-${fileName}`;
+    const kept = await admin.storage.from('whatsapp').upload(mediaPath, bytes, { contentType: type });
+    if (kept.error) return reply(500, { error: kept.error.message });
+    const form = new FormData();
+    form.append('messaging_product', 'whatsapp');
+    form.append('type', type);
+    form.append('file', new Blob([bytes], { type }), fileName);
+    const up = await fetch(`${GRAPH()}/${acct.phone_number_id}/media`, { method: 'POST', headers: { Authorization: auth.Authorization }, body: form });
+    const uj = await up.json().catch(() => ({}));
+    if (!up.ok || !uj.id) return reply(422, { error: uj.error?.message ?? 'העלאת התמונה לוואטסאפ נכשלה' });
+    const caption = b.image.caption ? String(b.image.caption).slice(0, 1000) : undefined;
+    payload = { type: 'image', image: { id: uj.id, ...(caption ? { caption } : {}) } };
+    body = caption ?? null;
+    kind = 'image';
   } else if (b.template) {
     const params: string[] = Array.isArray(b.params) ? b.params.map(String) : [];
     payload = { type: 'template', template: { name: String(b.template), language: { code: String(b.language ?? 'he') },
