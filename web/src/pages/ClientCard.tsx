@@ -1,4 +1,5 @@
 import { Anchor, Badge, Breadcrumbs, Button, Group, Paper, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core';
+import { Notes } from '../components/Notes';
 import { IconAddressBook, IconPencil, IconPlus, IconTrash, IconUserCheck } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -112,6 +113,7 @@ export function ClientCard() {
 
         {/* A contact is responsible for places, it does not own them (SPEC decision 79). */}
         {!isClient && <ContactAssignments partyId={c.id} />}
+        <Notes entityType="party" entityId={c.id} />
         <Activities entityType="party" entityId={c.id} />
         {!isClient && <ClientDocuments partyId={c.id} countries={[]} />}
 
