@@ -36,3 +36,14 @@ test('every currency apart', () => {
   const r = summarize([m('from_manager', 100, 'a', 'USD'), m('from_manager', 5, 'a', 'UAH')], (x) => x.party_name ?? '');
   assert.deepEqual(r.map((x) => [x.currency, x.received]), [['UAH', 5], ['USD', 100]]);
 });
+
+test('a transfer to a client recorded by a report counts as handed to clients (decision 242)', () => {
+  // Ofir: 19,415.6 € from his reports, 5,924 € paid from the box, 14,746.6 € he reported sending to owners.
+  const [s] = summarize([m('to_client', -5924, 'לקוח', 'EUR')], () => '', [
+    { who: 'קופה אצל אופיר', currency: 'EUR', amount: 19415.6 },
+    { who: 'to-client', currency: 'EUR', amount: -14746.6, toClient: true },
+  ]);
+  assert.equal(s.received, 19415.6);
+  assert.equal(s.toClients, 20670.6);
+  assert.equal(s.expected, -1255);
+});

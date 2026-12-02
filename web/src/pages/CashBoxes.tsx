@@ -74,6 +74,25 @@ function useAuto(box: Box | null, names: Map<string, string>) {
         const a = m.get(k) ?? m.set(k, { who, currency: r.currency, amount: 0, fx }).get(k)!;
         a.amount += Number(r.amount);
       }
+      // Money handed to clients that a report recorded, with no line in the box (decision 242): Ofir's
+      // transfers to the owners. A payment from the box has its own line there and is not counted again.
+      {
+        const inBox = new Set((must(await supabase.from('cash_movements').select('transaction_id').eq('box_id', box!.id).not('transaction_id', 'is', null)) as { transaction_id: string }[]).map((x) => x.transaction_id));
+        const out: (Row & { transaction_id: string })[] = [];
+        const hs = [...box!.linked_manager_ids, ...holder];
+        for (let at = 0; hs.length; at += 1000) {
+          const page = must(await supabase.from('entries').select('amount, currency, transaction_id, accounts!inner(kind, holder_party_id, beneficiary_party_id), transactions!inner(status, category, import_batch_id)')
+            .eq('accounts.kind', 'manager_cash').in('accounts.holder_party_id', hs).eq('transactions.status', 'posted').eq('transactions.category', 'transfer').order('id').range(at, at + 999)) as unknown as (Row & { transaction_id: string })[];
+          out.push(...page);
+          if (page.length < 1000) break;
+        }
+        for (const r of out) {
+          if (inBox.has(r.transaction_id) || Number(r.amount) >= 0) continue;
+          const k = `to-client|${r.currency}`;
+          const a = m.get(k) ?? m.set(k, { who: 'to-client', currency: r.currency, amount: 0, toClient: true }).get(k)!;
+          a.amount += Number(r.amount);
+        }
+      }
       // What a conversion left in a client's dollars, euros or shekels after the transfer to the
       // client (decision 125): the client's debt to Gershon or credit with him, not cash in the box.
       const transfers = (await load('manager_cash', [...box!.linked_manager_ids, ...holder], true)).filter((r) => r.currency !== 'UAH');
@@ -364,7 +383,7 @@ export function CashBoxes() {
                   <Text size="xs" c="dimmed">{s.converted < 0 ? 'גריבנה של לקוחות שהומרה לפני העברה אליהם' : 'מהגריבנה של הלקוחות, לפני ההעברה אליהם'}</Text>
                   {s.residual !== 0 && <Text size="xs" c="dimmed">מזה נשאר ללקוחות כיתרה מול {holderOf(box)} (נספר בקופה): {money(s.residual, cur(s.currency))}</Text>}</Paper>}
                 <Paper withBorder p="sm"><Text size="sm" c="dimmed">{linked ? `${holderOf(box)} העביר אלינו` : 'הועבר למשרד'}</Text><Text fw={700} fz={22}>{money(s.sentToOffice, cur(s.currency))}</Text>
-                  {s.toClients > 0 && <Text size="xs" c="dimmed">ועוד ישירות ללקוחות: {money(s.toClients, cur(s.currency))}</Text>}</Paper>
+                  {s.toClients > 0 && <Text size="xs" c="dimmed">ועוד ישירות ללקוחות (מהקופה ומהדוחות): {money(s.toClients, cur(s.currency))}</Text>}</Paper>
                 <Paper withBorder p="sm" bg="blue.0"><Text size="sm" c="dimmed">{linked ? `אמור להיות אצל ${holderOf(box)}` : 'אמור להיות בקופה'}</Text><Text fw={700} fz={22}>{money(s.expected, cur(s.currency))}</Text>
                   <Text size="xs" c="dimmed">{s.converted ? 'התקבל, ± המרות, פחות מה שהועבר אלינו וללקוחות' : 'התקבל פחות מה שהועבר אלינו וללקוחות'}</Text></Paper>
                 <Paper withBorder p="sm"><Text size="sm" c="dimmed">אחרי הוצאות ותנועות אחרות</Text><Text fw={700} fz={22}>{money(s.balance, cur(s.currency))}</Text>
