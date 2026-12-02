@@ -1180,6 +1180,20 @@ select pg_temp.check((select count(*) from app.import_rows where transaction_id 
   'the report''s row follows the corrected movement');
 delete from app.ownerships where property_id = '30000000-0000-0000-0000-000000000002';
 
+-- Notes on a card (decision 239): staff write and read them; a client never sees them.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+insert into app.entity_notes (entity_type, entity_id, country_code, body) values ('property', '30000000-0000-0000-0000-000000000002', 'RO', 'פתק לדירה');
+insert into app.entity_notes (entity_type, entity_id, body) values ('party', '10000000-0000-0000-0000-000000000001', 'פתק ללקוח');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select pg_temp.check((select count(*) from app.entity_notes) = 0, 'a client sees no notes');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from app.entity_notes) = 1, 'staff of another country see the client''s note, not the apartment''s');
+update app.entity_notes set body = 'שונה' where body = 'פתק ללקוח';
+reset role;
+select pg_temp.check((select count(*) from app.entity_notes where body = 'שונה') = 0, 'only the author (or an admin) edits a note');
+
 -- Tasks (decision 128): only the author, who it is with, management and admins see it.
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
 select app.create_office_task((select id from app.task_triggers where label = 'לקוח'), 'לבדוק חוזה', 'פרטים', 'high',

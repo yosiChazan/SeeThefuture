@@ -1,4 +1,5 @@
 import { Anchor, Badge, Breadcrumbs, Button, Group, Switch, Paper, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core';
+import { Notes } from '../components/Notes';
 import { IconPencil, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -116,6 +117,7 @@ export function PropertyCard() {
           </Paper>
 
           <PropertyContacts propertyId={p.id} buildingId={p.building.id} countryCode={p.country_code} />
+          <Notes entityType="property" entityId={p.id} country={p.country_code} />
           <Activities entityType="property" entityId={p.id} />
           <PropertyDeals propertyId={p.id} country={p.country_code} canEdit={access.canEdit(p.country_code)} ownerId={ownerships.find((o) => !o.valid_to)?.party.id ?? null} />
 
