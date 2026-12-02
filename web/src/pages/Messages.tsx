@@ -13,6 +13,7 @@ import { ADAPTERS } from '../intake/adapters';
 import { useAccess } from '../lib/access';
 import { WaSaveDoc, type WaFile } from '../components/WaSaveDoc';
 import { ClientForm } from '../components/ClientForm';
+import { Linkify } from '../components/Linkify';
 import { ClientReport } from '../components/ClientReport';
 import { YarachMonth } from '../components/YarachMonth';
 import { MANUAL } from '../lib/manual';
@@ -519,7 +520,7 @@ export function Messages() {
                                 {!demo && yarachSource(m) && <Button size="compact-xs" variant="light" color="grape" loading={reading === m.id} onClick={() => intakeYarach(m, yarachSource(m)!)}>קליטת דוח ירח</Button>}</Group>)}
                             {m.kind === 'contacts' && m.body ? <SharedContacts body={m.body} known={(e) => partyByPhone(e)?.display_name ?? null}
                                 onChat={openChat} onAdd={(name, phone) => setAddingContact({ name, phone })} />
-                              : (m.body || !m.media_path) && <Text size="sm" c={WA.text} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }} dir="auto">{m.body ?? kindLabel(m)}</Text>}
+                              : (m.body || !m.media_path) && <Text size="sm" c={WA.text} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }} dir="auto">{m.body ? <Linkify text={m.body} /> : kindLabel(m)}</Text>}
                             <Group gap={3} justify="flex-end" mt={2} wrap="nowrap">
                               <Text size="10px" c={WA.muted}>{hhmm(m.created_at)}</Text>
                               {out && !(m.origin === 'history' && !m.status) && <Ticks status={m.status} error={m.error} />}
