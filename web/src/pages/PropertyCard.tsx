@@ -22,6 +22,8 @@ import { EditableLedger, PropertyEntries } from '../components/PropertyEntries';
 
 
 // "Alliance special" (SPEC decision 197): shown to everyone; marked or unmarked by the admin only.
+// Only on the apartments of the Alliance project (decision 241).
+const isAlliance = (project: string | null | undefined) => /allian/i.test(project ?? '');
 function SpecialAlliance({ id }: { id: string }) {
   const access = useAccess();
   const qc = useQueryClient();
@@ -66,7 +68,7 @@ export function PropertyCard() {
           <Group justify="space-between">
             <Title order={2}>{propertyTitle(p)}</Title>
             <Group gap="xs">
-              <SpecialAlliance id={p.id} />
+              {isAlliance(p.building.project?.name) && <SpecialAlliance id={p.id} />}
               <CountryBadge code={p.country_code} /><StatusBadge status={p.status} size="md" />
               {access.canEdit(p.country_code) && <Button size="xs" variant="light" leftSection={<IconPencil size={14} />} onClick={() => setEditing(true)}>עריכה</Button>}
               {access.isAdmin && <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={() => setDeleting(true)}>מחיקת נכס</Button>}
