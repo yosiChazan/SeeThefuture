@@ -1,4 +1,4 @@
-import { Anchor, Badge, Breadcrumbs, Button, Group, Paper, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core';
+import { Anchor, Badge, Breadcrumbs, Button, Group, Paper, SimpleGrid, Stack, Table, Tabs, Text, Title } from '@mantine/core';
 import { Notes } from '../components/Notes';
 import { IconAddressBook, IconPencil, IconPlus, IconTrash, IconUserCheck } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
@@ -6,13 +6,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MemberOf, Partners } from '../components/Partners';
 import { CompanyPartners, ContactAssignments, PartnerIn } from '../components/CardExtras';
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DeleteRecord } from '../components/DeleteRecord';
 import { ClientDocuments } from '../components/ClientDocuments';
 import { ClientPropertyActivity } from '../components/ClientPropertyActivity';
 import { ClientForm } from '../components/ClientForm';
 import { PropertyForm } from '../components/PropertyForm';
-import { LeaseTable } from '../components/LeaseTable';
 import { useAccess } from '../lib/access';
 import { CountryBadge, QueryState, StatusBadge } from '../components/common';
 import { EditableLedger } from '../components/PropertyEntries';
@@ -40,6 +39,10 @@ export function ClientCard() {
   // Any editor may change a client's details (the parties table is not per country).
   const canEdit = access.isAdmin || access.countries.some((x) => access.canEdit(x));
   const [editing, setEditing] = useState(false);
+  // The open tab, in the address (?tab=entries), so a link or a refresh keeps it.
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') ?? 'general';
+  const setTab = (v: string) => setParams((ps) => { const n = new URLSearchParams(ps); if (v === 'general') n.delete('tab'); else n.set('tab', v); return n; }, { replace: true });
   const [deleting, setDeleting] = useState(false);
   const navigate = useNavigate();
   const identity = useIdentity(id!);
@@ -82,133 +85,138 @@ export function ClientCard() {
         {deleting && <DeleteRecord kind="client" id={c.id} name={c.display_name} onClose={() => setDeleting(false)} onDeleted={() => navigate('/clients', { replace: true })} />}
         {editing && <ClientForm client={c} idNumber={identity.data?.id_number ?? null} opened onClose={() => setEditing(false)} />}
 
-        <ClientChats partyIds={household} />
-        <Paper withBorder p="md">
-          {/* Editing the details sits on the details (decision 243). */}
-          <Group justify="space-between" mb="sm">
-            <Title order={4}>{isClient ? 'פרטי הלקוח' : 'פרטי איש הקשר'}</Title>
-            {canEdit && <Button size="xs" variant="light" leftSection={<IconPencil size={14} />} onClick={() => setEditing(true)}>עריכה</Button>}
-          </Group>
-          <SimpleGrid cols={{ base: 1, sm: 3 }}>
-            <div><Text size="xs" c="dimmed">שם בדוחות</Text><Text size="sm" dir="ltr" ta="right">{c.legal_name ?? '—'}</Text></div>
-            <div><Text size="xs" c="dimmed">טלפון</Text><Phones phone={c.phone} label={c.phone_label} extra={c.extra_phones} /></div>
-            <div><Text size="xs" c="dimmed">מייל</Text><Text size="sm" dir="ltr" ta="right">{c.email ?? '—'}</Text></div>
-            {(c.first_name || c.last_name) && (
-              <>
-                <div><Text size="xs" c="dimmed">שם פרטי</Text><Text size="sm">{c.first_name ?? '—'}</Text></div>
-                <div><Text size="xs" c="dimmed">שם משפחה</Text><Text size="sm">{c.last_name ?? '—'}</Text></div>
-              </>
-            )}
-            {(
-              <div><Text size="xs" c="dimmed">תעודת זהות</Text>
-                <Group gap={6}>
-                  <Text size="sm" dir="ltr">{identity.data?.id_number ?? '—'}</Text>
-                  {identity.data && !validIsraeliId(identity.data.id_number) && <Badge size="xs" color="orange" variant="light">לא מספר ישראלי תקין</Badge>}
-                  {identity.data?.source?.startsWith('ocr:') && <Badge size="xs" variant="light" color="gray">זוהה ממסמך</Badge>}
-                </Group>
-              </div>
-            )}
-            <div><Text size="xs" c="dimmed">מספר מס</Text><Text size="sm">{c.tax_id ?? '—'}</Text></div>
-            <div><Text size="xs" c="dimmed">כתובת</Text><Text size="sm">{c.address ?? '—'}</Text></div>
-            <div><Text size="xs" c="dimmed">הגיע דרך</Text><Text size="sm">{c.referred_by?.display_name ?? '—'}</Text></div>
-          </SimpleGrid>
-          {c.notes && <Text size="sm" mt="md" style={{ whiteSpace: 'pre-wrap' }}>{c.notes}</Text>}
-        </Paper>
+        {/* The card in tabs (decision 244): general first; documents and movements a click away. A
+            client's leases are the apartments' (on the apartment's card), not shown here. */}
+        <Tabs value={!isClient && tab === 'entries' ? 'general' : tab} onChange={(v) => setTab(v ?? 'general')} keepMounted={false}>
+          <Tabs.List mb="md">
+            <Tabs.Tab value="general">כללי</Tabs.Tab>
+            <Tabs.Tab value="documents">מסמכים</Tabs.Tab>
+            {isClient && <Tabs.Tab value="entries">תנועות</Tabs.Tab>}
+          </Tabs.List>
+          <Tabs.Panel value="general"><Stack>
+            <ClientChats partyIds={household} />
+            <Paper withBorder p="md">
+              {/* Editing the details sits on the details (decision 243). */}
+              <Group justify="space-between" mb="sm">
+                <Title order={4}>{isClient ? 'פרטי הלקוח' : 'פרטי איש הקשר'}</Title>
+                {canEdit && <Button size="xs" variant="light" leftSection={<IconPencil size={14} />} onClick={() => setEditing(true)}>עריכה</Button>}
+              </Group>
+              <SimpleGrid cols={{ base: 1, sm: 3 }}>
+                <div><Text size="xs" c="dimmed">שם בדוחות</Text><Text size="sm" dir="ltr" ta="right">{c.legal_name ?? '—'}</Text></div>
+                <div><Text size="xs" c="dimmed">טלפון</Text><Phones phone={c.phone} label={c.phone_label} extra={c.extra_phones} /></div>
+                <div><Text size="xs" c="dimmed">מייל</Text><Text size="sm" dir="ltr" ta="right">{c.email ?? '—'}</Text></div>
+                {(c.first_name || c.last_name) && (
+                  <>
+                    <div><Text size="xs" c="dimmed">שם פרטי</Text><Text size="sm">{c.first_name ?? '—'}</Text></div>
+                    <div><Text size="xs" c="dimmed">שם משפחה</Text><Text size="sm">{c.last_name ?? '—'}</Text></div>
+                  </>
+                )}
+                {(
+                  <div><Text size="xs" c="dimmed">תעודת זהות</Text>
+                    <Group gap={6}>
+                      <Text size="sm" dir="ltr">{identity.data?.id_number ?? '—'}</Text>
+                      {identity.data && !validIsraeliId(identity.data.id_number) && <Badge size="xs" color="orange" variant="light">לא מספר ישראלי תקין</Badge>}
+                      {identity.data?.source?.startsWith('ocr:') && <Badge size="xs" variant="light" color="gray">זוהה ממסמך</Badge>}
+                    </Group>
+                  </div>
+                )}
+                <div><Text size="xs" c="dimmed">מספר מס</Text><Text size="sm">{c.tax_id ?? '—'}</Text></div>
+                <div><Text size="xs" c="dimmed">כתובת</Text><Text size="sm">{c.address ?? '—'}</Text></div>
+                <div><Text size="xs" c="dimmed">הגיע דרך</Text><Text size="sm">{c.referred_by?.display_name ?? '—'}</Text></div>
+              </SimpleGrid>
+              {c.notes && <Text size="sm" mt="md" style={{ whiteSpace: 'pre-wrap' }}>{c.notes}</Text>}
+            </Paper>
 
-        {/* A contact is responsible for places, it does not own them (SPEC decision 79). */}
-        {!isClient && <ContactAssignments partyId={c.id} />}
-        <Notes entityType="party" entityId={c.id} />
-        {!isClient && <ClientDocuments partyId={c.id} countries={[]} />}
+            {/* A contact is responsible for places, it does not own them (SPEC decision 79). */}
+            {!isClient && <ContactAssignments partyId={c.id} />}
+            <Notes entityType="party" entityId={c.id} />
 
-        {isClient && c.kind === 'company' && <CompanyPartners companyId={c.id} />}
-        {isClient && !memberOf && c.kind === 'person' && <Partners mainId={c.id} members={members} canEdit={canEdit} />}
+            {isClient && c.kind === 'company' && <CompanyPartners companyId={c.id} />}
+            {isClient && !memberOf && c.kind === 'person' && <Partners mainId={c.id} members={members} canEdit={canEdit} />}
 
-        {isClient && <>
-        <Paper withBorder p="md">
-          <Group justify="space-between" mb="sm">
-            <Title order={4}>נכסים</Title>
-            {canAddProperty && <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setAddingProperty(true)}>נכס חדש</Button>}
-          </Group>
-          {addingProperty && <PropertyForm ownerId={c.id} onClose={() => setAddingProperty(false)} />}
-          <QueryState q={properties}>{(ps) => ps.length ? (
-            <Table.ScrollContainer minWidth={600}>
-              <Table verticalSpacing="xs">
-                <Table.Thead>
-                  <Table.Tr><Table.Th>מדינה</Table.Th><Table.Th>נכס</Table.Th><Table.Th>חלק</Table.Th><Table.Th>סטטוס</Table.Th><Table.Th>שכירות נוכחית</Table.Th></Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {ps.map((p) => {
-                    const own = p.ownerships.find((o) => household.includes(o.party.id));
-                    const l = currentLease(p);
-                    const past = own && !isCurrentOwnership(own);
-                    return (
-                      <Table.Tr key={p.id} c={past ? 'dimmed' : undefined}>
-                        <Table.Td><CountryBadge code={p.country_code} /></Table.Td>
-                        <Table.Td><Anchor component={Link} to={`/properties/${p.id}`} size="sm">{propertyTitle(p)}</Anchor>
-                          <Text size="xs" c="dimmed">{p.building.city.name_he}</Text></Table.Td>
-                        <Table.Td>{own ? `${Number(own.share_pct)}%` : '—'}{past && <Text size="xs">עד {date(own!.valid_to)}</Text>}
-                          {members.length > 0 && own && <Text size="xs" c="dimmed">{own.party.display_name}</Text>}</Table.Td>
-                        <Table.Td><StatusBadge status={p.status} /></Table.Td>
-                        <Table.Td style={{ whiteSpace: 'nowrap' }}>{l ? money(l.rent_amount, l.rent_currency) : '—'}</Table.Td>
-                      </Table.Tr>
-                    );
-                  })}
-                </Table.Tbody>
-              </Table>
-            </Table.ScrollContainer>
-          ) : <Text c="dimmed" size="sm">אין נכסים</Text>}</QueryState>
-        </Paper>
+            {isClient && <>
+            <Paper withBorder p="md">
+              <Group justify="space-between" mb="sm">
+                <Title order={4}>נכסים</Title>
+                {canAddProperty && <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setAddingProperty(true)}>נכס חדש</Button>}
+              </Group>
+              {addingProperty && <PropertyForm ownerId={c.id} onClose={() => setAddingProperty(false)} />}
+              <QueryState q={properties}>{(ps) => ps.length ? (
+                <Table.ScrollContainer minWidth={600}>
+                  <Table verticalSpacing="xs">
+                    <Table.Thead>
+                      <Table.Tr><Table.Th>מדינה</Table.Th><Table.Th>נכס</Table.Th><Table.Th>חלק</Table.Th><Table.Th>סטטוס</Table.Th><Table.Th>שכירות נוכחית</Table.Th></Table.Tr>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {ps.map((p) => {
+                        const own = p.ownerships.find((o) => household.includes(o.party.id));
+                        const l = currentLease(p);
+                        const past = own && !isCurrentOwnership(own);
+                        return (
+                          <Table.Tr key={p.id} c={past ? 'dimmed' : undefined}>
+                            <Table.Td><CountryBadge code={p.country_code} /></Table.Td>
+                            <Table.Td><Anchor component={Link} to={`/properties/${p.id}`} size="sm">{propertyTitle(p)}</Anchor>
+                              <Text size="xs" c="dimmed">{p.building.city.name_he}</Text></Table.Td>
+                            <Table.Td>{own ? `${Number(own.share_pct)}%` : '—'}{past && <Text size="xs">עד {date(own!.valid_to)}</Text>}
+                              {members.length > 0 && own && <Text size="xs" c="dimmed">{own.party.display_name}</Text>}</Table.Td>
+                            <Table.Td><StatusBadge status={p.status} /></Table.Td>
+                            <Table.Td style={{ whiteSpace: 'nowrap' }}>{l ? money(l.rent_amount, l.rent_currency) : '—'}</Table.Td>
+                          </Table.Tr>
+                        );
+                      })}
+                    </Table.Tbody>
+                  </Table>
+                </Table.ScrollContainer>
+              ) : <Text c="dimmed" size="sm">אין נכסים</Text>}</QueryState>
+            </Paper>
 
-        {/* The leases of the client's properties (of a company: all its contracts, decision 81). */}
-        {properties.data && properties.data.some((p) => p.leases.length) && (
-          <Paper withBorder p="md">
-            <Title order={4} mb="sm">חוזי שכירות</Title>
-            <LeaseTable showProperty leases={properties.data.flatMap((p) => p.leases.map((l) => ({ ...l, property: { id: p.id, unit_no: p.unit_no, country_code: p.country_code, status: p.status, building: p.building } })))
-              .sort((a, b) => (b.start_date ?? '').localeCompare(a.start_date ?? ''))} />
-          </Paper>
-        )}
+            {properties.data && <ClientPropertyActivity partyIds={household} properties={properties.data} />}
 
-        <Paper withBorder p="md">
-          <Title order={4} mb={4}>חשבונות ויתרות</Title>
-          <Text size="xs" c="dimmed" mb="sm">כל מטבע מוצג בנפרד, ורק תנועות שאושרו נספרות. בחשבון הבנק של הלקוח מוצג כמה הופקד אליו לפי הדוחות, ולא היתרה בבנק.</Text>
-          <QueryState q={accounts}>{(as) => as.length ? (
-            <Table.ScrollContainer minWidth={700}>
-              <Table verticalSpacing="xs">
-                <Table.Thead>
-                  <Table.Tr><Table.Th>מדינה</Table.Th><Table.Th>סוג</Table.Th><Table.Th>מחזיק</Table.Th><Table.Th>בנק</Table.Th><Table.Th>IBAN</Table.Th><Table.Th>סכום</Table.Th></Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {as.map((a) => (
-                    <Table.Tr key={a.id} c={a.active ? undefined : 'dimmed'}>
-                      <Table.Td>{COUNTRY_HE[a.country_code]}</Table.Td>
-                      <Table.Td>{ACCOUNT_KIND_HE[a.kind] ?? a.kind}{a.label && <Text size="xs" c="dimmed">{a.label}</Text>}</Table.Td>
-                      <Table.Td>{a.holder.display_name}</Table.Td>
-                      <Table.Td>{a.bank_name ?? '—'}</Table.Td>
-                      <Table.Td dir="ltr" style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 12 }}>{a.iban ?? (a.card_last4 ? `•••• ${a.card_last4}` : '—')}</Table.Td>
-                      <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                        <Text size="sm" fw={500}>{money(a.balance, a.currency)}</Text>
-                        <Text size="xs" c="dimmed">{amountLabel(a.kind)}</Text>
-                      </Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            </Table.ScrollContainer>
-          ) : <Text c="dimmed" size="sm">אין חשבונות</Text>}</QueryState>
-        </Paper>
-
-        {properties.data && <ClientPropertyActivity partyIds={household} properties={properties.data} />}
-
-        <ClientDocuments partyId={c.id} countries={[...new Set((properties.data ?? []).map((p) => p.country_code))]} />
-
-        <Paper withBorder p="md">
-          <ClientEntries clientId={c.id} clientName={c.display_name} accounts={accounts.data ?? []} properties={properties.data ?? []} />
-          <QueryState q={accounts}>{(as) => (
-            entries.isLoading ? <Text c="dimmed" size="sm">טוען תנועות…</Text>
-              : <EditableLedger accounts={as} entries={entries.data ?? []} title={`תנועות ${c.display_name}`} />
-          )}</QueryState>
-        </Paper>
-        </>}
+            </>}
+          </Stack></Tabs.Panel>
+          <Tabs.Panel value="documents">
+            {isClient
+              ? <ClientDocuments partyId={c.id} countries={[...new Set((properties.data ?? []).map((p) => p.country_code))]} />
+              : <ClientDocuments partyId={c.id} countries={[]} />}
+          </Tabs.Panel>
+          {isClient && <Tabs.Panel value="entries"><Stack>
+            <Paper withBorder p="md">
+              <Title order={4} mb={4}>חשבונות ויתרות</Title>
+              <Text size="xs" c="dimmed" mb="sm">כל מטבע מוצג בנפרד, ורק תנועות שאושרו נספרות. בחשבון הבנק של הלקוח מוצג כמה הופקד אליו לפי הדוחות, ולא היתרה בבנק.</Text>
+              <QueryState q={accounts}>{(as) => as.length ? (
+                <Table.ScrollContainer minWidth={700}>
+                  <Table verticalSpacing="xs">
+                    <Table.Thead>
+                      <Table.Tr><Table.Th>מדינה</Table.Th><Table.Th>סוג</Table.Th><Table.Th>מחזיק</Table.Th><Table.Th>בנק</Table.Th><Table.Th>IBAN</Table.Th><Table.Th>סכום</Table.Th></Table.Tr>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {as.map((a) => (
+                        <Table.Tr key={a.id} c={a.active ? undefined : 'dimmed'}>
+                          <Table.Td>{COUNTRY_HE[a.country_code]}</Table.Td>
+                          <Table.Td>{ACCOUNT_KIND_HE[a.kind] ?? a.kind}{a.label && <Text size="xs" c="dimmed">{a.label}</Text>}</Table.Td>
+                          <Table.Td>{a.holder.display_name}</Table.Td>
+                          <Table.Td>{a.bank_name ?? '—'}</Table.Td>
+                          <Table.Td dir="ltr" style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 12 }}>{a.iban ?? (a.card_last4 ? `•••• ${a.card_last4}` : '—')}</Table.Td>
+                          <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                            <Text size="sm" fw={500}>{money(a.balance, a.currency)}</Text>
+                            <Text size="xs" c="dimmed">{amountLabel(a.kind)}</Text>
+                          </Table.Td>
+                        </Table.Tr>
+                      ))}
+                    </Table.Tbody>
+                  </Table>
+                </Table.ScrollContainer>
+              ) : <Text c="dimmed" size="sm">אין חשבונות</Text>}</QueryState>
+            </Paper>
+            <Paper withBorder p="md">
+              <ClientEntries clientId={c.id} clientName={c.display_name} accounts={accounts.data ?? []} properties={properties.data ?? []} />
+              <QueryState q={accounts}>{(as) => (
+                entries.isLoading ? <Text c="dimmed" size="sm">טוען תנועות…</Text>
+                  : <EditableLedger accounts={as} entries={entries.data ?? []} title={`תנועות ${c.display_name}`} />
+              )}</QueryState>
+            </Paper>
+          </Stack></Tabs.Panel>}
+        </Tabs>
       </Stack>
       );
     }}</QueryState>
