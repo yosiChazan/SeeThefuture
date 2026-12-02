@@ -2,7 +2,7 @@ import { ActionIcon, Alert, Anchor, Badge, Breadcrumbs, Button, Group, List, Men
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
 import { IconAlertTriangle, IconArrowBackUp, IconCheck, IconDownload, IconEyeOff } from '@tabler/icons-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CountryBadge, QueryState } from '../components/common';
@@ -95,6 +95,27 @@ export function IntakeBatch() {
   };
   const refresh = () => qc.invalidateQueries({ queryKey: ['import-batch', id] });
 
+  // Rows left out when an earlier intake of the same report was approved (decision 231): the same
+  // line (fingerprint) marked "לא יירשם" in an approved batch. Shown on the row, and offered to skip again.
+  const prints = useMemo(() => [...new Set((q.data?.rows ?? []).map((r) => r.fingerprint).filter((f): f is string => !!f))], [q.data]);
+  const before = useQuery({
+    queryKey: ['intake-prev-ignored', id, prints.length], enabled: prints.length > 0,
+    queryFn: async () => {
+      const m = new Map<string, string>();   // fingerprint → when that intake was approved
+      for (let i = 0; i < prints.length; i += 150) {
+        const { data, error } = await supabase.from('import_rows').select('fingerprint, batch:import_batches!inner(status, reviewed_at, received_at)')
+          .in('fingerprint', prints.slice(i, i + 150)).eq('match_status', 'ignored').neq('batch_id', id!).eq('batch.status', 'committed');
+        if (error) throw error;
+        for (const r of (data ?? []) as unknown as { fingerprint: string; batch: { reviewed_at: string | null; received_at: string } }[]) {
+          const at = (r.batch.reviewed_at ?? r.batch.received_at).slice(0, 10);
+          if (!m.has(r.fingerprint) || at > m.get(r.fingerprint)!) m.set(r.fingerprint, at);
+        }
+      }
+      return m;
+    },
+  });
+  const wasIgnored = (r: ImportRow) => (r.fingerprint ? before.data?.get(r.fingerprint) ?? null : null);
+
   const groups = useMemo(() => {
     const m = new Map<string, ImportRow[]>();
     for (const r of q.data?.rows ?? []) m.set(r.raw.property_ref, [...(m.get(r.raw.property_ref) ?? []), r]);
@@ -159,6 +180,14 @@ export function IntakeBatch() {
       async function toggle(r: ImportRow) {
         const next: RowStatus = r.match_status === 'ignored' ? (r.property_id ? 'matched' : 'unmatched') : 'ignored';
         const { error } = await supabase.from('import_rows').update({ match_status: next }).eq('id', r.id);
+        if (error) notifications.show({ color: 'red', message: error.message });
+        await refresh();
+      }
+
+      // Skip again, now, every row that was left out last time and is not left out yet.
+      const again = rows.filter((r) => wasIgnored(r) && (r.match_status === 'matched' || r.match_status === 'unmatched'));
+      async function skipAgain() {
+        const { error } = await supabase.from('import_rows').update({ match_status: 'ignored' }).in('id', again.map((r) => r.id));
         if (error) notifications.show({ color: 'red', message: error.message });
         await refresh();
       }
@@ -278,6 +307,15 @@ export function IntakeBatch() {
             </Paper>
           )}
 
+          {again.length > 0 && (
+            <Alert color="orange" title={`${again.length} שורות נדחו בקליטה קודמת של הדוח`}>
+              <Group justify="space-between">
+                <Text size="sm">הן מסומנות "נדחתה בקליטה קודמת". אפשר לדלג עליהן גם עכשיו, או לעבור עליהן אחת אחת.</Text>
+                {editable && <Button size="xs" color="orange" variant="light" onClick={skipAgain}>לא לרשום אותן גם עכשיו</Button>}
+              </Group>
+            </Alert>
+          )}
+
           {count('duplicate') > 0 && (
             <Switch checked={showPosted} onChange={(e) => setShowPosted(e.currentTarget.checked)}
               label={`להציג גם ${count('duplicate')} שורות שכבר נרשמו מגרסה קודמת`} />
@@ -334,6 +372,7 @@ export function IntakeBatch() {
                           </Table.Td>
                           <Table.Td>
                             <Text size="sm">{r.proposed?.description ?? String(r.raw.description ?? '')}</Text>
+                            {wasIgnored(r) && <Badge size="xs" color="orange" variant="light" mt={2}>נדחתה בקליטה קודמת ({date(wasIgnored(r)!)})</Badge>}
                             {r.issues?.map((i) => <Text key={i} size="xs" c="dimmed">{i}</Text>)}
                             {r.raw.errors?.map((e) => (
                               <Group key={e} gap={4} wrap="nowrap" align="flex-start">
