@@ -130,7 +130,7 @@ export function PropertyCard() {
           <PropertyFiles propertyId={p.id} country={p.country_code} />
 
           <PropertyEntries propertyId={p.id} country={p.country_code} accounts={ledger.data?.accounts ?? []}>
-            <QueryState q={ledger}>{(m) => <EditableLedger accounts={m.accounts} entries={m.entries} property />}</QueryState>
+            <QueryState q={ledger}>{(m) => <EditableLedger accounts={m.accounts} entries={m.entries} property title={`תנועות ${propertyTitle(p)}`} />}</QueryState>
           </PropertyEntries>
         </Stack>
       );
