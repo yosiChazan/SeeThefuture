@@ -35,6 +35,7 @@ export interface Batch {
 export interface ImportRow {
   id: string;
   row_ref: string;
+  fingerprint?: string | null;
   raw: Record<string, unknown> & {
     row: number; property_ref: string; owner?: string; kind: string; match_note?: string; candidates?: string[];
     // Discrepancies a person must look at; approval waits until `checked` is set.
@@ -77,7 +78,7 @@ export function useBatch(id: string) {
     queryFn: async () => {
       const batch = must(await supabase.from('import_batches').select(BATCH_COLS).eq('id', id).single()) as unknown as Batch;
       const rows = must(await supabase.from('import_rows')
-        .select('id, row_ref, raw, proposed, match_status, issues, property_id, transaction_id').eq('batch_id', id)) as ImportRow[];
+        .select('id, row_ref, raw, proposed, match_status, issues, property_id, transaction_id, fingerprint').eq('batch_id', id)) as ImportRow[];
       rows.sort((a, b) => a.raw.row - b.raw.row || a.row_ref.localeCompare(b.row_ref));
       return { batch, rows };
     },
