@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Preview, usePreviews, type Doc } from '../components/ClientDocuments';
+import { UploadSkips, useUploadSkips } from '../components/UploadSkips';
 import { useAccess } from '../lib/access';
 import { docTypeFor } from '../lib/driveZip';
 import { useFileGroups } from '../lib/fileCategories';
@@ -38,6 +39,9 @@ export function DocInbox() {
   const [params, setParams] = useSearchParams();
   const countries = access.countries.filter((c) => access.canEdit(c));
   const country = (params.get('country') ?? (countries.length === 1 ? countries[0] : null)) as Country | null;
+  const skipped = useUploadSkips(country);
+  const missing = (skipped.data ?? []).filter((x) => x.reason !== 'same').length;
+  const [showSkipped, setShowSkipped] = useState(params.get('skipped') === '1');
   const [folder, setFolder] = useState('');
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -190,10 +194,15 @@ export function DocInbox() {
       {!country ? <Text c="dimmed">בוחרים מדינה.</Text> : docs.isLoading ? <Loader size="sm" /> : <>
         <Paper withBorder p="sm">
           <Group justify="space-between">
-            <Text size="sm">{all.length} מסמכים בתיבה · {folders.length} תיקיות</Text>
+            <Group gap="md">
+              <Text size="sm">{all.length} מסמכים בתיבה · {folders.length} תיקיות</Text>
+              {/* What did not go up, with its whole path (decision 245). */}
+              {missing > 0 && <Button size="compact-xs" variant={showSkipped ? 'filled' : 'light'} color="orange" onClick={() => setShowSkipped(!showSkipped)}>{showSkipped ? 'הסתרת' : ''} {missing} קבצים שלא עלו</Button>}
+            </Group>
             <Button size="xs" color="teal" disabled={!recognised.length || busy} loading={busy} onClick={giveAllRecognised}>שיוך כל המזוהים ({recognised.length})</Button>
           </Group>
         </Paper>
+        {showSkipped && <UploadSkips country={country} />}
         <Box style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
           <Paper withBorder p="xs" w={340} style={{ flexShrink: 0 }}>
             <ScrollArea h="65vh">
