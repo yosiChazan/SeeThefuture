@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Anchor, Badge, Breadcrumbs, Button, Group, List, Menu, Modal, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Switch, Table, Text, Textarea, Title, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Anchor, Badge, Breadcrumbs, Button, Group, List, Menu, Modal, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Textarea, Title, Tooltip } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
 import { IconAlertTriangle, IconArrowBackUp, IconCheck, IconDownload, IconEyeOff } from '@tabler/icons-react';
@@ -160,8 +160,22 @@ export function IntakeBatch() {
       async function setProperty(ref: string, propertyId: string | null) {
         const { error } = await supabase.from('import_rows')
           .update({ property_id: propertyId, match_status: propertyId ? 'matched' : 'unmatched' })
-          .eq('batch_id', batch.id).eq('raw->>property_ref', ref).in('match_status', ['matched', 'unmatched']);
+          .eq('batch_id', batch.id).eq('raw->>property_ref', ref).in('match_status', ['matched', 'unmatched']).is('raw->own_property', null);
         if (error) notifications.show({ color: 'red', message: error.message });
+        await refresh();
+      }
+
+      // One row, or several, to another apartment than the rest of the block (decision 237): an
+      // apartment split in two keeps one report ("Beldiman 31": the rent of CHITANTA stays in 31,
+      // Adelina's lines go to 31-SMALL). Such a row keeps its apartment when the block's changes.
+      async function setRowProperty(ids: string[], propertyId: string | null) {
+        for (const r of rows.filter((x) => ids.includes(x.id))) {
+          const raw = { ...r.raw }; if (propertyId) raw.own_property = true; else delete raw.own_property;
+          const block = rows.find((x) => x.raw.property_ref === r.raw.property_ref && !x.raw.own_property && x.id !== r.id)?.property_id ?? null;
+          const pid = propertyId ?? block;
+          const { error } = await supabase.from('import_rows').update({ property_id: pid, raw, ...(r.match_status === 'ignored' || r.match_status === 'duplicate' ? {} : { match_status: pid ? 'matched' : 'unmatched' }) }).eq('id', r.id);
+          if (error) { notifications.show({ color: 'red', message: error.message }); break; }
+        }
         await refresh();
       }
 
@@ -335,7 +349,7 @@ export function IntakeBatch() {
             // In an updated report most rows were posted before; they are hidden by default.
             const rs = sortRows(showPosted ? all : all.filter((r) => r.match_status !== 'duplicate'), sort.key, sort.desc, sort.then);
             if (!rs.length) return null;
-            const first = rs[0];
+            const first = rs.find((r) => !r.raw.own_property) ?? rs[0];
             const prop = first.property_id ? byProperty.get(first.property_id) : undefined;
             const postable = rs.some((r) => (r.proposed || r.raw.lease) && r.match_status !== 'duplicate');
             return (
@@ -355,6 +369,7 @@ export function IntakeBatch() {
                     ) : null}
                   </Group>
                 </Group>
+                {editable && postable && <SplitByWord rows={rs.filter((r) => r.match_status !== 'duplicate')} options={options()} onApply={setRowProperty} />}
                 <Table.ScrollContainer minWidth={700}>
                   <Table verticalSpacing={6}>
                     <Table.Tbody>
@@ -372,6 +387,11 @@ export function IntakeBatch() {
                           </Table.Td>
                           <Table.Td>
                             <Text size="sm">{r.proposed?.description ?? String(r.raw.description ?? '')}</Text>
+                            {editable && r.proposed && r.match_status !== 'duplicate' && (
+                              <RowProperty row={r} label={r.raw.own_property && r.property_id ? (() => { const p = byProperty.get(r.property_id); return p ? `${propertyTitle(p)} · ${owners(p)}` : 'דירה אחרת'; })() : null}
+                                options={options()} onChange={(v) => setRowProperty([r.id], v)} />
+                            )}
+                            {!editable && !!r.raw.own_property && r.property_id && byProperty.get(r.property_id) && <Badge size="xs" color="grape" variant="light" mt={2}>{propertyTitle(byProperty.get(r.property_id)!)}</Badge>}
                             {wasIgnored(r) && <Badge size="xs" color="orange" variant="light" mt={2}>נדחתה בקליטה קודמת ({date(wasIgnored(r)!)})</Badge>}
                             {r.issues?.map((i) => <Text key={i} size="xs" c="dimmed">{i}</Text>)}
                             {r.raw.errors?.map((e) => (
@@ -487,6 +507,48 @@ function AccrualRate({ batchStatus, period, rate, rateDate }: { batchStatus: str
             <Button size="xs" variant="light" onClick={redraft} loading={busy} disabled={!v || v === rate}>בנייה מחדש עם השער</Button>
           </>
         )}
+      </Group>
+    </Paper>
+  );
+}
+
+// A row moved to another apartment, or the link to move it (decision 237).
+function RowProperty({ row, label, options, onChange }: { row: ImportRow; label: string | null; options: { value: string; label: string }[]; onChange: (v: string | null) => void }) {
+  const [open, setOpen] = useState(false);
+  if (label && !open) return (
+    <Group gap={4} mt={2}>
+      <Badge size="xs" color="grape" variant="light">לדירה: {label}</Badge>
+      <Button size="compact-xs" variant="subtle" color="gray" onClick={() => onChange(null)}>החזרה לדירה של הבלוק</Button>
+    </Group>
+  );
+  if (!open) return <Button size="compact-xs" variant="subtle" color="grape" mt={2} px={0} onClick={() => setOpen(true)}>לדירה אחרת…</Button>;
+  return (
+    <Group gap={4} mt={2} wrap="nowrap">
+      <Select size="xs" w={340} searchable placeholder="בחרו דירה" data={options} defaultDropdownOpened value={row.raw.own_property ? row.property_id : null}
+        onChange={(v) => { if (v) onChange(v); setOpen(false); }} onDropdownClose={() => setOpen(false)} comboboxProps={{ withinPortal: true }} />
+    </Group>
+  );
+}
+
+// Every row of the block whose text has a word ("אדלינה") to another apartment, at once (decision 237).
+function SplitByWord({ rows, options, onApply }: { rows: ImportRow[]; options: { value: string; label: string }[]; onApply: (ids: string[], propertyId: string) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [word, setWord] = useState('');
+  const [target, setTarget] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const text = (r: ImportRow) => `${r.proposed?.description ?? ''} ${String(r.raw.text ?? r.raw.description ?? '')}`.toLowerCase();
+  const hits = word.trim().length >= 2 ? rows.filter((r) => r.proposed && text(r).includes(word.trim().toLowerCase())) : [];
+  if (!open) return <Button size="compact-xs" variant="subtle" color="grape" mb={4} onClick={() => setOpen(true)}>פיצול לדירה אחרת לפי מילה…</Button>;
+  return (
+    <Paper withBorder p="xs" mb="xs" bg="var(--mantine-color-grape-0)">
+      <Group gap="xs" align="flex-end" wrap="wrap">
+        <TextInput size="xs" label="שורות שמופיעה בהן המילה" placeholder="למשל: אדלינה" value={word} onChange={(e) => setWord(e.currentTarget.value)} w={200} />
+        <Select size="xs" label="לדירה" searchable data={options} value={target} onChange={setTarget} w={340} />
+        <Button size="xs" color="grape" loading={busy} disabled={!hits.length || !target}
+          onClick={async () => { setBusy(true); await onApply(hits.map((r) => r.id), target!); setBusy(false); setOpen(false); setWord(''); }}>
+          להעביר {hits.length} שורות
+        </Button>
+        <Button size="xs" variant="default" onClick={() => setOpen(false)}>סגירה</Button>
       </Group>
     </Paper>
   );
