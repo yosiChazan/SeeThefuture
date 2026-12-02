@@ -23,7 +23,16 @@ const SEPARATOR = /^[=\-_]{5,}/;
 const RON = 'RON' as const;
 const EUR = 'EUR' as const;
 
-const iso = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+// A day past the end of its month ("31.4.2026") is the month's last day; badDate() names it.
+const monthDays = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+const iso = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, '0')}-${String(Math.min(d, monthDays(y, m))).padStart(2, '0')}`;
+export function badDate(t: string): string | null {
+  for (const m of t.matchAll(/(?<![\d.,])(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?!\d)/g)) {
+    const y = Number(m[3].length === 2 ? `20${m[3]}` : m[3]); const mo = Number(m[2]); const d = Number(m[1]);
+    if (mo >= 1 && mo <= 12 && d > monthDays(y, mo) && d <= 31) return m[0];
+  }
+  return null;
+}
 const month = (on: string) => `${on.slice(0, 7)}-01`;
 const he = (on: string) => on.split('-').reverse().join('.');
 
@@ -113,7 +122,7 @@ export function parseOfir(doc: Doc, fileName = ''): ParseResult {
       proposed: category ? { occurred_on: on, period: month(on), category, description, entries } : null,
       fingerprint: category ? `${key}#${n}` : null,
       // date_guess: the line has no date of its own; the review screen lets the date be chosen.
-      raw: { row: i + 1, property_ref: hint.ref, owner: hint.owner, amount, description, text: ps[i].text, date_guess: errors.some((e) => e.startsWith('אין תאריך')) },
+      raw: { row: i + 1, property_ref: hint.ref, owner: hint.owner, amount, description, text: ps[i].text, date_guess: errors.some((e) => e.startsWith('אין תאריך') || e.startsWith('תאריך לא קיים')) },
     });
   };
   const cash = (amount: number, currency: typeof RON | typeof EUR, memo?: string): ProposedEntry =>
@@ -152,15 +161,16 @@ export function parseOfir(doc: Doc, fileName = ''): ParseResult {
         if (amount && credit) add(i, '', 'לידיעה', null, guess ?? latest, amount, t.slice(0, 300), [], [], ['יתרה או זכות שנשארה אצל אופיר: לא נרשמת']);
         else if (amount) {
           const on = lastDate(t) ?? firstDate(t) ?? guess ?? latest;
+          const wrongOn = badDate(t) ? [`תאריך לא קיים ${badDate(t)}: נקבע ${he(on)}. לבדוק או לשנות`] : [];
           if (toOwner) {
             add(i, '', 'העברה לבעלים', 'transfer', on, amount, `אופיר העביר לבעלים: ${t}`.slice(0, 300), [
               { ...cash(-amount, currency) },
               { amount: round2(amount), currency, account: { kind: 'client_bank', holder: 'beneficiary' } },
-            ], ['העברה לבעלים: לוודא שהגיעה לבעלים',
+            ], [...wrongOn, 'העברה לבעלים: לוודא שהגיעה לבעלים',
               ...(currency === EUR ? ['העברה ביורו: אם אופיר המיר לשם כך רון ליורו, צריך לרשום גם את ההמרה'] : [])]);
           } else {
             add(i, '', 'תשלום מהיתרה', /בלוק|וועד|בניין|debite/i.test(t + ps[i - 1]?.text) ? 'building_fees' : 'other', on, amount, t.slice(0, 300),
-              [cash(-amount, currency, t.slice(0, 200))], ['תשלום מתוך היתרה שאינו העברה לבעלים: לבדוק מה זה']);
+              [cash(-amount, currency, t.slice(0, 200))], [...wrongOn, 'תשלום מתוך היתרה שאינו העברה לבעלים: לבדוק מה זה']);
           }
         }
         continue;
@@ -174,7 +184,9 @@ export function parseOfir(doc: Doc, fileName = ''): ParseResult {
       const on = date ?? guess ?? latest;
       const noDate = date ? [] : [guess ? `אין תאריך בשורה: נקבע תאריך הסיכום (${he(guess)}). לבדוק או לשנות` : 'אין תאריך בשורה ואין סיכום אחריה: לבחור תאריך'];
       const late = date && guess && date > guess ? [`התאריך ${he(date)} אחרי תאריך הסיכום (${he(guess)}): אולי טעות הקלדה`] : [];
-      const errs = [...noDate, ...late];
+      const bad = badDate(t);
+      const wrong = bad && date ? [`תאריך לא קיים ${bad}: נקבע ${he(date)}. לבדוק או לשנות`] : [];
+      const errs = [...noDate, ...late, ...wrong];
 
       // Not counted by Ofir (grey, red, a name in yellow…): shown, never posted.
       if (!known.length) {
