@@ -67,7 +67,7 @@ function Actions({ e, edit, onVoid }: { e: EntryRow; edit?: Edit; onVoid: (e: En
 }
 
 // The marked movements to another apartment (decision 238): each is voided here and posted again there.
-function MoveToProperty({ entries, onClose }: { entries: EntryRow[]; onClose: (done: boolean) => void }) {
+function MoveToProperty({ entries, all, onClose }: { entries: EntryRow[]; all: EntryRow[]; onClose: (done: boolean) => void }) {
   const qc = useQueryClient();
   const properties = useProperties();
   const txns = [...new Set(entries.map((e) => e.transaction.id))];
@@ -79,6 +79,30 @@ function MoveToProperty({ entries, onClose }: { entries: EntryRow[]; onClose: (d
   const [error, setError] = useState<string | null>(null);
   const options = (properties.data ?? []).filter((p) => p.country_code === country && !from.has(p.id))
     .map((p) => ({ value: p.id, label: `${propertyTitle(p)} · ${owners(p) || 'ללא בעלים'}` }));
+  // A movement moves whole (decision 238): when only some of its lines shown here are marked (one
+  // side of a conversion, a transfer's leg), nothing moves, and the movements are named.
+  const markedIds = new Set(entries.map((e) => e.id));
+  const partial = [...new Set(entries.map((e) => e.transaction.id))].map((id) => {
+    const lines = all.filter((e) => e.transaction.id === id);
+    return { id, lines, missing: lines.filter((e) => !markedIds.has(e.id)) };
+  }).filter((t) => t.missing.length > 0);
+  const line = (e: EntryRow) => `${money(Number(e.amount), e.currency as Currency)}${e.property?.building ? ` · ${unitOf(e)}` : ''}`;
+  if (partial.length) return (
+    <Modal opened onClose={() => onClose(false)} title="שיוך לנכס אחר: לא בוצע">
+      <Stack>
+        <Alert color="red">סומן רק חלק מ{partial.length === 1 ? 'תנועה' : `-${partial.length} תנועות`}. תנועה עוברת לנכס אחר רק בשלמותה, כי החלקים שלה (למשל שני הצדדים של המרה) הם פעולה אחת. שום דבר לא הועבר.</Alert>
+        {partial.map((t) => (
+          <Paper key={t.id} withBorder p="xs">
+            <Text size="sm" fw={600}>{date(t.lines[0].transaction.occurred_on)} · {typeOf(t.lines[0])} · {descOf(t.lines[0])}</Text>
+            <Text size="xs">סומן: {t.lines.filter((e) => markedIds.has(e.id)).map(line).join(' · ')}</Text>
+            <Text size="xs" c="red.7">לא סומן: {t.missing.map(line).join(' · ')}</Text>
+          </Paper>
+        ))}
+        <Text size="sm">אפשר לסמן גם את החלקים החסרים ולנסות שוב, או להוריד את הסימון מהתנועות האלה.</Text>
+        <Group justify="flex-end"><Button variant="default" onClick={() => onClose(false)}>סגירה</Button></Group>
+      </Stack>
+    </Modal>
+  );
   async function go() {
     setBusy(true); setError(null);
     const { data, error: err } = await supabase.rpc('move_to_property', { p_txns: txns, p_property: target, p_reason: reason.trim() });
@@ -234,7 +258,7 @@ export function AccountLedger({ accounts, entries, property = false, edit, title
         )}
       </Group>
       {voiding && <VoidTxn e={voiding} onClose={() => setVoiding(null)} />}
-      {moving && <MoveToProperty entries={marked} onClose={(done) => { setMoving(false); if (done) marks.clear(); }} />}
+      {moving && <MoveToProperty entries={marked} all={entries} onClose={(done) => { setMoving(false); if (done) marks.clear(); }} />}
       {!shown.length && <Text c="dimmed" size="sm">עוד אין תנועות. הן ייכנסו עם קליטת הדוחות מהמנהלים המקומיים.</Text>}
       {view === 'date' && !!shown.length && <ByDate title={title} accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} sources={showSrc ? sources.data : undefined} marks={marks} onVoid={setVoiding} />}
       {view === 'both' && !!shown.length && <Combined title={title} accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} marks={marks} onVoid={setVoiding} />}
