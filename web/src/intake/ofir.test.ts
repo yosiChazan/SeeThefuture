@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { docFromXml, type Doc } from './docx.ts';
-import { firstDate, ofirHint, parseOfir } from './ofir.ts';
+import { badDate, firstDate, ofirHint, parseOfir } from './ofir.ts';
 import { FormatError } from './types.ts';
 
 // Ofir's owner statements (decision 207): real reports with every person's name, phone and
@@ -23,6 +23,12 @@ test('dates: full, two-digit year, month alone', () => {
   assert.equal(firstDate('2.9.24 שיפוץ'), '2024-09-02');
   assert.equal(firstDate('5.2024 שכירות דירה'), '2024-05-01');
   assert.equal(firstDate('INTR 155.02 TOTAL'), null);
+  // A day the month does not have: its last day, and named for a decision at intake.
+  assert.equal(firstDate('31.4.2026 שכירות'), '2026-04-30');
+  assert.equal(firstDate('29.2.2024 שכירות'), '2024-02-29');
+  assert.equal(firstDate('30.2.25 שכירות'), '2025-02-28');
+  assert.equal(badDate('31.4.2026 שכירות'), '31.4.2026');
+  assert.equal(badDate('30.4.2026 שכירות'), null);
 });
 
 test('the apartment from the head of the report', () => {
