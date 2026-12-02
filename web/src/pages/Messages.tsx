@@ -35,7 +35,7 @@ interface Conversation { id: string; client_party_id: string | null; wa_phone: s
   ai_summary?: string | null; ai_summary_at?: string | null; ai_waiting_on?: 'us' | 'client' | 'none' | null; staff_read_at?: string | null }
 interface Message { id: string; conversation_id: string; direction: 'in' | 'out'; body: string | null; media_path: string | null; sent_by: string | null; created_at: string;
   kind?: string; origin?: 'api' | 'app' | 'history' | 'ai'; status?: string | null; error?: string | null; file_name?: string | null;
-  wa_message_id?: string | null; reply_to?: string | null; played_at?: string | null }
+  wa_message_id?: string | null; reply_to?: string | null; played_at?: string | null; edited_at?: string | null; deleted_at?: string | null }
 
 const WA = {
   green: '#00a884', header: '#f0f2f5', panel: '#ffffff', chatBg: '#efeae2', out: '#d9fdd3', in: '#ffffff',
@@ -90,12 +90,12 @@ function useConversations() {
 }
 // The last messages of all chats, for each chat's last line in the list.
 function useRecentMessages() {
-  return useQuery({ queryKey: ['messages-recent'], refetchInterval: 15_000, queryFn: async () => must(await supabase.from('messages').select('*').order('created_at', { ascending: false }).limit(1000)) as Message[] });
+  return useQuery({ queryKey: ['messages-recent'], refetchInterval: 15_000, queryFn: async () => must(await supabase.from('messages').select('*').not('kind', 'in', '(edit,revoke)').order('created_at', { ascending: false }).limit(1000)) as Message[] });
 }
 function useMessages(id: string | null) {
   return useQuery({
     queryKey: ['messages', id], enabled: !!id && !id.startsWith('s'), refetchInterval: 15_000,
-    queryFn: async () => must(await supabase.from('messages').select('*').eq('conversation_id', id!).order('created_at')) as Message[],
+    queryFn: async () => must(await supabase.from('messages').select('*').eq('conversation_id', id!).not('kind', 'in', '(edit,revoke)').order('created_at')) as Message[],
   });
 }
 
@@ -520,8 +520,11 @@ export function Messages() {
                                 {!demo && yarachSource(m) && <Button size="compact-xs" variant="light" color="grape" loading={reading === m.id} onClick={() => intakeYarach(m, yarachSource(m)!)}>קליטת דוח ירח</Button>}</Group>)}
                             {m.kind === 'contacts' && m.body ? <SharedContacts body={m.body} known={(e) => partyByPhone(e)?.display_name ?? null}
                                 onChat={openChat} onAdd={(name, phone) => setAddingContact({ name, phone })} />
-                              : (m.body || !m.media_path) && <Text size="sm" c={WA.text} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }} dir="auto">{m.body ? <Linkify text={m.body} /> : kindLabel(m)}</Text>}
+                              : m.deleted_at
+                                ? <Text size="sm" c={WA.muted} fs="italic">🚫 ההודעה נמחקה{m.body && <Text span size="xs" c={WA.muted} td="line-through" ms={6} style={{ whiteSpace: 'pre-wrap' }} dir="auto">{m.body}</Text>}</Text>
+                                : (m.body || !m.media_path) && <Text size="sm" c={WA.text} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }} dir="auto">{m.body ? <Linkify text={m.body} /> : kindLabel(m)}</Text>}
                             <Group gap={3} justify="flex-end" mt={2} wrap="nowrap">
+                              {m.edited_at && !m.deleted_at && <Tooltip label={`נערכה ב-${new Date(m.edited_at).toLocaleString('he-IL')}`}><Text size="10px" c={WA.muted} fs="italic">נערכה</Text></Tooltip>}
                               <Text size="10px" c={WA.muted}>{hhmm(m.created_at)}</Text>
                               {out && !(m.origin === 'history' && !m.status) && <Ticks status={m.status} error={m.error} />}
                             </Group>

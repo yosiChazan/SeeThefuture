@@ -109,6 +109,23 @@ const fresh = new Set<string>();
 // One message into its chat (once: the WhatsApp id is unique).
 async function save(m: Json, o: { direction: 'in' | 'out'; peer: string; name?: string | null; origin: 'api' | 'app' | 'history'; status?: string | null }) {
   if (!m.id || !o.peer) return;
+  // An edit or a deletion of an earlier message (decision 236), from the client or from our own
+  // phone / WhatsApp Web: the original message changes; nothing new is added. One we do not have
+  // is left out.
+  if (m.type === 'edit' || m.type === 'revoke') {
+    const original = String(m[m.type]?.original_message_id ?? m.context?.id ?? '');
+    if (!original) return;
+    const at = m.timestamp ? new Date(Number(m.timestamp) * 1000).toISOString() : new Date().toISOString();
+    if (m.type === 'revoke') {
+      await admin.from('messages').update({ deleted_at: at }).eq('wa_message_id', original);
+    } else {
+      const next = m.edit?.message ?? m.edit ?? {};
+      const { body } = bodyOf({ ...next, type: next.type ?? (next.text ? 'text' : next.image ? 'image' : next.video ? 'video' : next.document ? 'document' : 'text') });
+      if (body !== null) await admin.from('messages').update({ body, edited_at: at }).eq('wa_message_id', original);
+      else console.log('edit without text', JSON.stringify(m).slice(0, 2000));
+    }
+    return;
+  }
   const conversation = await chat(o.peer, o.name);
   const { kind, body, media, file } = bodyOf(m);
   const at = m.timestamp ? new Date(Number(m.timestamp) * 1000).toISOString() : new Date().toISOString();
