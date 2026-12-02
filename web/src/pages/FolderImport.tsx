@@ -19,7 +19,7 @@ import type { Country } from '../lib/types';
 const safeName = (s: string) => s.normalize('NFKD').replace(/[^\w.-]+/g, '_').slice(-100);
 export const MIME: Record<string, string> = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', mp4: 'video/mp4', mov: 'video/quicktime',
   doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
-type Entry = { path: string; size: number; read: () => Promise<Blob> };
+type Entry = { path: string; size: number; zip: string; read: () => Promise<Blob> };
 
 async function md5(b: Blob): Promise<string> {
   const { default: SparkMD5 } = await import('spark-md5');
@@ -46,7 +46,7 @@ export function FolderImport() {
       for (const f of files) {
         for (const e of await new ZipReader(new BlobReader(f)).getEntries()) {
           if (e.directory || !e.getData) continue;
-          all.push({ path: e.filename, size: e.uncompressedSize, read: () => e.getData!(new BlobWriter()) });
+          all.push({ path: e.filename, size: e.uncompressedSize, zip: f.name, read: () => e.getData!(new BlobWriter()) });
         }
       }
       // One root folder for everything ("יון/…"): it is the country, not a level of its own.
@@ -70,24 +70,42 @@ export function FolderImport() {
       if (page.length < 1000) break;
     }
     const inbox = inboxId(country!);
+    // What did not go up, kept for the country's inbox (decision 245), in batches; and what went up
+    // now clears an earlier line of its path.
+    const skips: { country_code: string; path: string; reason: string; detail: string | null; zip_name: string; created_at: string; resolved_at: null }[] = [];
+    const uploaded: string[] = [];
+    const flush = async (force = false) => {
+      if (skips.length && (force || skips.length >= 200)) {
+        const r = await supabase.from('doc_upload_skips').upsert(skips.splice(0), { onConflict: 'country_code,path,reason' });
+        if (r.error) state.failed.push(`רישום הקבצים שלא עלו: ${r.error.message}`);
+      }
+      if (uploaded.length && (force || uploaded.length >= 200)) {
+        await supabase.from('doc_upload_skips').update({ resolved_at: new Date().toISOString() }).eq('country_code', country!).in('path', uploaded.splice(0)).is('resolved_at', null);
+      }
+    };
+    const skip = (f: Entry, reason: 'blocked' | 'failed' | 'same', detail: string | null) =>
+      skips.push({ country_code: country!, path: f.path, reason, detail, zip_name: f.zip, created_at: new Date().toISOString(), resolved_at: null });
+    for (const f of blocked) skip(f, 'blocked', skipReason({ path: f.path, size: f.size }));
     for (const f of todo) {
       try {
         const blob = await f.read();
         const sum = await md5(blob);
-        if (have.has(sum)) { state.same++; continue; }
+        if (have.has(sum)) { state.same++; skip(f, 'same', null); continue; }
         const name = f.path.split('/').pop()!;
         const path = `${country}/inbox/f_${pathKey(f.path)}_${safeName(name)}`;
         const id = crypto.randomUUID();
         const row = await supabase.from('documents').insert({ id, entity_type: 'inbox', entity_id: inbox, country_code: country, doc_type: docTypeFor(f.path),
           storage_path: path, sensitive: true, file_name: name, source: `folder:${f.path}`.slice(0, 500), content_md5: sum });
-        if (row.error?.code === '23505') { state.same++; continue; }
+        if (row.error?.code === '23505') { state.same++; skip(f, 'same', null); continue; }
         if (row.error) throw new Error(row.error.message);
         const up = await supabase.storage.from('documents').upload(path, blob, { upsert: true, contentType: MIME[name.split('.').pop()?.toLowerCase() ?? ''] });
         if (up.error) { await supabase.from('documents').delete().eq('id', id); throw new Error(up.error.message); }
         have.add(sum);
         state.added++;
-      } catch (e) { state.failed.push(`${f.path}: ${(e as Error).message}`); } finally { state.done++; setProgress({ ...state }); }
+        uploaded.push(f.path);
+      } catch (e) { state.failed.push(`${f.path}: ${(e as Error).message}`); skip(f, 'failed', (e as Error).message.slice(0, 500)); } finally { state.done++; setProgress({ ...state }); await flush(); }
     }
+    await flush(true);
     await qc.invalidateQueries({ queryKey: ['doc-inbox'] });
   }
 
@@ -109,7 +127,8 @@ export function FolderImport() {
             <Progress value={(progress.done / Math.max(1, progress.total)) * 100} my={6} />
             <Text size="sm">{progress.done}/{progress.total} · עלו {progress.added} · כבר היו {progress.same}{progress.failed.length ? ` · נכשלו ${progress.failed.length}` : ''}</Text>
             {progress.failed.slice(0, 20).map((x) => <Text key={x} size="xs" c="red">{x}</Text>)}
-            {!running && <Anchor component={Link} to={`/doc-inbox?country=${country}`} size="sm">לתיבת המסמכים ←</Anchor>}
+            {!running && <Group gap="md"><Anchor component={Link} to={`/doc-inbox?country=${country}`} size="sm">לתיבת המסמכים ←</Anchor>
+              <Anchor component={Link} to={`/doc-inbox?country=${country}&skipped=1`} size="sm">מה לא עלה ←</Anchor></Group>}
           </>}
           <Group justify="flex-end" mt="xs"><Button onClick={upload} loading={running} disabled={!todo.length || !!progress}>העלאה לתיבת המסמכים</Button></Group>
         </Paper>
