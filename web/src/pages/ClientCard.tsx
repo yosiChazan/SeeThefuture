@@ -75,7 +75,6 @@ export function ClientCard() {
             {canEdit && (isClient
               ? <Button variant="subtle" leftSection={<IconAddressBook size={16} />} onClick={() => moveTo(false)}>הגדרה כאיש קשר</Button>
               : <Button variant="subtle" leftSection={<IconUserCheck size={16} />} onClick={() => moveTo(true)}>הגדרה כלקוח</Button>)}
-            {canEdit && <Button variant="default" leftSection={<IconPencil size={16} />} onClick={() => setEditing(true)}>עריכה</Button>}
           </Group>
         </Group>
         {isClient && <PartnerIn partyId={c.id} />}
@@ -85,6 +84,11 @@ export function ClientCard() {
 
         <ClientChats partyIds={household} />
         <Paper withBorder p="md">
+          {/* Editing the details sits on the details (decision 243). */}
+          <Group justify="space-between" mb="sm">
+            <Title order={4}>{isClient ? 'פרטי הלקוח' : 'פרטי איש הקשר'}</Title>
+            {canEdit && <Button size="xs" variant="light" leftSection={<IconPencil size={14} />} onClick={() => setEditing(true)}>עריכה</Button>}
+          </Group>
           <SimpleGrid cols={{ base: 1, sm: 3 }}>
             <div><Text size="xs" c="dimmed">שם בדוחות</Text><Text size="sm" dir="ltr" ta="right">{c.legal_name ?? '—'}</Text></div>
             <div><Text size="xs" c="dimmed">טלפון</Text><Phones phone={c.phone} label={c.phone_label} extra={c.extra_phones} /></div>

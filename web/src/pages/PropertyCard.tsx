@@ -74,7 +74,6 @@ export function PropertyCard() {
             <Group gap="xs">
               {isAlliance(p.building.project?.name) && <SpecialAlliance id={p.id} />}
               <CountryBadge code={p.country_code} /><StatusBadge status={p.status} size="md" />
-              {access.canEdit(p.country_code) && <Button size="xs" variant="light" leftSection={<IconPencil size={14} />} onClick={() => setEditing(true)}>עריכה</Button>}
               {access.isAdmin && <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={() => setDeleting(true)}>מחיקת נכס</Button>}
             </Group>
           </Group>
@@ -96,6 +95,11 @@ export function PropertyCard() {
             </Tabs.List>
             <Tabs.Panel value="general"><Stack>
               <Paper withBorder p="md">
+                {/* Editing the details sits on the details (decision 243). */}
+                <Group justify="space-between" mb="sm">
+                  <Title order={4}>פרטי הנכס</Title>
+                  {access.canEdit(p.country_code) && <Button size="xs" variant="light" leftSection={<IconPencil size={14} />} onClick={() => setEditing(true)}>עריכה</Button>}
+                </Group>
                 <SimpleGrid cols={{ base: 2, sm: 4 }}>
                   <Field label="מדינה">{COUNTRY_HE[p.country_code]}</Field>
                   <Field label="עיר">{p.building.city.name_he}</Field>
