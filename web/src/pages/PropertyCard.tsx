@@ -83,10 +83,11 @@ export function PropertyCard() {
               onDeleted={() => navigate('/properties', { replace: true })} />
           )}
 
-          {/* The card in tabs (decision 240): general first; purchase, movements and documents a click away. */}
+          {/* The card in tabs (decision 240): general first; rent, purchase, movements and documents a click away. */}
           <Tabs value={tab} onChange={(v) => setTab(v ?? 'general')} keepMounted={false}>
             <Tabs.List mb="md">
               <Tabs.Tab value="general">כללי</Tabs.Tab>
+              <Tabs.Tab value="rent">שכירות</Tabs.Tab>
               <Tabs.Tab value="purchase">רכישה</Tabs.Tab>
               <Tabs.Tab value="entries">תנועות</Tabs.Tab>
               <Tabs.Tab value="documents">מסמכים</Tabs.Tab>
@@ -132,6 +133,8 @@ export function PropertyCard() {
               <PropertyContacts propertyId={p.id} buildingId={p.building.id} countryCode={p.country_code} />
               <Notes entityType="property" entityId={p.id} country={p.country_code} />
 
+            </Stack></Tabs.Panel>
+            <Tabs.Panel value="rent"><Stack>
               <Paper withBorder p="md">
                 <Title order={4} mb="sm">חוזי שכירות</Title>
                 <LeaseTable leases={leases} country={p.country_code} />
