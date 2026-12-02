@@ -388,12 +388,12 @@ function EditTransaction({ txnId, onClose }: { txnId: string; onClose: () => voi
 }
 
 // A ledger whose rows entered by hand carry an edit button.
-export function EditableLedger({ accounts, entries, property = false }: { accounts: Account[]; entries: EntryRow[]; property?: boolean }) {
+export function EditableLedger({ accounts, entries, property = false, title }: { accounts: Account[]; entries: EntryRow[]; property?: boolean; title?: string }) {
   const can = useCanEditEntry();
   const [txn, setTxn] = useState<string | null>(null);
   return (
     <>
-      <AccountLedger accounts={accounts} entries={entries} property={property} edit={{ can, open: setTxn }} />
+      <AccountLedger accounts={accounts} entries={entries} property={property} edit={{ can, open: setTxn }} title={title} />
       {txn && <EditTransaction txnId={txn} onClose={() => setTxn(null)} />}
     </>
   );

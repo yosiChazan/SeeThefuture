@@ -9,6 +9,7 @@ import type { EntryRow } from '../lib/queries';
 import { nextSort, sortLedger, type LedgerKey, type LedgerSort } from '../lib/ledgerSort';
 import { toggleRows, totalsByCurrency } from '../lib/selection';
 import { SourceBadge, useTransactionSources, type TxnSource } from './SourceBadge';
+import { ExportButtons } from './ExportButtons';
 import type { Account, Currency } from '../lib/types';
 
 const FROM = '2026-01-01';
@@ -130,6 +131,7 @@ function Voided({ accountIds }: { accountIds: string[] }) {
   );
 }
 
+const r2 = (n: number) => Math.round(n * 100) / 100;
 const typeOf = (e: EntryRow) => categoryLabel(e.transaction.category, e.property?.building?.city?.name_en);
 // The apartment a row belongs to (decision 155), on a client's card.
 const unitOf = (e: EntryRow) => (e.property?.building ? propertyTitle({ unit_no: e.property.unit_no, building: e.property.building }) : '');
@@ -144,8 +146,8 @@ const descOf = (e: EntryRow) => e.memo ?? e.transaction.description ?? '';
 // card per account as above.
 // `edit`: an edit button on a row the user may edit (SPEC decision 119: a movement entered by
 // hand, by its author or an admin).
-export function AccountLedger({ accounts, entries, property = false, edit }: {
-  accounts: Account[]; entries: EntryRow[]; property?: boolean; edit?: { can: (e: EntryRow) => boolean; open: (transactionId: string) => void };
+export function AccountLedger({ accounts, entries, property = false, edit, title = 'תנועות' }: {
+  accounts: Account[]; entries: EntryRow[]; property?: boolean; edit?: { can: (e: EntryRow) => boolean; open: (transactionId: string) => void }; title?: string;
 }) {
   const [range, setRange] = useState<'2026' | 'all'>('2026');
   const [view, setView] = useState<'date' | 'account' | 'both'>('date');
@@ -167,11 +169,30 @@ export function AccountLedger({ accounts, entries, property = false, edit }: {
         <SegmentedControl value={range} onChange={(v) => setRange(v as '2026' | 'all')} w="fit-content"
           data={[{ value: '2026', label: 'מתחילת 2026' }, { value: 'all', label: 'כל התנועות' }]} />
         <Switch size="sm" label="הצגת מבוטלות" checked={showVoid} onChange={(x) => setShowVoid(x.currentTarget.checked)} />
+        {view === 'account' && !!shown.length && (
+          // Every account as shown: its rows in the order chosen, with the running total (decision 230).
+          <ExportButtons title={title} subtitle={`לפי קופה · ${range === '2026' ? 'מתחילת 2026' : 'כל התנועות'}`}
+            headers={['קופה', 'תאריך', 'סוג', ...(property ? [] : ['דירה']), 'תיאור', 'מטבע', 'סכום', 'מצטבר']}
+            rows={() => shown.flatMap((a) => {
+              const mine = entries.filter((e) => e.account_id === a.id);
+              const before = range === '2026' ? mine.filter((e) => e.transaction.occurred_on < FROM) : [];
+              const rows = range === '2026' ? mine.filter((e) => e.transaction.occurred_on >= FROM) : mine;
+              let run = before.reduce((x, e) => x + Number(e.amount), 0);
+              const open = run;
+              const totals = new Map(rows.map((e) => [e.id, (run += Number(e.amount))]));
+              const sorted = sortLedger(rows, sortA, (e) => ({ date: e.transaction.occurred_on, type: typeOf(e), desc: descOf(e), unit: unitOf(e), amount: Number(e.amount), source: sources.data?.get(e.transaction.id)?.source ?? '' }));
+              const name = `${accountName(a, property)} · ${a.currency}`;
+              return [
+                ...(range === '2026' ? [[name, '01.01.2026', 'יתרת פתיחה', ...(property ? [] : ['']), `${before.length} תנועות קודמות`, a.currency, null, r2(open)]] : []),
+                ...sorted.map((e) => [name, date(e.transaction.occurred_on), typeOf(e), ...(property ? [] : [unitOf(e)]), descOf(e), e.currency, Number(e.amount), r2(totals.get(e.id) ?? 0)]),
+              ];
+            })} />
+        )}
       </Group>
       {voiding && <VoidTxn e={voiding} onClose={() => setVoiding(null)} />}
       {!shown.length && <Text c="dimmed" size="sm">עוד אין תנועות. הן ייכנסו עם קליטת הדוחות מהמנהלים המקומיים.</Text>}
-      {view === 'date' && !!shown.length && <ByDate accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} sources={showSrc ? sources.data : undefined} marks={marks} onVoid={setVoiding} />}
-      {view === 'both' && !!shown.length && <Combined accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} marks={marks} onVoid={setVoiding} />}
+      {view === 'date' && !!shown.length && <ByDate title={title} accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} sources={showSrc ? sources.data : undefined} marks={marks} onVoid={setVoiding} />}
+      {view === 'both' && !!shown.length && <Combined title={title} accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} marks={marks} onVoid={setVoiding} />}
       {showVoid && <Voided accountIds={accounts.map((a) => a.id)} />}
       {marked.length > 0 && (
         <Affix position={{ bottom: 16, left: 16, right: 16 }}>
@@ -244,8 +265,8 @@ export function AccountLedger({ accounts, entries, property = false, edit }: {
 const accountName = (a: Account, property: boolean) =>
   `${ACCOUNT_KIND_HE[a.kind] ?? a.kind} · ${a.holder.display_name}${property ? ` · של ${a.beneficiary.display_name}` : ''}`;
 
-function ByDate({ accounts, entries, from, property, edit, sources, marks, onVoid }: {
-  accounts: Account[]; entries: EntryRow[]; from: string | null; property: boolean; edit?: { can: (e: EntryRow) => boolean; open: (transactionId: string) => void };
+function ByDate({ title, accounts, entries, from, property, edit, sources, marks, onVoid }: {
+  title: string; accounts: Account[]; entries: EntryRow[]; from: string | null; property: boolean; edit?: { can: (e: EntryRow) => boolean; open: (transactionId: string) => void };
   sources?: Map<string, TxnSource>; marks: Marks; onVoid: (e: EntryRow) => void;
 }) {
   const showSrc = !!sources;
@@ -269,6 +290,10 @@ function ByDate({ accounts, entries, from, property, edit, sources, marks, onVoi
           data={accounts.map((a) => ({ value: a.id, label: `${accountName(a, property)} · ${a.currency}` }))} />
         {currencies.length > 1 && <Select size="xs" placeholder="כל המטבעות" clearable value={currency} onChange={setCurrency} w={130} data={currencies} />}
         <Text size="xs" c="dimmed">{rows.length} תנועות</Text>
+        <ExportButtons title={title}
+          subtitle={['לפי תאריך', from ? 'מתחילת 2026' : 'כל התנועות', account ? `קופה: ${accountName(byId.get(account)!, property)}` : '', currency ? `מטבע: ${currency}` : ''].filter(Boolean).join(' · ')}
+          headers={['תאריך', 'סוג', ...(property ? [] : ['דירה']), 'תיאור', 'קופה', 'מטבע', 'סכום']}
+          rows={() => rows.map((e) => [date(e.transaction.occurred_on), typeOf(e), ...(property ? [] : [unitOf(e)]), descOf(e), accountName(byId.get(e.account_id ?? '')!, property), e.currency, Number(e.amount)])} />
       </Group>
       <Table.ScrollContainer minWidth={700}>
         <Table verticalSpacing={4} striped>
@@ -339,8 +364,8 @@ function ColumnOrder({ cols, all, label, onChange }: { cols: Account[]; all: Acc
 // one list, as by date, and a column per account with its balance after each row; the row's own
 // account in bold, the others carried over. The totals follow the date, oldest first; the list is
 // shown newest first.
-function Combined({ accounts, entries, from, property, edit, marks, onVoid }: {
-  accounts: Account[]; entries: EntryRow[]; from: string | null; property: boolean; edit?: Edit; marks: Marks; onVoid: (e: EntryRow) => void;
+function Combined({ title, accounts, entries, from, property, edit, marks, onVoid }: {
+  title: string; accounts: Account[]; entries: EntryRow[]; from: string | null; property: boolean; edit?: Edit; marks: Marks; onVoid: (e: EntryRow) => void;
 }) {
   // The columns, in the order chosen (dragged), kept in this browser for this set of accounts.
   const storeKey = `ledger-cols:${accounts.map((a) => a.id).sort().join(',')}`;
@@ -386,6 +411,13 @@ function Combined({ accounts, entries, from, property, edit, marks, onVoid }: {
         <ColumnOrder cols={shownCols} all={accounts} label={(a) => `${head(a)} · ${a.currency}`} onChange={setCols} />
         <Switch size="sm" label="החדשות למעלה" checked={newest} onChange={(x) => setNewest(x.currentTarget.checked)} />
         <Text size="xs" c="dimmed">{rows.length} תנועות</Text>
+        <ExportButtons title={title} subtitle={`תאריך + יתרות · ${from ? 'מתחילת 2026' : 'כל התנועות'}`}
+          headers={['תאריך', 'סוג', ...(property ? [] : ['דירה']), 'תיאור', 'קופה', 'מטבע', 'סכום', ...shownCols.map((a) => `יתרה · ${head(a)} · ${a.currency}`)]}
+          rows={() => {
+            const open = from ? [['01.01.2026', 'יתרות פתיחה', ...(property ? [] : ['']), '', '', '', null, ...shownCols.map((a) => r2(opening.get(a.id) ?? 0))]] : [];
+            const body = list.map(({ e, bal }) => [date(e.transaction.occurred_on), typeOf(e), ...(property ? [] : [unitOf(e)]), descOf(e), head(byId.get(e.account_id ?? '')!), e.currency, Number(e.amount), ...shownCols.map((a) => r2(bal.get(a.id) ?? 0))]);
+            return newest ? [...body, ...open] : [...open, ...body];
+          }} />
       </Group>
       <Table.ScrollContainer minWidth={600 + shownCols.length * 130}>
         <Table verticalSpacing={4} striped>
