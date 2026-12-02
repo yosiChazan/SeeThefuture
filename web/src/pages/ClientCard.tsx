@@ -200,7 +200,7 @@ export function ClientCard() {
           <ClientEntries clientId={c.id} clientName={c.display_name} accounts={accounts.data ?? []} properties={properties.data ?? []} />
           <QueryState q={accounts}>{(as) => (
             entries.isLoading ? <Text c="dimmed" size="sm">טוען תנועות…</Text>
-              : <EditableLedger accounts={as} entries={entries.data ?? []} />
+              : <EditableLedger accounts={as} entries={entries.data ?? []} title={`תנועות ${c.display_name}`} />
           )}</QueryState>
         </Paper>
         </>}
