@@ -849,6 +849,28 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
         const cityOfParty = new Map<string, Set<string>>();
         for (const o of owned) { const c = o.property?.building?.city?.name_he; if (c) (cityOfParty.get(o.party_id) ?? cityOfParty.set(o.party_id, new Set()).get(o.party_id)!).add(c); }
         for (const o of other) { const cs = cityOfParty.get(o.accounts.beneficiary_party_id); if (cs?.size === 1) cityOfTxn.set(o.transaction_id, [...cs][0]); }
+        // A client with apartments in both cities (decision 250): the city named by the sheet the
+        // money came from, in the commission's own text or in that client's conversion or transfer
+        // of the same day ("אקסל ההעברות של קייב").
+        const named = (t: string | null | undefined) => { const c = ['קייב', 'אודסה'].filter((x) => (t ?? '').includes(x)); return c.length === 1 ? c[0] : null; };
+        const dateOf = new Map(out.map((e) => [e.transactions.id, e.transactions.occurred_on]));
+        const open = other.filter((o) => !cityOfTxn.has(o.transaction_id) && (cityOfParty.get(o.accounts.beneficiary_party_id)?.size ?? 0) > 1);
+        if (open.length) {
+          const own = must(await supabase.from('transactions').select('id, description').in('id', [...new Set(open.map((o) => o.transaction_id))])) as { id: string; description: string | null }[];
+          for (const t of own) if (named(t.description)) cityOfTxn.set(t.id, named(t.description)!);
+          const rest = open.filter((o) => !cityOfTxn.has(o.transaction_id));
+          if (rest.length) {
+            const days = [...new Set(rest.map((o) => dateOf.get(o.transaction_id)).filter(Boolean))] as string[];
+            const near = must(await supabase.from('entries').select('accounts!inner(beneficiary_party_id), transactions!inner(occurred_on, category, description, status)')
+              .in('accounts.beneficiary_party_id', [...new Set(rest.map((o) => o.accounts.beneficiary_party_id))]).in('transactions.occurred_on', days)
+              .in('transactions.category', ['fx', 'transfer']).eq('transactions.status', 'posted')) as unknown as { accounts: { beneficiary_party_id: string }; transactions: { occurred_on: string; description: string | null } }[];
+            for (const o of rest) {
+              const cs = new Set(near.filter((n) => n.accounts.beneficiary_party_id === o.accounts.beneficiary_party_id && n.transactions.occurred_on === dateOf.get(o.transaction_id))
+                .map((n) => named(n.transactions.description)).filter(Boolean));
+              if (cs.size === 1) cityOfTxn.set(o.transaction_id, [...cs][0]!);
+            }
+          }
+        }
       }
       for (const e of out) {
         const city = e.property?.building?.city?.name_he ?? (e.accounts.beneficiary_party_id === office ? cityOfTxn.get(e.transactions.id) : undefined);
