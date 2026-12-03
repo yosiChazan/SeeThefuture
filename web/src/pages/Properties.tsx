@@ -5,7 +5,7 @@ import { PropertyForm } from '../components/PropertyForm';
 import { useAccess } from '../lib/access';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CountryBadge, CountryFilter, QueryState, SortHeader, StatusBadge } from '../components/common';
-import { buildingLabel, COUNTRY_HE, currentLease, currentManager, money, owners, projectOf, STATUS_HE } from '../lib/format';
+import { buildingLabel, COUNTRY_HE, currentLease, currentManager, money, owners, projectOf, STATUS_HE, roomsLabel } from '../lib/format';
 import type { Property } from '../lib/types';
 import { useProperties } from '../lib/queries';
 import { ExportButtons } from '../components/ExportButtons';
@@ -13,9 +13,9 @@ import { ExportButtons } from '../components/ExportButtons';
 // Sorting by a column (like the clients list, SPEC decision 73): a click sorts A–Z / 1–∞,
 // a second click reverses. Empty values stay at the bottom either way. Rent is sorted by
 // currency and then by amount: amounts in different currencies are never compared.
-type SortKey = 'country' | 'city' | 'project' | 'building' | 'unit' | 'owners' | 'manager' | 'status' | 'rent';
-const SORT_KEYS: SortKey[] = ['country', 'city', 'project', 'building', 'unit', 'owners', 'manager', 'status', 'rent'];
-const COLUMNS: [SortKey, string][] = [['country', 'מדינה'], ['city', 'עיר'], ['project', 'פרויקט'], ['building', 'בניין'], ['unit', 'דירה'], ['owners', 'בעלים'], ['manager', 'מנהל נכס'], ['status', 'סטטוס'], ['rent', 'שכירות נוכחית']];
+type SortKey = 'country' | 'city' | 'project' | 'building' | 'unit' | 'rooms' | 'owners' | 'manager' | 'status' | 'rent';
+const SORT_KEYS: SortKey[] = ['country', 'city', 'project', 'building', 'unit', 'rooms', 'owners', 'manager', 'status', 'rent'];
+const COLUMNS: [SortKey, string][] = [['country', 'מדינה'], ['city', 'עיר'], ['project', 'פרויקט'], ['building', 'בניין'], ['unit', 'דירה'], ['rooms', 'חדרים'], ['owners', 'בעלים'], ['manager', 'מנהל נכס'], ['status', 'סטטוס'], ['rent', 'שכירות נוכחית']];
 const he = (a: string, b: string) => a.localeCompare(b, 'he', { numeric: true });
 const natural = (a: Property, b: Property) => he(COUNTRY_HE[a.country_code], COUNTRY_HE[b.country_code])
   || he(buildingLabel(a.building), buildingLabel(b.building)) || he(a.unit_no, b.unit_no);
@@ -26,6 +26,7 @@ const SORT_VALUE: Record<SortKey, (p: Property) => string | [string, number] | n
   manager: (p) => currentManager(p)?.display_name ?? null,
   building: (p) => buildingLabel(p.building) || null,
   unit: (p) => p.unit_no || null,
+  rooms: (p) => (p.rooms ? ['', p.rooms === 'studio' ? 0 : Number(p.rooms)] : null),
   owners: (p) => owners(p) || null,
   status: (p) => STATUS_HE[p.status],
   rent: (p) => { const l = currentLease(p); return l && l.rent_amount !== null ? [l.rent_currency ?? '', Number(l.rent_amount)] : null; },
@@ -44,6 +45,8 @@ function compare(key: SortKey, desc: boolean, then: SortKey | null, thenDesc: bo
 export function Properties() {
   const [params, setParams] = useSearchParams();
   const country = params.get('country') ?? 'all';
+  // Rooms are kept in Georgia only (decision 249): the column shows when the list is Georgia's.
+  const georgia = country === 'GE';
   const status = params.get('status');
   const city = params.get('city');
   const project = params.get('project');   // decision 211; '-' for none
@@ -111,15 +114,15 @@ export function Properties() {
             {/* The list as filtered and sorted (decision 215). */}
             <ExportButtons title="נכסים" subtitle={[country !== 'all' ? COUNTRY_HE[country as keyof typeof COUNTRY_HE] : 'כל המדינות', city, project && (project === '-' ? 'בלי פרויקט' : project),
                 manager && (manager === '-' ? 'בלי מנהל' : managers.find(([id]) => id === manager)?.[1]), status && STATUS_HE[status as keyof typeof STATUS_HE], search.trim() && `חיפוש: ${search.trim()}`].filter(Boolean).join(' · ')}
-              headers={['מדינה', 'עיר', 'פרויקט', 'בניין', 'דירה', 'בעלים', 'מנהל נכס', 'סטטוס', 'שכירות נוכחית']}
-              rows={() => rows.map((p) => { const l = currentLease(p); return [COUNTRY_HE[p.country_code], p.building.city.name_he, projectOf(p) ?? '', buildingLabel(p.building), p.unit_no,
+              headers={['מדינה', 'עיר', 'פרויקט', 'בניין', 'דירה', ...(georgia ? ['חדרים'] : []), 'בעלים', 'מנהל נכס', 'סטטוס', 'שכירות נוכחית']}
+              rows={() => rows.map((p) => { const l = currentLease(p); return [COUNTRY_HE[p.country_code], p.building.city.name_he, projectOf(p) ?? '', buildingLabel(p.building), p.unit_no, ...(georgia ? [roomsLabel(p.rooms) ?? ''] : []),
                 owners(p), currentManager(p)?.display_name ?? '', STATUS_HE[p.status], l ? money(l.rent_amount, l.rent_currency) : '']; })} />
           </Group>
           <Table.ScrollContainer minWidth={1000}>
             <Table striped highlightOnHover verticalSpacing="xs">
               <Table.Thead>
                 <Table.Tr>
-                  {COLUMNS.map(([k, label]) => <SortHeader key={k} label={label} k={k} sort={sort} desc={desc} onSort={onSort} />)}
+                  {COLUMNS.filter(([k]) => georgia || k !== 'rooms').map(([k, label]) => <SortHeader key={k} label={label} k={k} sort={sort} desc={desc} onSort={onSort} />)}
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -132,6 +135,7 @@ export function Properties() {
                       <Table.Td>{projectOf(p) ?? '—'}</Table.Td>
                       <Table.Td>{buildingLabel(p.building)}</Table.Td>
                       <Table.Td><Anchor component={Link} to={`/properties/${p.id}`} fw={500}>{p.unit_no}</Anchor></Table.Td>
+                      {georgia && <Table.Td c={p.rooms ? undefined : 'dimmed'}>{roomsLabel(p.rooms) ?? '—'}</Table.Td>}
                       <Table.Td><Text size="sm" lineClamp={2}>{owners(p) || '—'}</Text></Table.Td>
                       <Table.Td>{currentManager(p)?.display_name ?? '—'}</Table.Td>
                       <Table.Td><StatusBadge status={p.status} /></Table.Td>

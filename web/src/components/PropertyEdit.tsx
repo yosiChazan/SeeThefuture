@@ -5,7 +5,7 @@ import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useState } from 'react';
-import { STATUS_HE } from '../lib/format';
+import { STATUS_HE, ROOMS_OPTIONS } from '../lib/format';
 import { useClients } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 import type { PropertyStatus } from '../lib/types';
@@ -13,7 +13,7 @@ import type { PropertyStatus } from '../lib/types';
 const NEW = '__new__';
 
 interface Editable {
-  id: string; unit_no: string; floor: string | null; sqm: number | null; status: PropertyStatus; notes: string | null;
+  id: string; unit_no: string; floor: string | null; sqm: number | null; rooms?: string | null; country_code?: string; status: PropertyStatus; notes: string | null;
   building: { id: string; name: string; address: string | null; city: { id?: string; name_he: string } };
 }
 
@@ -22,7 +22,7 @@ interface Editable {
 // says how many. Owners change elsewhere (OwnershipChange), by date.
 export function PropertyEdit({ p, onClose }: { p: Editable; onClose: () => void }) {
   const qc = useQueryClient();
-  const [v, setV] = useState({ unit_no: p.unit_no, floor: p.floor ?? '', sqm: (p.sqm ?? '') as number | '', status: p.status, notes: p.notes ?? '' });
+  const [v, setV] = useState({ unit_no: p.unit_no, floor: p.floor ?? '', sqm: (p.sqm ?? '') as number | '', rooms: p.rooms ?? null, status: p.status, notes: p.notes ?? '' });
   const [buildingId, setBuildingId] = useState(p.building.id);
   const [b, setB] = useState({ name: p.building.name, address: p.building.address ?? '' });
   const [busy, setBusy] = useState(false);
@@ -52,7 +52,7 @@ export function PropertyEdit({ p, onClose }: { p: Editable; onClose: () => void 
         must(await supabase.from('buildings').update({ name: b.name.trim(), address: b.address.trim() || null }).eq('id', target));
       }
       const up = await supabase.from('properties').update({
-        building_id: target, unit_no: v.unit_no.trim(), floor: v.floor.trim() || null, sqm: v.sqm === '' ? null : v.sqm, status: v.status, notes: v.notes.trim() || null,
+        building_id: target, unit_no: v.unit_no.trim(), floor: v.floor.trim() || null, sqm: v.sqm === '' ? null : v.sqm, rooms: p.country_code === 'GE' ? v.rooms : null, status: v.status, notes: v.notes.trim() || null,
       }).eq('id', p.id).select('id');
       if (up.error) throw new Error(up.error.code === '23505' ? `בבניין הזה כבר יש דירה ${v.unit_no.trim()}` : up.error.message);
       if (!up.data?.length) throw new Error('אין הרשאה לערוך נכס במדינה הזו');
@@ -80,10 +80,11 @@ export function PropertyEdit({ p, onClose }: { p: Editable; onClose: () => void 
         {buildingChanged && others > 0 && (
           <Alert color="yellow" p="xs">שינוי שם או כתובת של הבניין ישנה אותם גם אצל {others} דירות נוספות בבניין. אם רק הדירה הזו בבניין אחר: בוחרים בניין אחר או "בניין חדש".</Alert>
         )}
-        <SimpleGrid cols={{ base: 2, sm: 4 }}>
+        <SimpleGrid cols={{ base: 2, sm: p.country_code === 'GE' ? 5 : 4 }}>
           <TextInput label="מספר דירה" required value={v.unit_no} onChange={(e) => setV({ ...v, unit_no: e.currentTarget.value })} />
           <TextInput label="קומה" value={v.floor} onChange={(e) => setV({ ...v, floor: e.currentTarget.value })} />
           <NumberInput label='שטח (מ"ר)' min={0} value={v.sqm} onChange={(x) => setV({ ...v, sqm: x === '' ? '' : Number(x) })} />
+          {p.country_code === 'GE' && <Select label="חדרים" clearable placeholder="לא ידוע" data={ROOMS_OPTIONS} value={v.rooms} onChange={(x) => setV({ ...v, rooms: x })} />}
           <Select label="סטטוס" allowDeselect={false} value={v.status} onChange={(x) => x && setV({ ...v, status: x as PropertyStatus })}
             data={Object.entries(STATUS_HE).map(([value, label]) => ({ value, label }))} />
         </SimpleGrid>

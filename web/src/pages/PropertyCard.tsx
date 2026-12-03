@@ -16,7 +16,7 @@ import { PropertyCharges, PropertyServices } from '../components/PropertyService
 import { useAccess } from '../lib/access';
 import { CountryBadge, QueryState, StatusBadge } from '../components/common';
 import { LeaseTable } from '../components/LeaseTable';
-import { COUNTRY_HE, date, isCurrentOwnership, propertyTitle } from '../lib/format';
+import { COUNTRY_HE, date, isCurrentOwnership, propertyTitle, roomsLabel } from '../lib/format';
 import { usePropertyEntries, useProperty } from '../lib/queries';
 import { EditableLedger, PropertyEntries } from '../components/PropertyEntries';
 
@@ -109,6 +109,7 @@ export function PropertyCard() {
                   <Field label="קומה">{p.floor}</Field>
                   <Field label="דירה">{p.unit_no}</Field>
                   <Field label='שטח (מ"ר)'>{p.sqm}</Field>
+                  {p.country_code === 'GE' && <Field label="חדרים">{roomsLabel(p.rooms)}</Field>}
                 </SimpleGrid>
                 {p.notes && <Text size="sm" mt="md" style={{ whiteSpace: 'pre-wrap' }}>{p.notes}</Text>}
               </Paper>
