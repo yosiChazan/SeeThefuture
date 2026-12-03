@@ -7,7 +7,7 @@ import dayjs from 'dayjs';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAccess } from '../lib/access';
-import { COUNTRY_HE, STATUS_HE } from '../lib/format';
+import { COUNTRY_HE, STATUS_HE, ROOMS_OPTIONS } from '../lib/format';
 import { useClients } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 import type { Country, PropertyStatus } from '../lib/types';
@@ -30,7 +30,7 @@ export function PropertyForm({ ownerId, onClose }: { ownerId?: string; onClose: 
   const [cityId, setCityId] = useState<string | null>(null);
   const [buildingId, setBuildingId] = useState<string | null>(null);
   const [building, setBuilding] = useState({ name: '', address: '' });
-  const [v, setV] = useState({ unit_no: '', floor: '', sqm: '' as number | '', rooms: '' as number | '', status: 'vacant' as PropertyStatus, notes: '' });
+  const [v, setV] = useState({ unit_no: '', floor: '', sqm: '' as number | '', rooms: null as string | null, status: 'vacant' as PropertyStatus, notes: '' });
   const [owners, setOwners] = useState<Owner[]>([{ party_id: ownerId ?? null, share: 100 }]);
   const [since, setSince] = useState<string | null>(null);
   const [unknownSince, setUnknownSince] = useState(true);
@@ -66,7 +66,7 @@ export function PropertyForm({ ownerId, onClose }: { ownerId?: string; onClose: 
       }
       const id = crypto.randomUUID();
       const add = await supabase.from('properties').insert({
-        id, building_id: bId, unit_no: v.unit_no.trim(), floor: v.floor.trim() || null, sqm: v.sqm === '' ? null : v.sqm, rooms: v.rooms === '' ? null : v.rooms,
+        id, building_id: bId, unit_no: v.unit_no.trim(), floor: v.floor.trim() || null, sqm: v.sqm === '' ? null : v.sqm, rooms: country === 'GE' ? v.rooms : null,
         status: v.status, notes: v.notes.trim() || null,
       });
       if (add.error) throw new Error(add.error.code === '23505' ? `בבניין הזה כבר יש דירה ${v.unit_no.trim()}` : add.error.message);
@@ -102,11 +102,11 @@ export function PropertyForm({ ownerId, onClose }: { ownerId?: string; onClose: 
             <TextInput label="כתובת" value={building.address} onChange={(e) => setBuilding({ ...building, address: e.currentTarget.value })} />
           </SimpleGrid>
         )}
-        <SimpleGrid cols={{ base: 2, sm: 5 }}>
+        <SimpleGrid cols={{ base: 2, sm: country === 'GE' ? 5 : 4 }}>
           <TextInput label="מספר דירה" required value={v.unit_no} onChange={(e) => setV({ ...v, unit_no: e.currentTarget.value })} />
           <TextInput label="קומה" value={v.floor} onChange={(e) => setV({ ...v, floor: e.currentTarget.value })} />
           <NumberInput label='שטח (מ"ר)' min={0} value={v.sqm} onChange={(x) => setV({ ...v, sqm: x === '' ? '' : Number(x) })} />
-          <NumberInput label="חדרים" min={0.5} step={0.5} decimalScale={1} value={v.rooms} onChange={(x) => setV({ ...v, rooms: x === '' ? '' : Number(x) })} />
+          {country === 'GE' && <Select label="חדרים" clearable placeholder="לא ידוע" data={ROOMS_OPTIONS} value={v.rooms} onChange={(x) => setV({ ...v, rooms: x })} />}
           <Select label="סטטוס" allowDeselect={false} value={v.status} onChange={(x) => x && setV({ ...v, status: x as PropertyStatus })}
             data={Object.entries(STATUS_HE).map(([value, label]) => ({ value, label }))} />
         </SimpleGrid>

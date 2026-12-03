@@ -1,2 +1,3 @@
--- How many rooms an apartment has (decision 249): a number, halves allowed (2.5), or not known.
-alter table app.properties add column rooms numeric(3,1) check (rooms is null or (rooms > 0 and rooms * 2 = round(rooms * 2)));
+-- How many rooms an apartment in Georgia has (decision 249): a studio, or 1 to 3 rooms; empty
+-- when not known. Only Georgia for now.
+alter table app.properties add column rooms text check (rooms in ('studio', '1', '2', '3'));

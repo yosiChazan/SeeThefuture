@@ -93,3 +93,7 @@ export function propertyTitle(p: { unit_no: string; building: { name: string; pr
 export function owners(p: Property): string {
   return p.ownerships.filter((o) => isCurrentOwnership(o)).map((o) => o.party.display_name).join(', ');
 }
+
+// Rooms of an apartment in Georgia (decision 249).
+export const ROOMS_OPTIONS = [{ value: 'studio', label: 'סטודיו' }, { value: '1', label: '1' }, { value: '2', label: '2' }, { value: '3', label: '3' }];
+export const roomsLabel = (r: string | null | undefined) => (r === 'studio' ? 'סטודיו' : r ?? null);
