@@ -9,6 +9,7 @@ import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { division, KIND_HE, summarize, type AutoIn, type CashMovement } from '../lib/cash';
+import { ExportButtons } from '../components/ExportButtons';
 import { date, money, propertyTitle } from '../lib/format';
 import { useClients, useContacts } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
@@ -446,6 +447,7 @@ export function CashBoxes() {
           </Paper>}
 
           {linked && box && !box.is_office && box.country_code === 'UA' && <FinalBalance box={box} names={names} />}
+          {linked && box && !box.is_office && box.country_code === 'RO' && <RonEurBalance box={box} names={names} />}
           {box?.is_office && <OfficeAtManagers />}
           {box?.is_office && <OfficeByCity />}
 
@@ -936,6 +938,111 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
           </Table.ScrollContainer>
         )}
         {missing.length > 0 && <Text size="xs" c="orange">כדי לחשב את הסה"כ צריך שער ל: {missing.join(', ')}</Text>}
+      </Stack>}
+    </Paper>
+  );
+}
+
+// Ofir's box as one balance (decision 246): lei and euros together, at a rate typed here (1 € =
+// X lei, the last one kept in this browser), per client and in all. Only a calculation: nothing
+// is posted. The same money as the box's cards and its per-client breakdown.
+const RON_RATE_KEY = 'ron-eur-rate';
+function RonEurBalance({ box, names }: { box: Box; names: Map<string, string> }) {
+  const [open, setOpen] = useState(false);
+  const [asOf, setAsOf] = useState<string | null>(null);
+  const [rate, setRate] = useState<number | ''>('');
+  const [saved, setSaved] = useState<number>(() => { try { return Number(localStorage.getItem(RON_RATE_KEY)) || 0; } catch { return 0; } });
+  const [show, setShow] = useState<'EUR' | 'RON'>('EUR');
+  const [sort, setSort] = useState<{ key: 'name' | 'RON' | 'EUR' | 'total'; desc: boolean }>({ key: 'name', desc: false });
+  const holders = [...(box.holder_party_id ? [box.holder_party_id] : []), ...box.linked_manager_ids];
+  const q = useQuery({
+    queryKey: ['ron-eur-balance', box.id, asOf], enabled: open && holders.length > 0,
+    queryFn: async () => {
+      const out: { amount: number; accounts: { beneficiary_party_id: string; currency: string } }[] = [];
+      for (let at = 0; ; at += 1000) {
+        let qq = supabase.from('entries').select('amount, accounts!inner(kind, currency, holder_party_id, beneficiary_party_id), transactions!inner(status, occurred_on)')
+          .eq('accounts.kind', 'manager_cash').in('accounts.holder_party_id', holders).eq('transactions.status', 'posted');
+        if (asOf) qq = qq.lte('transactions.occurred_on', asOf);
+        const page = must(await qq.order('id').range(at, at + 999)) as unknown as typeof out;
+        out.push(...page);
+        if (page.length < 1000) break;
+      }
+      const m = new Map<string, Record<string, number>>();
+      for (const e of out) {
+        const r = m.get(e.accounts.beneficiary_party_id) ?? m.set(e.accounts.beneficiary_party_id, {}).get(e.accounts.beneficiary_party_id)!;
+        r[e.accounts.currency] = (r[e.accounts.currency] ?? 0) + Number(e.amount);
+      }
+      return [...m].map(([id, b]) => ({ id, b }));
+    },
+  });
+  const k = Number(rate) || saved;   // lei per euro
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const other = [...new Set((q.data ?? []).flatMap((r) => Object.keys(r.b)).filter((c) => c !== 'RON' && c !== 'EUR'))];
+  const rows = (q.data ?? []).map((r) => {
+    const ron = r2(r.b.RON ?? 0), eur = r2(r.b.EUR ?? 0);
+    const inRon = ron + eur * k;
+    return { id: r.id, name: names.get(r.id) ?? '—', RON: ron, EUR: eur, total: k ? r2(show === 'RON' ? inRon : inRon / k) : 0 };
+  }).filter((r) => r.RON || r.EUR);
+  const sorted = [...rows].sort((a, b) => {
+    const x = a[sort.key], y = b[sort.key];
+    const d = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'he');
+    return sort.desc ? -d : d;
+  });
+  const sum = (key: 'RON' | 'EUR' | 'total') => r2(rows.reduce((a, r) => a + r[key], 0));
+  const th = (key: typeof sort.key, label: string) => (
+    <Table.Th style={{ cursor: 'pointer', whiteSpace: 'nowrap' }} onClick={() => setSort(sort.key === key ? { ...sort, desc: !sort.desc } : { key, desc: key !== 'name' })}>
+      {label} <Text span size="xs" c={sort.key === key ? undefined : 'dimmed'}>{sort.key === key ? (sort.desc ? '▼' : '▲') : '↕'}</Text>
+    </Table.Th>
+  );
+  const typeRate = (v: number | '') => {
+    setRate(v);
+    if (v !== '' && v > 0) { setSaved(v); try { localStorage.setItem(RON_RATE_KEY, String(v)); } catch { /* not kept */ } }
+  };
+  const cur = show as Currency;
+  return (
+    <Paper withBorder p="md">
+      <Group justify="space-between">
+        <Title order={4}>מאזן כולל: רון ויורו ביחד</Title>
+        <Button size="xs" variant="light" onClick={() => setOpen((o) => !o)}>{open ? 'סגירה' : 'פתיחה'}</Button>
+      </Group>
+      {open && <Stack gap="sm" mt="sm">
+        <Text size="xs" c="dimmed">היתרה של כל לקוח אצל {holderOf(box)} ברון וביורו, ובסוף בסכום אחד לפי השער שמקלידים. השער האחרון נשמר כברירת מחדל. רק חישוב: שום דבר לא נרשם.</Text>
+        <Group gap="xs" align="flex-end">
+          <NumberInput size="xs" label="1 € = רון" min={0} decimalScale={4} w={130} value={rate} placeholder={saved ? String(saved) : 'למשל 4.97'}
+            onChange={(x) => typeRate(x === '' ? '' : Number(x))} error={!k ? 'חסר שער' : undefined} />
+          <Select size="xs" label="סה״כ במטבע" w={110} data={[{ value: 'EUR', label: 'יורו' }, { value: 'RON', label: 'רון' }]} value={show} allowDeselect={false} onChange={(x) => x && setShow(x as 'EUR' | 'RON')} />
+          <DateInput size="xs" label="נכון לתאריך" placeholder="היום" clearable value={asOf} onChange={(d) => setAsOf(d ? dayjs(d).format('YYYY-MM-DD') : null)} valueFormat="DD.MM.YYYY" w={140} />
+          <ExportButtons title={`מאזן כולל ${box.name}`} subtitle={`1 € = ${k || '?'} רון · נכון ל-${dayjs(asOf ?? undefined).format('DD.MM.YYYY')}`}
+            headers={['לקוח', 'רון', 'יורו', `סה"כ ב${show === 'EUR' ? 'יורו' : 'רון'}`]}
+            rows={() => [...sorted.map((r) => [r.name, r.RON, r.EUR, k ? r.total : null]), ['סה"כ', sum('RON'), sum('EUR'), k ? sum('total') : null]]} />
+        </Group>
+        {k > 0 && rows.length > 0 && (
+          <SimpleGrid cols={{ base: 1, sm: 3 }}>
+            <Paper withBorder p="sm"><Text size="sm" c="dimmed">רון</Text><Text fw={700} fz={20}>{money(sum('RON'), 'RON' as Currency)}</Text></Paper>
+            <Paper withBorder p="sm"><Text size="sm" c="dimmed">יורו</Text><Text fw={700} fz={20}>{money(sum('EUR'), 'EUR')}</Text></Paper>
+            <Paper withBorder p="sm" bg="blue.0"><Text size="sm" c="dimmed">מאזן כולל ב{show === 'EUR' ? 'יורו' : 'רון'}</Text><Text fw={700} fz={22}>{money(sum('total'), cur)}</Text>
+              <Text size="xs" c="dimmed">לפי 1 € = {k} רון</Text></Paper>
+          </SimpleGrid>
+        )}
+        {other.length > 0 && <Text size="xs" c="orange">יש גם יתרות ב-{other.join(', ')}, שלא נכללו כאן.</Text>}
+        {q.isLoading ? <Text size="sm" c="dimmed">טוען…</Text> : (
+          <Table.ScrollContainer minWidth={560}>
+            <Table fz="sm" striped highlightOnHover verticalSpacing={4}>
+              <Table.Thead><Table.Tr>{th('name', 'לקוח')}{th('RON', 'רון')}{th('EUR', 'יורו')}{th('total', `סה"כ ב${show === 'EUR' ? 'יורו' : 'רון'}`)}</Table.Tr></Table.Thead>
+              <Table.Tbody>
+                {sorted.map((r) => (
+                  <Table.Tr key={r.id}>
+                    <Table.Td><Anchor component={Link} to={`/clients/${r.id}`} size="sm">{r.name}</Anchor></Table.Td>
+                    <Table.Td c={r.RON < 0 ? 'red.7' : r.RON ? undefined : 'dimmed'}>{r.RON ? money(r.RON, 'RON' as Currency) : '—'}</Table.Td>
+                    <Table.Td c={r.EUR < 0 ? 'red.7' : r.EUR ? undefined : 'dimmed'}>{r.EUR ? money(r.EUR, 'EUR') : '—'}</Table.Td>
+                    <Table.Td fw={700} c={r.total < 0 ? 'red.7' : undefined}>{k ? money(r.total, cur) : '—'}</Table.Td>
+                  </Table.Tr>
+                ))}
+                <Table.Tr fw={700}><Table.Td>סה"כ ({rows.length})</Table.Td><Table.Td>{money(sum('RON'), 'RON' as Currency)}</Table.Td><Table.Td>{money(sum('EUR'), 'EUR')}</Table.Td><Table.Td>{k ? money(sum('total'), cur) : '—'}</Table.Td></Table.Tr>
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
       </Stack>}
     </Paper>
   );
