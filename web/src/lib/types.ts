@@ -43,6 +43,7 @@ export interface Property {
   unit_no: string;
   floor: string | null;
   sqm: number | null;
+  rooms?: number | null;   // decision 249
   status: PropertyStatus;
   country_code: Country;
   notes: string | null;

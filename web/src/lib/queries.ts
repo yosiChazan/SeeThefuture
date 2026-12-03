@@ -6,7 +6,7 @@ import type { PurchasePayment } from './purchase';
 const LEASE_COLS = `id, property_id, start_date, end_date, rent_amount, rent_currency, deposit_amount, deposit_currency,
   brokerage_fee, brokerage_currency, collect_day, withholding_tax_pct, notes, tenant:parties(id, display_name)`;
 
-const PROPERTY_COLS = `id, unit_no, floor, sqm, status, country_code, notes,
+const PROPERTY_COLS = `id, unit_no, floor, sqm, rooms, status, country_code, notes,
   building:buildings(id, name, address, city:cities(name_he, name_en), project:projects(name)),
   ownerships(id, share_pct, valid_from, valid_to, notes, party:parties(id, display_name)),
   management_agreements(id, valid_to, manager:parties!management_agreements_manager_party_id_fkey(id, display_name)),

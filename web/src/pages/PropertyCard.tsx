@@ -109,6 +109,7 @@ export function PropertyCard() {
                   <Field label="קומה">{p.floor}</Field>
                   <Field label="דירה">{p.unit_no}</Field>
                   <Field label='שטח (מ"ר)'>{p.sqm}</Field>
+                  <Field label="חדרים">{p.rooms}</Field>
                 </SimpleGrid>
                 {p.notes && <Text size="sm" mt="md" style={{ whiteSpace: 'pre-wrap' }}>{p.notes}</Text>}
               </Paper>
