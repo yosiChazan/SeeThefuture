@@ -448,6 +448,7 @@ export function CashBoxes() {
 
           {linked && box && !box.is_office && box.country_code === 'UA' && <FinalBalance box={box} names={names} />}
           {linked && box && !box.is_office && box.country_code === 'RO' && <RonEurBalance box={box} names={names} />}
+          {linked && box && !box.is_office && box.country_code === 'RO' && <HolderTransfers box={box} names={names} />}
           {box?.is_office && <OfficeAtManagers />}
           {box?.is_office && <OfficeByCity />}
 
@@ -1059,6 +1060,73 @@ function RonEurBalance({ box, names }: { box: Box; names: Map<string, string> })
           </Table.ScrollContainer>
         )}
       </Stack>}
+    </Paper>
+  );
+}
+
+// Every transfer the holder made to a client (decision 248): from his reports and from the box,
+// who, when and how much, sorted by client, date or amount, either way.
+function HolderTransfers({ box, names }: { box: Box; names: Map<string, string> }) {
+  type Key = 'name' | 'on' | 'amount';
+  const [sort, setSort] = useState<{ key: Key; desc: boolean }>({ key: 'on', desc: true });
+  const [currency, setCurrency] = useState<string | null>(null);
+  const holders = [...(box.holder_party_id ? [box.holder_party_id] : []), ...box.linked_manager_ids];
+  const q = useQuery({
+    queryKey: ['holder-transfers', box.id], enabled: holders.length > 0,
+    queryFn: async () => {
+      const out: { id: string; amount: number; currency: string; memo: string | null; accounts: { beneficiary_party_id: string }; transactions: { id: string; occurred_on: string; description: string | null; import_batch_id: string | null } }[] = [];
+      for (let at = 0; ; at += 1000) {
+        const page = must(await supabase.from('entries').select('id, amount, currency, memo, accounts!inner(kind, holder_party_id, beneficiary_party_id), transactions!inner(id, status, category, occurred_on, description, import_batch_id)')
+          .eq('accounts.kind', 'manager_cash').in('accounts.holder_party_id', holders).eq('transactions.status', 'posted').eq('transactions.category', 'transfer')
+          .lt('amount', 0).order('id').range(at, at + 999)) as unknown as typeof out;
+        out.push(...page);
+        if (page.length < 1000) break;
+      }
+      return out.map((e) => ({ id: e.id, client: e.accounts.beneficiary_party_id, on: e.transactions.occurred_on, amount: -Number(e.amount), currency: e.currency,
+        what: e.memo ?? e.transactions.description ?? '', report: !!e.transactions.import_batch_id }));
+    },
+  });
+  const nameOf = (id: string) => names.get(id) ?? '—';
+  const currencies = [...new Set((q.data ?? []).map((r) => r.currency))].sort();
+  const rows = (q.data ?? []).filter((r) => !currency || r.currency === currency).sort((a, b) => {
+    const d = sort.key === 'name' ? nameOf(a.client).localeCompare(nameOf(b.client), 'he') : sort.key === 'on' ? a.on.localeCompare(b.on) : a.amount - b.amount;
+    return (sort.desc ? -d : d) || b.on.localeCompare(a.on);
+  });
+  const totals = currencies.map((c) => ({ c, t: Math.round(rows.filter((r) => r.currency === c).reduce((x, r) => x + r.amount, 0) * 100) / 100 })).filter((x) => x.t);
+  const th = (key: Key, label: string, w?: number) => (
+    <Table.Th w={w} style={{ cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none' }} onClick={() => setSort(sort.key === key ? { key, desc: !sort.desc } : { key, desc: key !== 'name' })}>
+      {label} <Text span size="xs" c={sort.key === key ? undefined : 'dimmed'}>{sort.key === key ? (sort.desc ? '▼' : '▲') : '↕'}</Text>
+    </Table.Th>
+  );
+  return (
+    <Paper withBorder p="md">
+      <Group justify="space-between" mb="sm" wrap="wrap">
+        <Title order={4}>העברות של {holderOf(box)} ללקוחות</Title>
+        <Group gap="xs">
+          {currencies.length > 1 && <SegmentedControl size="xs" value={currency ?? ''} onChange={(v) => setCurrency(v || null)} data={[{ value: '', label: 'הכול' }, ...currencies.map((c) => ({ value: c, label: c }))]} />}
+          <ExportButtons title={`העברות ${holderOf(box)} ללקוחות`} subtitle={currency ?? 'כל המטבעות'} headers={['לקוח', 'תאריך', 'סכום', 'מטבע', 'תיאור', 'מקור']}
+            rows={() => rows.map((r) => [nameOf(r.client), date(r.on), r.amount, r.currency, r.what, r.report ? 'דוח' : 'קופה'])} />
+        </Group>
+      </Group>
+      {q.isLoading ? <Text size="sm" c="dimmed">טוען…</Text> : !rows.length ? <Text size="sm" c="dimmed">אין העברות</Text> : (
+        <Table.ScrollContainer minWidth={640}>
+          <Table fz="sm" striped highlightOnHover verticalSpacing={4}>
+            <Table.Thead><Table.Tr>{th('name', 'לקוח')}{th('on', 'תאריך', 110)}{th('amount', 'סכום', 140)}<Table.Th>תיאור</Table.Th><Table.Th w={70}>מקור</Table.Th></Table.Tr></Table.Thead>
+            <Table.Tbody>
+              {rows.map((r) => (
+                <Table.Tr key={r.id}>
+                  <Table.Td><Anchor component={Link} to={`/clients/${r.client}`} size="sm">{nameOf(r.client)}</Anchor></Table.Td>
+                  <Table.Td>{date(r.on)}</Table.Td>
+                  <Table.Td fw={600} style={{ whiteSpace: 'nowrap' }}>{money(r.amount, r.currency as Currency)}</Table.Td>
+                  <Table.Td><Text size="xs" c="dimmed" lineClamp={2}>{r.what}</Text></Table.Td>
+                  <Table.Td><Badge size="xs" variant="light" color={r.report ? 'grape' : 'blue'}>{r.report ? 'דוח' : 'קופה'}</Badge></Table.Td>
+                </Table.Tr>
+              ))}
+              <Table.Tr fw={700}><Table.Td>סה"כ ({rows.length})</Table.Td><Table.Td /><Table.Td colSpan={3}>{totals.map((x) => money(x.t, x.c as Currency)).join(' · ')}</Table.Td></Table.Tr>
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      )}
     </Paper>
   );
 }
