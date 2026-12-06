@@ -6,7 +6,9 @@ import dayjs from 'dayjs';
 import { useMemo, useRef, useState } from 'react';
 import { ACCOUNT_KIND_HE, categoryLabel, CURRENCY_SIGN } from '../lib/format';
 import { useAccountEntries, useClientAccounts } from '../lib/queries';
-import { buildStatement, type AccountStatement } from '../lib/statement';
+import { buildStatement, mergeFees, type AccountStatement } from '../lib/statement';
+
+const FEES = new Set(['mgmt_fee', 'office_fee']);
 import { supabase } from '../lib/supabase';
 import type { Currency } from '../lib/types';
 
@@ -39,10 +41,14 @@ export function ClientReport({ partyId, name, conversationId, canSend, onClose, 
       id: a.id, currency: a.currency,
       title: a.kind === 'client_bank' ? `הופקד בחשבון שלך (${a.currency})` : `${ACCOUNT_KIND_HE[a.kind] ?? a.kind}${a.holder ? ` · ${a.holder.display_name}` : ''} (${a.currency})`,
     })),
-    (entries.data ?? []).filter((e) => e.account_id).map((e) => ({
-      account_id: e.account_id!, amount: Number(e.amount), on: e.transaction.occurred_on,
-      label: [categoryLabel(e.transaction.category), e.transaction.description].filter(Boolean).join(' · '),
-      place: e.property ? `${e.property.building?.name ?? ''} ${e.property.unit_no}`.trim() : null,
+    mergeFees((entries.data ?? []).filter((e) => e.account_id).map((e) => {
+      // The manager's fee and the company's are one line for the client (decision 255).
+      const fee = FEES.has(e.transaction.category);
+      return {
+        account_id: e.account_id!, amount: Number(e.amount), on: e.transaction.occurred_on, fee,
+        label: fee ? 'דמי ניהול' : [categoryLabel(e.transaction.category), e.transaction.description].filter(Boolean).join(' · '),
+        place: e.property ? `${e.property.building?.name ?? ''} ${e.property.unit_no}`.trim() : null,
+      };
     })), from, to), [accounts.data, entries.data, from, to]);
   const fileName = `דוח ${name} ${d(from)}-${d(to)}.pdf`;
 

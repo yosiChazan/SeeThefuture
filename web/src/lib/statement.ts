@@ -36,3 +36,19 @@ export function buildStatement(accounts: StatementAccount[], entries: StatementE
     return { account, opening, closing: r2(opening + income + expenses), income, expenses, months, lines };
   }).filter((s) => s.opening !== 0 || s.lines.length > 0);
 }
+
+// The manager's fee and the company's fee are one "דמי ניהול" line for the client (decision 255):
+// fee lines of the same account, day and apartment are added up into one.
+export function mergeFees<T extends StatementEntry & { fee?: boolean }>(entries: T[]): StatementEntry[] {
+  const out: StatementEntry[] = [];
+  const at = new Map<string, StatementEntry>();
+  for (const e of entries) {
+    const { fee, ...line } = e;
+    if (!fee) { out.push(line); continue; }
+    const k = `${e.account_id}|${e.on}|${e.place ?? ''}`;
+    const was = at.get(k);
+    if (was) was.amount = r2(was.amount + e.amount);
+    else { const n = { ...line }; at.set(k, n); out.push(n); }
+  }
+  return out;
+}
