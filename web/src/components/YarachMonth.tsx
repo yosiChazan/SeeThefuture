@@ -1,7 +1,8 @@
 import { ActionIcon, Alert, Badge, Button, Checkbox, Collapse, FileButton, Group, Modal, NumberInput, Paper, Stack, Table, Text, Title, Tooltip } from '@mantine/core';
 import { DateInput, MonthPickerInput } from '@mantine/dates';
 import { notifications } from '@mantine/notifications';
-import { IconClipboard, IconPaperclip, IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconClipboard, IconPaperclip, IconPencil, IconPlus, IconTrash } from '@tabler/icons-react';
+import { modals } from '@mantine/modals';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
@@ -25,12 +26,12 @@ const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const safeName = (n: string) => n.normalize('NFKD').replace(/[^\w.-]+/g, '_').slice(-80) || 'file';
 interface NewTransfer { on: string; amount: number; file: File | null }
-interface Moved { id: string; occurred_on: string; amount: number; allocated_batch: string | null; batch: { status: string } | null }
+interface Moved { id: string; occurred_on: string; amount: number; notes: string | null; allocated_batch: string | null; batch: { status: string } | null }
 
 function useMonthTransfers(yarach: string | null, month: string) {
   return useQuery({
     queryKey: ['yarach-transfers', yarach, month], enabled: !!yarach,
-    queryFn: async () => must(await supabase.from('cash_movements').select('id, occurred_on, amount, allocated_batch, batch:import_batches(status)')
+    queryFn: async () => must(await supabase.from('cash_movements').select('id, occurred_on, amount, notes, allocated_batch, batch:import_batches(status)')
       .eq('party_id', yarach!).eq('kind', 'from_manager').eq('currency', 'UAH').eq('rent_month', month).is('parent_id', null).order('occurred_on')) as unknown as Moved[],
   });
 }
@@ -118,10 +119,7 @@ export function YarachMonth({ source, onClose, initial }: { source: Source; onCl
             <Text size="sm" fw={600}>העברות שנרשמו לחודש הזה: {fmt((done.data ?? []).reduce((a, m) => a + Number(m.amount), 0))} ₴</Text>
             {open.length > 0 && <Button size="xs" variant="light" onClick={() => setDividing(true)}>חלוקת החודש ({fmt(open.reduce((a, m) => a + Number(m.amount), 0))} ₴)</Button>}
           </Group>
-          {(done.data ?? []).length ? (done.data ?? []).map((m) => (
-            <Group key={m.id} gap="xs"><Text size="sm">{dayjs(m.occurred_on).format('DD.MM.YYYY')} · {fmt(Number(m.amount))} ₴</Text>
-              {divided(m) ? <Badge size="xs" color="teal" variant="light">חולק</Badge> : <Badge size="xs" color="orange" variant="light">עוד לא חולק</Badge>}</Group>
-          )) : <Text size="xs" c="dimmed">עוד אין</Text>}
+          {(done.data ?? []).length ? (done.data ?? []).map((m) => <Recorded key={m.id} m={m} />) : <Text size="xs" c="dimmed">עוד אין</Text>}
         </Paper>
         <Title order={5}>העברות חדשות</Title>
         {rows.map((t, i) => (
@@ -163,6 +161,55 @@ function Proof({ file }: { file: File }) {
     <Tooltip label={<img src={url} alt="" style={{ maxWidth: 420, maxHeight: 560, display: 'block' }} />} position="left" color="white" withinPortal>
       <img src={url} alt="הוכחה" style={{ height: 36, borderRadius: 4, border: '1px solid #dee2e6', cursor: 'zoom-in' }} />
     </Tooltip>
+  );
+}
+
+// A transfer recorded for the month (decision 251): its date and amount are edited, or it is
+// removed, while the month is not divided yet; a divided one is changed after its division is
+// rejected in the intake.
+function Recorded({ m }: { m: Moved }) {
+  const qc = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [on, setOn] = useState(m.occurred_on);
+  const [amount, setAmount] = useState<number | ''>(Number(m.amount));
+  const [busy, setBusy] = useState(false);
+  const done = async (error: { message: string } | null, ok: string) => {
+    setBusy(false);
+    if (error) { notifications.show({ color: 'red', message: error.message }); return; }
+    notifications.show({ color: 'teal', message: ok });
+    setEditing(false);
+    await qc.invalidateQueries();
+  };
+  async function save() {
+    setBusy(true);
+    const r = await supabase.rpc('cash_edit_movement', { p_movement: m.id, p_on: on, p_amount: Number(amount), p_notes: m.notes });
+    await done(r.error, 'ההעברה עודכנה');
+  }
+  const remove = () => modals.openConfirmModal({
+    title: 'מחיקת העברה', children: <Text size="sm">{dayjs(m.occurred_on).format('DD.MM.YYYY')} · {fmt(Number(m.amount))} ₴ תימחק מקופת גרשון.</Text>,
+    labels: { confirm: 'מחיקה', cancel: 'ביטול' }, confirmProps: { color: 'red' },
+    onConfirm: async () => { setBusy(true); await done((await supabase.rpc('cash_remove_movement', { p_movement: m.id })).error, 'ההעברה נמחקה'); },
+  });
+  if (editing) return (
+    <Group gap="xs" wrap="nowrap" my={2}>
+      <DateInput size="xs" value={on} onChange={(d) => d && setOn(dayjs(d).format('YYYY-MM-DD'))} valueFormat="DD.MM.YYYY" w={130} />
+      <NumberInput size="xs" min={0} thousandSeparator="," value={amount} onChange={(v) => setAmount(v === '' ? '' : Number(v))} w={130} data-autofocus
+        onKeyDown={(e) => { if (e.key === 'Enter' && amount) save(); }} />
+      <Button size="compact-xs" onClick={save} loading={busy} disabled={!amount || !on}>שמירה</Button>
+      <Button size="compact-xs" variant="default" onClick={() => { setEditing(false); setOn(m.occurred_on); setAmount(Number(m.amount)); }}>ביטול</Button>
+    </Group>
+  );
+  return (
+    <Group gap="xs" wrap="nowrap">
+      <Text size="sm">{dayjs(m.occurred_on).format('DD.MM.YYYY')} · {fmt(Number(m.amount))} ₴</Text>
+      {divided(m) ? <Badge size="xs" color="teal" variant="light">חולק</Badge> : <Badge size="xs" color="orange" variant="light">עוד לא חולק</Badge>}
+      {divided(m)
+        ? <Tooltip label="ההעברה כבר חולקה. כדי לשנות אותה, דוחים קודם את החלוקה בקליטה"><Text size="xs" c="dimmed">נעול</Text></Tooltip>
+        : <>
+          <Tooltip label="עריכה"><ActionIcon size="sm" variant="subtle" color="gray" onClick={() => setEditing(true)} aria-label="עריכה"><IconPencil size={14} /></ActionIcon></Tooltip>
+          <Tooltip label="מחיקה"><ActionIcon size="sm" variant="subtle" color="red" loading={busy} onClick={remove} aria-label="מחיקה"><IconTrash size={14} /></ActionIcon></Tooltip>
+        </>}
+    </Group>
   );
 }
 
