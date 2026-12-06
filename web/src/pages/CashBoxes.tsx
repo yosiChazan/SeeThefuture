@@ -202,7 +202,7 @@ function SendToOffice({ box, onClose }: { box: Box; onClose: () => void }) {
 }
 
 const OFFICE = '__office__';
-interface Part { to: string | null; amount: number | ''; account: string | null; uah: number | '' }
+interface Part { to: string | null; amount: number | ''; account: string | null; uah: number | ''; on: string }
 
 // Dividing a sum sent to us: each line goes to a client (out of the client's money in the
 // box, posted to the client's accounts) or to the office as fees. A sum with a rate
@@ -211,7 +211,7 @@ interface Part { to: string | null; amount: number | ''; account: string | null;
 function Divide({ box, sum, left, onClose }: { box: Box; sum: CashMovement; left: number; onClose: () => void }) {
   const qc = useQueryClient();
   const clients = useClients();
-  const [parts, setParts] = useState<Part[]>([{ to: null, amount: '', account: null, uah: '' }]);
+  const [parts, setParts] = useState<Part[]>([{ to: null, amount: '', account: null, uah: '', on: sum.occurred_on }]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const rate = sum.fx_rate ? Number(sum.fx_rate) : null;
@@ -235,7 +235,7 @@ function Divide({ box, sum, left, onClose }: { box: Box; sum: CashMovement; left
   const total = parts.reduce((a, p) => a + (Number(p.amount) || 0), 0);
   const set = (i: number, patch: Partial<Part>) => setParts((ps) => ps.map((p, j) => (j === i ? { ...p, ...patch } : p)));
   const options = [{ value: OFFICE, label: 'המשרד (עמלות)' }, ...(clients.data ?? []).map((c) => ({ value: c.id, label: c.display_name })).sort((a, b) => a.label.localeCompare(b.label))];
-  const ready = parts.length > 0 && parts.every((p) => p.to && Number(p.amount) > 0 && (p.to === OFFICE || accountFor(p)));
+  const ready = parts.length > 0 && parts.every((p) => p.to && Number(p.amount) > 0 && !!p.on && (p.to === OFFICE || accountFor(p)));
 
   async function save() {
     setBusy(true); setError(null);
@@ -244,12 +244,12 @@ function Divide({ box, sum, left, onClose }: { box: Box; sum: CashMovement; left
       for (const p of parts) {
         if (p.to === OFFICE && box.holder_party_id) {
           // The office's money at the holder (STF fees, decision 146) moves to the office.
-          must(await supabase.rpc('cash_office_fee', { p_box: box.id, p_amount: Number(p.amount), p_uah: p.uah === '' ? null : Number(p.uah), p_on: sum.occurred_on, p_notes: null, p_parent: sum.id }));
+          must(await supabase.rpc('cash_office_fee', { p_box: box.id, p_amount: Number(p.amount), p_uah: p.uah === '' ? null : Number(p.uah), p_on: p.on, p_notes: null, p_parent: sum.id }));
         } else if (p.to === OFFICE) {
-          must(await supabase.from('cash_movements').insert({ box_id: box.id, occurred_on: sum.occurred_on, amount: -Number(p.amount), currency: sum.currency, kind: 'office_fee', party_name: 'המשרד', parent_id: sum.id }));
+          must(await supabase.from('cash_movements').insert({ box_id: box.id, occurred_on: p.on, amount: -Number(p.amount), currency: sum.currency, kind: 'office_fee', party_name: 'המשרד', parent_id: sum.id }));
         } else {
-          if (rate) must(await supabase.rpc('cash_pay_client_fx', { p_box: box.id, p_from: accountFor(p)!.id, p_amount: Number(p.amount), p_uah: p.uah === '' ? null : Number(p.uah), p_on: sum.occurred_on, p_notes: null, p_parent: sum.id }));
-          else must(await supabase.rpc('cash_pay_client', { p_box: box.id, p_from_account: accountFor(p)!.id, p_amount: Number(p.amount), p_on: sum.occurred_on, p_notes: null, p_parent: sum.id }));
+          if (rate) must(await supabase.rpc('cash_pay_client_fx', { p_box: box.id, p_from: accountFor(p)!.id, p_amount: Number(p.amount), p_uah: p.uah === '' ? null : Number(p.uah), p_on: p.on, p_notes: null, p_parent: sum.id }));
+          else must(await supabase.rpc('cash_pay_client', { p_box: box.id, p_from_account: accountFor(p)!.id, p_amount: Number(p.amount), p_on: p.on, p_notes: null, p_parent: sum.id }));
         }
         done.push(p.to!);
       }
@@ -277,6 +277,8 @@ function Divide({ box, sum, left, onClose }: { box: Box; sum: CashMovement; left
                 ? <Select label={i === 0 ? 'מאיזה כסף' : undefined} w={230} allowDeselect={false} value={acc?.id ?? null} onChange={(x) => set(i, { account: x })}
                     data={accountsOf(p.to).map((a) => ({ value: a.id, label: `${a.label} · ${money(a.balance, from as Currency)}` }))} />
                 : <Text size="xs" w={230} c={acc ? 'dimmed' : 'red'} mb={8}>{acc ? `${acc.label} · יתרה ${money(acc.balance, from as Currency)}` : accounts.isLoading ? 'בודק…' : `אין ללקוח כסף ב-${from} בקופה`}</Text>)}
+              {/* When this part was actually done (decision 254): the sum's date unless changed. */}
+              <DateInput label={i === 0 ? 'תאריך ביצוע' : undefined} w={130} valueFormat="DD.MM.YYYY" value={p.on} onChange={(d) => set(i, { on: d ? dayjs(d).format('YYYY-MM-DD') : '' })} />
               <NumberInput label={i === 0 ? `סכום (${sum.currency})` : undefined} w={140} min={0} thousandSeparator="," value={p.amount} onChange={(x) => set(i, { amount: x === '' ? '' : Number(x) })} />
               {rate && (p.to !== OFFICE || !!box.holder_party_id) && <NumberInput label={i === 0 ? 'הומר (₴)' : undefined} w={140} min={0} thousandSeparator="," decimalScale={2} value={p.uah}
                 placeholder={Number(p.amount) > 0 ? String(Math.round(Number(p.amount) * rate * 100) / 100) : ''} onChange={(x) => set(i, { uah: x === '' ? '' : Number(x) })} />}
@@ -286,7 +288,7 @@ function Divide({ box, sum, left, onClose }: { box: Box; sum: CashMovement; left
           );
         })}
         <Group justify="space-between">
-          <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setParts((ps) => [...ps, { to: null, amount: '', account: null, uah: '' }])}>שורה</Button>
+          <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setParts((ps) => [...ps, { to: null, amount: '', account: null, uah: '', on: ps[ps.length - 1]?.on ?? sum.occurred_on }])}>שורה</Button>
           <Text size="sm" c={total > left ? 'red' : undefined}>בשורות: {money(total, sum.currency as Currency)}{total > left ? ' (יותר ממה שנשאר לחלק)' : ''}</Text>
         </Group>
         {error && <Alert color="red">{error}</Alert>}
