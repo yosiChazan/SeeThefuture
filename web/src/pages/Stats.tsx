@@ -180,7 +180,7 @@ export function Stats() {
           <SimpleGrid cols={{ base: 2, sm: 4, lg: 7 }}>
             <Tile label="לקוחות עם דירה" value={ownersNow.size} hint={`${clients.data.length} לקוחות במערכת`} />
             <Tile label="דירות" value={active.length} hint={`בלי ${inCountry.length - active.length} שנמכרו`} />
-            <Tile label="בבנייה" value={occTotal.construction} hint={occTotal.ownerUse ? `ועוד ${occTotal.ownerUse} בשימוש הבעלים` : undefined} />
+            <Tile label="בבנייה או בשיפוץ" value={occTotal.construction} hint={occTotal.ownerUse ? `ועוד ${occTotal.ownerUse} בשימוש הבעלים` : undefined} />
             <Tile label="יכולות להיות מושכרות" value={occTotal.rentable} hint="בלי בבנייה ובשימוש הבעלים" />
             <Tile label="מושכרות" value={occTotal.rented} hint={`${ofRentable(occTotal.rented)}% מאלו שיכולות (כולל השכרה קצרה)`} />
             <Tile label="לא מושכרות" value={occTotal.notRented} hint={`${ofRentable(occTotal.notRented)}% מאלו שיכולות`} />
@@ -198,7 +198,7 @@ export function Stats() {
             <Text size="xs" c="dimmed" mb="sm">"לא מושכרות" והאחוז שלהן נספרים רק מתוך הדירות שיכולות להיות מושכרות: בלי דירות בבנייה ובשימוש הבעלים. שכר הדירה הממוצע: מהחוזים הפעילים של דירות מושכרות בלבד.</Text>
             <Table.ScrollContainer minWidth={720}>
               <Table striped>
-                <Table.Thead><Table.Tr><Table.Th>עיר</Table.Th><Table.Th>דירות</Table.Th><Table.Th>בבנייה</Table.Th><Table.Th>בשימוש הבעלים</Table.Th><Table.Th>יכולות להיות מושכרות</Table.Th>
+                <Table.Thead><Table.Tr><Table.Th>עיר</Table.Th><Table.Th>דירות</Table.Th><Table.Th>בבנייה / שיפוץ</Table.Th><Table.Th>בשימוש הבעלים</Table.Th><Table.Th>יכולות להיות מושכרות</Table.Th>
                   <Table.Th>מושכרות</Table.Th><Table.Th>לא מושכרות</Table.Th><Table.Th>% לא מושכרות</Table.Th><Table.Th>שכ"ד ממוצע בחוזה</Table.Th></Table.Tr></Table.Thead>
                 <Table.Tbody>{[...occ, occTotal].map((r) => {
                   const total = r.city === 'סה"כ';

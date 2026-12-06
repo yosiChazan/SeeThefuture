@@ -6,6 +6,7 @@ export const COUNTRIES: Country[] = ['UA', 'RO', 'GE', 'GR'];
 
 export const STATUS_HE: Record<PropertyStatus, string> = {
   under_construction: 'בבנייה',
+  renovation: 'בתהליך שיפוץ וחיזוק',
   vacant: 'פנוי',
   rented: 'מושכר',
   short_term: 'השכרה קצרה',
@@ -13,7 +14,7 @@ export const STATUS_HE: Record<PropertyStatus, string> = {
   sold: 'נמכר',
 };
 export const STATUS_COLOR: Record<PropertyStatus, string> = {
-  under_construction: 'orange', vacant: 'gray', rented: 'teal', short_term: 'blue', owner_use: 'grape', sold: 'dark',
+  under_construction: 'orange', renovation: 'yellow', vacant: 'gray', rented: 'teal', short_term: 'blue', owner_use: 'grape', sold: 'dark',
 };
 
 // Every currency is shown on its own (SPEC §6.2); amounts are never converted.
