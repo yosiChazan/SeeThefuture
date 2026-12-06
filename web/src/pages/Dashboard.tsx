@@ -84,7 +84,7 @@ export function Dashboard() {
           <Table.ScrollContainer minWidth={500}>
             <Table verticalSpacing="xs">
               <Table.Thead>
-                <Table.Tr><Table.Th>מדינה</Table.Th><Table.Th>נכסים</Table.Th><Table.Th>עם חוזה פעיל</Table.Th><Table.Th>השכרה קצרה</Table.Th><Table.Th>בבנייה</Table.Th><Table.Th>נמכרו</Table.Th></Table.Tr>
+                <Table.Tr><Table.Th>מדינה</Table.Th><Table.Th>נכסים</Table.Th><Table.Th>עם חוזה פעיל</Table.Th><Table.Th>השכרה קצרה</Table.Th><Table.Th>בבנייה</Table.Th><Table.Th>בשיפוץ וחיזוק</Table.Th><Table.Th>נמכרו</Table.Th></Table.Tr>
               </Table.Thead>
               <Table.Tbody>
                 {access.countries.map((c) => {
@@ -98,6 +98,7 @@ export function Dashboard() {
                       <Table.Td>{mine.filter((p) => currentLease(p)).length}</Table.Td>
                       <Table.Td><Anchor component={Link} to={link('&status=short_term')} size="sm">{mine.filter((p) => p.status === 'short_term').length}</Anchor></Table.Td>
                       <Table.Td><Anchor component={Link} to={link('&status=under_construction')} size="sm">{mine.filter((p) => p.status === 'under_construction').length}</Anchor></Table.Td>
+                      <Table.Td><Anchor component={Link} to={link('&status=renovation')} size="sm">{mine.filter((p) => p.status === 'renovation').length}</Anchor></Table.Td>
                       <Table.Td>{mine.filter((p) => p.status === 'sold').length}</Table.Td>
                     </Table.Tr>
                   );

@@ -61,7 +61,8 @@ export function byCity(entries: StatEntry[], cityOf: Map<string, string>, unitsI
   })).sort((x, y) => x.currency.localeCompare(y.currency) || y.gross - x.gross);
 }
 
-// Occupancy per city (decision 98). Sold apartments are out; apartments under construction
+// Occupancy per city (decision 98). Sold apartments are out; apartments under construction (or
+// being renovated)
 // or used by their owners cannot be rented, so "not rented" and its percent count only the
 // apartments that can be.
 export interface OccupancyRow { city: string; total: number; construction: number; ownerUse: number; rentable: number; rented: number; notRented: number; notRentedPct: number }
@@ -70,7 +71,7 @@ export function occupancy(props: { city: string; status: string }[]): OccupancyR
   const add = (city: string, status: string) => {
     const r = m.get(city) ?? m.set(city, { city, total: 0, construction: 0, ownerUse: 0, rentable: 0, rented: 0, notRented: 0, notRentedPct: 0 }).get(city)!;
     r.total++;
-    if (status === 'under_construction') r.construction++;
+    if (status === 'under_construction' || status === 'renovation') r.construction++;   // renovation: decision 252
     else if (status === 'owner_use') r.ownerUse++;
     else { r.rentable++; if (status === 'rented' || status === 'short_term') r.rented++; else r.notRented++; }
   };
