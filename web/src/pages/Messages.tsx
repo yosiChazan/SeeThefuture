@@ -64,27 +64,6 @@ function dayLabel(s: string) {
 }
 const initials = (name: string) => name.replace(/[^\p{L}\s]/gu, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('');
 
-// A sample, with made-up names, to see the screen before WhatsApp is connected.
-function sample(): { conversations: Conversation[]; messages: Message[]; names: Map<string, string> } {
-  const t = (minAgo: number) => new Date(Date.now() - minAgo * 60000).toISOString();
-  const conversations: Conversation[] = [
-    { id: 's1', client_party_id: 'p1', wa_phone: '+972500000001', assigned_to: null, status: 'open', last_message_at: t(4) },
-    { id: 's2', client_party_id: 'p2', wa_phone: '+972500000002', assigned_to: null, status: 'waiting', last_message_at: t(95) },
-    { id: 's3', client_party_id: null, wa_phone: '+380500000003', assigned_to: null, status: 'open', last_message_at: t(60 * 26) },
-  ];
-  const m = (id: string, c: string, direction: 'in' | 'out', body: string, minAgo: number): Message => ({ id, conversation_id: c, direction, body, media_path: null, sent_by: null, created_at: t(minAgo) });
-  const messages = [
-    m('1', 's1', 'in', 'שלום, רציתי לשאול אם התקבלה השכירות של אוקטובר בדירה באודסה?', 30),
-    m('2', 's1', 'out', 'שלום! כן, השכירות התקבלה ב-3 לחודש ונרשמה בכרטיס שלך 🙂', 22),
-    m('3', 's1', 'out', 'אפשר לראות את הפירוט בדוח החודשי שנשלח אליך במייל.', 21),
-    m('4', 's1', 'in', 'מעולה, תודה רבה!', 4),
-    m('5', 's2', 'out', 'שלום, צריך את חתימתך על ייפוי הכוח לבנק. שלחנו את המסמך במייל.', 120),
-    m('6', 's2', 'in', 'אחתום הערב ואשלח', 95),
-    m('7', 's3', 'in', 'Hello, the boiler in the apartment was fixed, invoice attached.', 60 * 26),
-  ];
-  return { conversations, messages, names: new Map([['p1', 'לקוחה לדוגמה'], ['p2', 'לקוח לדוגמה']]) };
-}
-
 function useConversations() {
   return useQuery({ queryKey: ['conversations'], refetchInterval: 15_000, queryFn: async () => must(await supabase.from('conversations').select('*').order('last_message_at', { ascending: false, nullsFirst: false })) as Conversation[] });
 }
@@ -130,31 +109,31 @@ export function Messages() {
       return m;
     },
   });
-  const [demo, setDemo] = useState(false);
-  const demoData = useMemo(sample, []);
-  const names = useMemo(() => demo ? demoData.names : new Map([...(contacts.data ?? []), ...(clients.data ?? [])].map((c) => [c.id, c.display_name])), [clients.data, contacts.data, demo, demoData]);
+  // No sample view any more (decision 253): only the real chats.
+  const demo = false;
+  const names = useMemo(() => new Map([...(contacts.data ?? []), ...(clients.data ?? [])].map((c) => [c.id, c.display_name])), [clients.data, contacts.data]);
   // A known chat says whether it is a client or a contact (decision 195).
   const roleOf = useMemo(() => {
     const c = new Set((clients.data ?? []).map((x) => x.id)), k = new Set((contacts.data ?? []).map((x) => x.id));
-    return (id: string | null) => (!id ? null : c.has(id) || demo ? { label: 'לקוח', color: 'teal' } : k.has(id) ? { label: 'איש קשר', color: 'grape' } : null);
-  }, [clients.data, contacts.data, demo]);
+    return (id: string | null) => (!id ? null : c.has(id) ? { label: 'לקוח', color: 'teal' } : k.has(id) ? { label: 'איש קשר', color: 'grape' } : null);
+  }, [clients.data, contacts.data]);
   const staffNames = useMemo(() => new Map((staff.data ?? []).map((s) => [s.user_id, s.display_name])), [staff.data]);
-  const conversations = demo ? demoData.conversations : (real.data ?? []);
+  const conversations = real.data ?? [];
   const lastOf = useMemo(() => {
     const out = new Map<string, Message>();
-    for (const m of demo ? [...demoData.messages].reverse() : recent.data ?? []) if (!out.has(m.conversation_id)) out.set(m.conversation_id, m);
+    for (const m of recent.data ?? []) if (!out.has(m.conversation_id)) out.set(m.conversation_id, m);
     return out;
-  }, [recent.data, demo, demoData]);
+  }, [recent.data]);
   // Client messages the office has not seen yet (decision 192): after the chat was last open on a screen.
   const unreadOf = useMemo(() => {
     const out = new Map<string, number>();
     const readAt = new Map(conversations.map((c) => [c.id, c.staff_read_at ?? '']));
-    for (const m of demo ? demoData.messages : recent.data ?? []) {
+    for (const m of recent.data ?? []) {
       if (m.direction !== 'in' || m.origin === 'history') continue;
       if (new Date(m.created_at).getTime() > new Date(readAt.get(m.conversation_id) || 0).getTime()) out.set(m.conversation_id, (out.get(m.conversation_id) ?? 0) + 1);
     }
     return out;
-  }, [recent.data, conversations, demo, demoData]);
+  }, [recent.data, conversations]);
   // What the person's card says about this number (decision 203): "נייד", "עבודה"… to tell two numbers of one person apart.
   const digitsOf = (x: string | null | undefined) => (x ?? '').replace(/\D/g, '');
   const phoneLabel = (c: Conversation) => {
@@ -200,7 +179,7 @@ export function Messages() {
     && (!search.trim() || `${who(c)} ${c.wa_phone}`.includes(search.trim())));
   const current = conversations.find((c) => c.id === params.get('c')) ?? null;
   const thread = useMessages(current?.id ?? null);
-  const messages = demo ? demoData.messages.filter((m) => m.conversation_id === current?.id) : thread.data ?? [];
+  const messages = thread.data ?? [];
   // Where the chat opens (decision 192): at its end, or at the first message not seen yet, under a line.
   const [opened, setOpened] = useState<{ id: string; readAt: number } | null>(null);
   if (current && opened?.id !== current.id) setOpened({ id: current.id, readAt: new Date(current.staff_read_at ?? 0).getTime() });
@@ -343,13 +322,10 @@ export function Messages() {
     <Stack gap="sm">
       <Group justify="space-between">
         <Title order={2}>הודעות</Title>
-        <Group gap="sm">
-          <Switch label="תצוגה לדוגמה" checked={demo} onChange={(e) => { setDemo(e.currentTarget.checked); setParams({}); }} />
-        </Group>
       </Group>
       {!demo && !conversations.length && !connected && (
         <Alert color="green" icon={<IconBrandWhatsapp size={18} />} title="הוואטסאפ עוד לא מחובר למערכת">
-          כשיחובר, כל הודעה מלקוח תופיע כאן ותשויך לכרטיס שלו לפי מספר הטלפון. עד אז, ליד כל טלפון בכרטיסים יש כפתור וואטסאפ. "תצוגה לדוגמה" מראה איך זה ייראה.
+          כשיחובר, כל הודעה מלקוח תופיע כאן ותשויך לכרטיס שלו לפי מספר הטלפון. עד אז, ליד כל טלפון בכרטיסים יש כפתור וואטסאפ.
         </Alert>
       )}
       <Box style={{ display: 'flex', height: 'calc(100vh - 190px)', minHeight: 480, border: `1px solid ${WA.line}`, borderRadius: 8, overflow: 'hidden', background: WA.panel }}>
@@ -575,7 +551,6 @@ export function Messages() {
       )}
       {yarachIntake && <YarachMonth source={yarachIntake.source} initial={{ file: yarachIntake.file, on: yarachIntake.on }} onClose={() => setYarachIntake(null)} />}
       {saving && current && <WaSaveDoc file={saving} partyId={roleOf(current.client_party_id)?.label === 'לקוח' ? current.client_party_id : null} onClose={() => setSaving(null)} />}
-      {demo && <Text size="xs" c="dimmed">תצוגה לדוגמה: שמות והודעות מומצאים, לא נשמר כלום.</Text>}
       {!demo && conversations.length > 0 && <Anchor size="xs" c="dimmed" onClick={() => qc.invalidateQueries({ queryKey: ['conversations'] })}>רענון</Anchor>}
     </Stack>
   );
