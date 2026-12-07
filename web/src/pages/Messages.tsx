@@ -790,7 +790,9 @@ function TemplatePicker({ busy, onClose, onSend }: { busy: boolean; onClose: () 
           ? <Alert color="yellow">אין תבניות מאושרות. יוצרים תבנית ב-WhatsApp Manager, ומחכים לאישור של Meta.</Alert>
           : <Select label="תבנית" data={(q.data ?? []).map((x) => ({ value: `${x.name}|${x.language}`, label: `${x.name} (${x.language})` }))} value={pick} onChange={(x) => { setPick(x); setParams([]); }} />}
         {t && <>
-          {Array.from({ length: count }, (_, i) => <TextInput key={i} label={`{{${i + 1}}}`} value={params[i] ?? ''} onChange={(e) => { const p = [...params]; p[i] = e.currentTarget.value; setParams(p); }} />)}
+          {/* WhatsApp takes a value without line breaks, tabs or long runs of spaces (decision 258). */}
+          {Array.from({ length: count }, (_, i) => <Textarea key={i} label={`{{${i + 1}}}`} autosize minRows={1} maxRows={6} maxLength={900} value={params[i] ?? ''}
+            onChange={(e) => { const p = [...params]; p[i] = e.currentTarget.value.replace(/[\r\n\t]+/g, ' ').replace(/ {4,}/g, '   '); setParams(p); }} />)}
           <Box p="sm" style={{ background: WA.out, borderRadius: 8 }}><Text size="sm" style={{ whiteSpace: 'pre-wrap' }} dir="auto">{fill(t.body, params)}</Text></Box>
         </>}
         <Group justify="flex-end">

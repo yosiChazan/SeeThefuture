@@ -18,6 +18,9 @@ const STATUS: Record<string, { label: string; color: string }> = {
 const PRESETS = [
   { name: 'stf_open_chat', body: 'שלום {{1}}, כאן משרד לראות את העתיד. יש לנו עדכון לגבי הדירה שלך. אפשר לכתוב לנו כאן.', examples: ['דנה'] },
   { name: 'stf_monthly_report', body: 'שלום {{1}}, הדוח החודשי של הדירה ב{{2}} מוכן. נשמח לשלוח אותו כאן.', examples: ['דנה', 'אודסה'] },
+  // Any text, after the 24 hours (decision 258): {{2}} is written when sending. Not at the end of
+  // the template, as Meta asks.
+  { name: 'stf_general_update', body: 'שלום {{1}}, עדכון ממשרד לראות את העתיד:\n{{2}}\nלשאלות אפשר להשיב להודעה זו.', examples: ['דנה', 'שכר הדירה של נובמבר התקבל ונרשם בחשבונך'] },
   { name: 'stf_document_request', body: 'שלום {{1}}, כדי להמשיך בטיפול אנחנו צריכים ממך {{2}}. אפשר לשלוח כאן.', examples: ['דנה', 'צילום דרכון'] },
 ];
 const vars = (body: string) => [...new Set([...body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1])))].sort((a, b) => a - b);
