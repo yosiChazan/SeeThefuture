@@ -1258,6 +1258,25 @@ exception when others then
 end $$;
 reset role;
 
+-- Deleting a reply (decision 263): its author, when nothing under it is someone else's; an admin, any.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+insert into app.office_task_events (task_id, kind, body) select id, 'reply', 'למחיקה' from app.office_tasks where subject = 'לבדוק חוזה';
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+insert into app.office_task_events (task_id, kind, body, parent_id) select task_id, 'reply', 'תשובה של אחר', id from app.office_task_events where body = 'למחיקה';
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+delete from app.office_task_events where body = 'למחיקה';
+reset role;
+select pg_temp.check(exists (select 1 from app.office_task_events where body = 'למחיקה'), 'a reply with someone else''s answer under it is not deleted by its author');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+delete from app.office_task_events where body = 'תשובה של אחר';
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+delete from app.office_task_events where body = 'למחיקה';
+reset role;
+select pg_temp.check(not exists (select 1 from app.office_task_events where body in ('למחיקה', 'תשובה של אחר')), 'each deletes their own reply');
+
 -- Deleting a task (decisions 134, 262): at any time, by its author, management or an admin;
 -- not by the employee it is with.
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');

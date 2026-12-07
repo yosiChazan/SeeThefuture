@@ -796,6 +796,20 @@ function ThreadItem({ node, task, dir, depth, branchesOf = new Map(), branch = f
     if (branch !== undefined && canBranch(x) && branch !== isBranch(x)) must(await supabase.rpc('set_reply_branch', { p_event: x.id, p_branch: branch }));
     setEditing(null); await refresh();
   }
+  // Deleting a reply (decision 263) takes what was written under it too: its author may when all
+  // of that is theirs; an admin always.
+  const tree = (n: ThreadNode): TaskEvent[] => [n.event, ...n.children.flatMap(tree), ...(n.resolved ? [n.resolved] : [])];
+  const canRemove = (x: TaskEvent, sub: TaskEvent[]) => access.isAdmin || (x.created_by === me && sub.every((y) => y.created_by === me));
+  const remove = (x: TaskEvent, sub: TaskEvent[]) => modals.openConfirmModal({
+    title: x.kind === 'resolve' ? 'מחיקת "טופל"' : 'מחיקת תגובה',
+    children: <Text size="sm">{x.kind === 'resolve' ? 'הענף יחזור להיות בטיפול.' : sub.length > 1 ? `התגובה תימחק יחד עם ${sub.length - 1} תגובות וסימונים שמתחתיה.` : 'התגובה תימחק.'} אי אפשר לשחזר.</Text>,
+    labels: { confirm: 'מחיקה', cancel: 'ביטול' }, confirmProps: { color: 'red' },
+    onConfirm: async () => {
+      const r = await supabase.from('office_task_events').delete().eq('id', x.id).select('id');
+      if (r.error || !r.data?.length) { notifications.show({ color: 'red', message: r.error?.message ?? 'אין הרשאה למחוק' }); return; }
+      await refresh();
+    },
+  });
   const meta = (x: TaskEvent) => <Text span size="xs" c="dimmed">{new Date(x.created_at).toLocaleString('he-IL')}{x.edited_at ? ' · נערך' : ''}</Text>;
   return (
     <Box style={depth ? { borderInlineStart: branch ? '2px dashed var(--mantine-color-violet-5)' : '2px solid var(--mantine-color-gray-3)', paddingInlineStart: 12, marginInlineStart: 6 } : undefined}>
@@ -821,6 +835,7 @@ function ThreadItem({ node, task, dir, depth, branchesOf = new Map(), branch = f
               <Button size="compact-xs" variant="subtle" onClick={() => setAnswering(answering === 'reply' ? null : 'reply')}>תגובה</Button>
               {!node.resolved && <Button size="compact-xs" variant="subtle" color="teal" leftSection={<IconCheck size={12} />} onClick={() => setAnswering(answering === 'resolve' ? null : 'resolve')}>טופל</Button>}
               {canEdit(e) && <Button size="compact-xs" variant="subtle" color="gray" leftSection={<IconPencil size={12} />} onClick={() => setEditing(e)}>עריכה</Button>}
+              {canRemove(e, tree(node)) && <Button size="compact-xs" variant="subtle" color="red" leftSection={<IconTrash size={12} />} onClick={() => remove(e, tree(node))}>מחיקה</Button>}
             </Group>
           </>
         )}
@@ -838,6 +853,7 @@ function ThreadItem({ node, task, dir, depth, branchesOf = new Map(), branch = f
             <Group gap={4}>
               <Text size="sm" c="teal"><IconCheck size={14} style={{ verticalAlign: 'middle' }} /> <b>טופל</b> · {name(node.resolved.created_by)} · {meta(node.resolved)}</Text>
               {canEdit(node.resolved) && editing?.id !== node.resolved.id && <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setEditing(node.resolved)}>עריכה</Button>}
+              {canRemove(node.resolved, [node.resolved]) && editing?.id !== node.resolved.id && <Button size="compact-xs" variant="subtle" color="red" onClick={() => remove(node.resolved!, [node.resolved!])}>מחיקה</Button>}
             </Group>
             {editing?.id === node.resolved.id ? (
               <Composer taskId={task.id} initialText={node.resolved.body ?? ''} initialFiles={node.resolved.files ?? []} allowEmpty submitLabel="שמירה"
