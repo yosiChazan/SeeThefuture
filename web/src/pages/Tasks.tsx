@@ -170,12 +170,12 @@ function useGuardedClose(state: unknown, onClose: () => void) {
 }
 
 // New task, or changing one (every change goes to the history).
-function TaskForm({ dir, task, question = task?.kind === 'question', parent, onClose, onSaved }: { dir: Directory; task?: OfficeTask; question?: boolean; parent?: OfficeTask; onClose: () => void; onSaved: (t: OfficeTask, added: Assignee[]) => void }) {
+function TaskForm({ dir, task, question = task?.kind === 'question', onClose, onSaved }: { dir: Directory; task?: OfficeTask; question?: boolean; onClose: () => void; onSaved: (t: OfficeTask, added: Assignee[]) => void }) {
   const qc = useQueryClient();
   const [v, setV] = useState({
     trigger: (task?.trigger_id ?? null) as string | null, subject: task?.subject ?? '', body: task?.body ?? '',
     priority: (task?.priority ?? 'medium') as Priority, category: (task?.category_id ?? null) as string | null,
-    links: (task?.office_task_links ?? parent?.office_task_links ?? []).map(linkValue), assignees: (task?.office_task_assignees ?? []).map(assigneeKey),
+    links: (task?.office_task_links ?? []).map(linkValue), assignees: (task?.office_task_assignees ?? []).map(assigneeKey),
     kept: task?.files ?? [] as string[],
   });
   // Pictures and files on the task or question itself (decision 201).
@@ -192,7 +192,7 @@ function TaskForm({ dir, task, question = task?.kind === 'question', parent, onC
         id = must(await supabase.rpc('create_office_task', {
           p_trigger: v.trigger, p_subject: v.subject, p_body: v.body, p_priority: v.priority,
           p_users: assignees.filter((a) => a.user_id).map((a) => a.user_id), p_parties: assignees.filter((a) => a.party_id).map((a) => a.party_id),
-          p_links: v.links.map(toLink), p_category: v.category, p_kind: question ? 'question' : 'task', p_parent: parent?.id ?? null,
+          p_links: v.links.map(toLink), p_category: v.category, p_kind: question ? 'question' : 'task',
         })) as string;
         if (newFiles.length) must(await supabase.from('office_tasks').update({ files: await uploadTaskFiles(id, newFiles) }).eq('id', id));
       } else {
@@ -257,7 +257,7 @@ function useCanDelete() {
   return (t: OfficeTask) => (t.kind === 'question' && (access.isManagement || access.isAdmin || t.created_by === me || t.office_task_assignees.some((a) => a.user_id === me)))
     || (t.status === 'done' && (access.isManagement || access.isAdmin || t.created_by === me));
 }
-function TaskView({ task, dir, all = [], onOpen, onClose }: { task: OfficeTask; dir: Directory; all?: OfficeTask[]; onOpen?: (id: string) => void; onClose: () => void }) {
+function TaskView({ task, dir, onClose }: { task: OfficeTask; dir: Directory; onClose: () => void }) {
   const qc = useQueryClient();
   const access = useAccess();
   const canDelete = useCanDelete();
@@ -337,9 +337,7 @@ function TaskView({ task, dir, all = [], onOpen, onClose }: { task: OfficeTask; 
           {dir.catLabel(task.category_id) && <Badge variant="light" color="cyan">{dir.catLabel(task.category_id)}</Badge>}
           <Text size="xs" c="dimmed">נפתחה ע"י {author}, {new Date(task.created_at).toLocaleString('he-IL')}</Text>
         </Group>
-        {task.parent_id && (() => { const p = all.find((x) => x.id === task.parent_id); return p ? <Text size="sm">תת-משימה של: <Anchor onClick={() => onOpen?.(p.id)}>{p.subject}</Anchor></Text> : null; })()}
         {(task.body || (task.files ?? []).length > 0) && <Paper withBorder p="sm">{task.body && <LinkedText text={task.body} />}<TaskFiles files={task.files ?? []} /></Paper>}
-        {task.kind !== 'question' && <Subtasks parent={task} all={all} dir={dir} onOpen={onOpen} />}
         <Group gap="xs" align="flex-start">
           <Text size="sm" fw={600} w={80}>קשור ל:</Text>
           <Group gap={6}>{task.office_task_links.length ? task.office_task_links.map((l) => {
@@ -712,9 +710,6 @@ export function Tasks() {
                   {t.series_id && <Badge size="sm" variant="light" color="indigo" leftSection={<IconRepeat size={10} />}>{t.occurrence_on && dayjs(t.occurrence_on).format('DD.MM')}</Badge>}
                   {stillOpen.has(t.id) && <Badge size="sm" variant="light" color="orange">גם הקודמת עוד פתוחה</Badge>}
                   {dir.catLabel(t.category_id) && <Badge size="sm" variant="light" color="cyan">{dir.catLabel(t.category_id)}</Badge>}
-                  {t.parent_id && <Badge size="sm" variant="light" color="gray">תת-משימה של: {all.find((p) => p.id === t.parent_id)?.subject ?? '…'}</Badge>}
-                  {(() => { const kids = all.filter((k) => k.parent_id === t.id); const openKids = kids.filter((k) => k.status !== 'done').length;
-                    return kids.length ? <Badge size="sm" variant="light" color={openKids ? 'violet' : 'teal'}>{kids.length} תת-משימות{openKids ? ` · ${openKids} פתוחות` : ' · כולן טופלו'}</Badge> : null; })()}
                   {!questions && (branches.data?.get(t.id) ?? 0) > 0 && <Badge size="sm" variant="light" color="orange">{branches.data!.get(t.id)} {branches.data!.get(t.id) === 1 ? 'ענף' : 'ענפים'} בטיפול</Badge>}
                 </Group>
                 <Text size="xs" c="dimmed" lineClamp={1}>
@@ -734,7 +729,7 @@ export function Tasks() {
       </Stack>
       </>}
       {adding && <TaskForm dir={dir} question={questions} onClose={() => setAdding(false)} onSaved={(t, to) => { setAdding(false); setCreated({ task: t, to }); }} />}
-      {current && <TaskView key={current.id} task={current} dir={dir} all={all} onOpen={(id) => setParams({ task: id })} onClose={() => setParams({})} />}
+      {current && <TaskView key={current.id} task={current} dir={dir} onClose={() => setParams({})} />}
     </Stack>
   );
 }
@@ -976,33 +971,5 @@ function Composer({ taskId, initialText = '', initialFiles = [], placeholder, su
         </Group>
       </Group>
     </Stack>
-  );
-}
-
-// The sub-tasks of a task (decision 259): each a task of its own, opened from here; a new one is
-// made with the parent's links as a start.
-function Subtasks({ parent, all, dir, onOpen }: { parent: OfficeTask; all: OfficeTask[]; dir: Directory; onOpen?: (id: string) => void }) {
-  const kids = all.filter((t) => t.parent_id === parent.id).sort((a, b) => a.created_at.localeCompare(b.created_at));
-  const [adding, setAdding] = useState(false);
-  const done = kids.filter((k) => k.status === 'done').length;
-  return (
-    <Paper withBorder p="sm">
-      <Group justify="space-between" mb={kids.length ? 6 : 0}>
-        <Text size="sm" fw={600}>תת-משימות{kids.length ? ` (${done}/${kids.length} טופלו)` : ''}</Text>
-        <Button size="compact-xs" variant="light" leftSection={<IconPlus size={12} />} onClick={() => setAdding(true)}>תת-משימה חדשה</Button>
-      </Group>
-      <Stack gap={4}>
-        {kids.map((k) => (
-          <Group key={k.id} justify="space-between" wrap="nowrap" style={{ cursor: 'pointer', borderTop: '1px solid var(--mantine-color-gray-2)', paddingTop: 4 }} onClick={() => onOpen?.(k.id)}>
-            <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-              <Text size="sm" td={k.status === 'done' ? 'line-through' : undefined} c={k.status === 'done' ? 'dimmed' : undefined} truncate>{k.subject}</Text>
-              <Text size="xs" c="dimmed" truncate>{k.office_task_assignees.map(dir.nameOf).join(', ')}</Text>
-            </Group>
-            <Badge size="xs" color={STATUS_COLOR[k.status]}>{STATUS_HE[k.status]}</Badge>
-          </Group>
-        ))}
-      </Stack>
-      {adding && <TaskForm dir={dir} parent={parent} onClose={() => setAdding(false)} onSaved={() => setAdding(false)} />}
-    </Paper>
   );
 }
