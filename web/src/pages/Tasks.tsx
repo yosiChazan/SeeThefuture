@@ -786,9 +786,13 @@ function ThreadItem({ node, task, dir, depth, branchesOf = new Map(), branch = f
       : { task_id: task.id, kind: answering, parent_id: e.id, body: text || null, files }));
     setAnswering(null); await refresh();
   }
-  async function save(x: TaskEvent, text: string, files: string[]) {
+  // Editing a reply may also make it a separate branch, or put it back under where it came from (decision 261).
+  const isBranch = (x: TaskEvent) => !x.parent_id && typeof x.data?.branched_from === 'string';
+  const canBranch = (x: TaskEvent) => x.kind === 'reply' && (!!x.parent_id || isBranch(x));
+  async function save(x: TaskEvent, text: string, files: string[], branch?: boolean) {
     const r = await supabase.from('office_task_events').update({ body: text || null, files }).eq('id', x.id).select('id');
     if (r.error || !r.data?.length) throw new Error(r.error?.message ?? 'אין הרשאה לערוך');
+    if (branch !== undefined && canBranch(x) && branch !== isBranch(x)) must(await supabase.rpc('set_reply_branch', { p_event: x.id, p_branch: branch }));
     setEditing(null); await refresh();
   }
   const meta = (x: TaskEvent) => <Text span size="xs" c="dimmed">{new Date(x.created_at).toLocaleString('he-IL')}{x.edited_at ? ' · נערך' : ''}</Text>;
@@ -806,7 +810,8 @@ function ThreadItem({ node, task, dir, depth, branchesOf = new Map(), branch = f
           </Group>
         </Group>
         {editing?.id === e.id ? (
-          <Composer taskId={task.id} initialText={e.body ?? ''} initialFiles={e.files ?? []} submitLabel="שמירה" onCancel={() => setEditing(null)} onSubmit={(t, f) => save(e, t, f)} />
+          <Composer taskId={task.id} initialText={e.body ?? ''} initialFiles={e.files ?? []} submitLabel="שמירה" onCancel={() => setEditing(null)}
+            branchOption={canBranch(e)} branchInitial={canBranch(e) ? isBranch(e) : undefined} onSubmit={(t, f, b) => save(e, t, f, canBranch(e) ? b : undefined)} />
         ) : (
           <>
             {e.body && <LinkedText text={e.body} />}
@@ -951,13 +956,13 @@ function AddImages({ files, onChange }: { files: File[]; onChange: (f: File[]) =
 }
 
 // Writing or editing a reply: text, a link, pictures (decision 143).
-function Composer({ taskId, initialText = '', initialFiles = [], placeholder, submitLabel, allowEmpty, color, branchOption, onCancel, onSubmit }: {
+function Composer({ taskId, initialText = '', initialFiles = [], placeholder, submitLabel, allowEmpty, color, branchOption, branchInitial, onCancel, onSubmit }: {
   taskId: string; initialText?: string; initialFiles?: string[]; placeholder?: string; submitLabel: string; allowEmpty?: boolean; color?: string;
-  branchOption?: boolean;
+  branchOption?: boolean; branchInitial?: boolean;
   onCancel: () => void; onSubmit: (text: string, files: string[], newBranch: boolean) => Promise<void>;
 }) {
   const [text, setText] = useState(initialText);
-  const [newBranch, setNewBranch] = useState(false);
+  const [newBranch, setNewBranch] = useState(!!branchInitial);
   const [kept, setKept] = useState(initialFiles);
   const [fresh, setFresh] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
@@ -977,7 +982,7 @@ function Composer({ taskId, initialText = '', initialFiles = [], placeholder, su
           <AddLink onAdd={(l) => setText((t) => append(t, l))} />
           <AddImages files={fresh} onChange={setFresh} />
           {branchOption && <Tooltip label="התגובה תיפתח כענף חדש בפני עצמו, והענף הזה נשאר פתוח">
-            <Checkbox size="xs" ml={6} label="ענף חדש" checked={newBranch} onChange={(x) => setNewBranch(x.currentTarget.checked)} /></Tooltip>}
+            <Checkbox size="xs" ml={6} label={branchInitial !== undefined ? 'ענף נפרד' : 'ענף חדש'} checked={newBranch} onChange={(x) => setNewBranch(x.currentTarget.checked)} /></Tooltip>}
         </Group>
         <Group gap={4}>
           <Button size="compact-xs" variant="default" onClick={onCancel}>ביטול</Button>
