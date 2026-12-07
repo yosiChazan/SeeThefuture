@@ -12,6 +12,7 @@ import { useAccess } from '../lib/access';
 import { COUNTRY_HE, date } from '../lib/format';
 import { must, supabase } from '../lib/supabase';
 import { documentLink } from '../lib/viewer';
+import { isSheet, SheetPreview } from './SheetPreview';
 import type { Country } from '../lib/types';
 import { QueryState } from './common';
 
@@ -274,8 +275,12 @@ export function ClientDocuments({ partyId, countries = [] }: { partyId: string; 
     const log = await supabase.rpc('log_document_access', { doc: d.id });
     if (log.error) { notifications.show({ color: 'red', message: log.error.message }); return; }
     const link = await documentLink(d.storage_path, d.file_name);
-    if (link.error) notifications.show({ color: 'red', message: link.error }); else window.open(link.url, '_blank');
+    if (link.error) { notifications.show({ color: 'red', message: link.error }); return; }
+    // A spreadsheet is shown here (decision 269); anything else opens in a new tab.
+    if (isSheet(d.file_name ?? d.storage_path)) setSheet({ name: d.file_name ?? d.storage_path.split('/').pop() ?? '', url: link.url! });
+    else window.open(link.url, '_blank');
   }
+  const [sheet, setSheet] = useState<{ name: string; url: string } | null>(null);
 
   // Moving to "other" files a passport as an attachment; a power of attorney stays one.
   async function setType(d: Doc, type: string) {
@@ -299,6 +304,12 @@ export function ClientDocuments({ partyId, countries = [] }: { partyId: string; 
       {scanning && docs.data && (
         <IdFromScans partyId={partyId} current={identity.data?.id_number ?? null} onClose={() => setScanning(false)}
           primary={docs.data.filter(isPassport)} others={docs.data.filter((d) => !isPassport(d))} />
+      )}
+      {sheet && (
+        <Modal opened onClose={() => setSheet(null)} size="xl" title={sheet.name}>
+          <SheetPreview url={sheet.url} name={sheet.name} />
+          <Group justify="flex-end" mt="sm"><Button component="a" href={sheet.url} target="_blank" rel="noopener noreferrer" variant="light">הורדת הקובץ</Button></Group>
+        </Modal>
       )}
       {uploading && <UploadDocuments partyId={partyId} countries={countries} onClose={() => setUploading(false)} />}
       <Group gap="xs" mb="xs" wrap="wrap">

@@ -10,6 +10,7 @@ import { date } from '../lib/format';
 import { must, supabase } from '../lib/supabase';
 import type { Country } from '../lib/types';
 import { inViewer, viewerUrl } from '../lib/viewer';
+import { isSheet, SheetPreview } from './SheetPreview';
 import { allFolders, FolderView, makeFolder, MarkBox, MarkedActions, toClassify, ToClassifyBadge, useCardFolders } from './FileFolders';
 import { docTypeOptions, groupOf, isSensitive, typeInGroup, typeLabel, type FileGroup } from '../lib/fileGroups';
 import { useFileGroups } from '../lib/fileCategories';
@@ -79,6 +80,7 @@ function Preview({ doc, url, height, local = false }: { doc: Doc; url: string; h
   if (isImage(doc)) return <Image src={url} h={height} fit="cover" radius="sm" alt={doc.file_name ?? ''} loading="lazy" />;
   // The first frame of a video; it plays in the large view.
   if (isVideo(doc)) return <video src={`${url}#t=0.5`} preload="metadata" muted style={{ width: '100%', height, objectFit: 'cover', borderRadius: 4, pointerEvents: 'none', background: '#000' }} />;
+  if (isSheet(doc.file_name ?? doc.storage_path)) return <Stack h={height} align="center" justify="center" gap={4} bg="green.0"><IconFileText size={32} color="var(--mantine-color-green-7)" /><Text size="xs" c="dimmed">אקסל · לחיצה לתצוגה</Text></Stack>;
   if (isDoc(doc)) return <iframe src={viewerUrl(url, true)} loading="lazy" title={doc.file_name ?? ''} style={{ width: '100%', height, border: 0, borderRadius: 4, pointerEvents: 'none' }} />;
   return <Stack h={height} align="center" justify="center"><IconFileText size={36} color="var(--mantine-color-gray-5)" /></Stack>;
 }
@@ -295,6 +297,7 @@ export function PropertyFiles({ propertyId, country }: { propertyId: string; cou
           <Stack>
             {isImage(viewing.doc) ? <Image src={viewing.url} fit="contain" mah="75vh" alt="" />
               : isVideo(viewing.doc) ? <video src={viewing.url} controls autoPlay style={{ width: '100%', maxHeight: '75vh', background: '#000' }} />
+              : isSheet(viewing.doc.file_name ?? viewing.doc.storage_path) ? <SheetPreview url={viewing.url} name={viewing.doc.file_name ?? viewing.doc.storage_path} />
               : isDoc(viewing.doc) ? <>
                 <iframe src={viewerUrl(viewing.url, true)} title="" style={{ width: '100%', height: '75vh', border: 0 }} />
                 <Text size="xs" c="dimmed">התצוגה של Google. אם היא לא נטענת, <a href={viewing.url} target="_blank" rel="noopener noreferrer">פתיחת הקובץ עצמו</a>.</Text>
@@ -318,7 +321,7 @@ export function PropertyFiles({ propertyId, country }: { propertyId: string; cou
                   setViewing({ ...viewing, doc: { ...viewing.doc, doc_type: t, sensitive: isSensitive(t, GROUPS) } });
                   await qc.invalidateQueries({ queryKey: key });
                 }} /> : <span />}
-              <Button component="a" href={isDoc(viewing.doc) ? viewerUrl(viewing.url) : viewing.url} target="_blank" rel="noopener noreferrer" variant="light" leftSection={<IconExternalLink size={14} />}>פתיחה בלשונית חדשה</Button></Group>
+              <Button component="a" href={isDoc(viewing.doc) && !isSheet(viewing.doc.file_name ?? viewing.doc.storage_path) ? viewerUrl(viewing.url) : viewing.url} target="_blank" rel="noopener noreferrer" variant="light" leftSection={<IconExternalLink size={14} />}>פתיחה בלשונית חדשה</Button></Group>
           </Stack>
         </Modal>
       )}
