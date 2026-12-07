@@ -54,14 +54,51 @@ Deno.serve(async (req) => {
   const { data: task } = await caller.from('office_tasks').select('subject, body, status, priority, kind, created_at, created_by').eq('id', String(b.task_id ?? '')).maybeSingle();
   if (!task) return reply(404, { error: 'המשימה לא נמצאה' });
   const [{ data: events }, { data: people }] = await Promise.all([
-    caller.from('office_task_events').select('kind, body, data, created_by, created_at').eq('task_id', String(b.task_id)).order('created_at').limit(300),
+    caller.from('office_task_events').select('id, parent_id, kind, body, data, created_by, created_at').eq('task_id', String(b.task_id)).order('created_at').limit(300),
     caller.rpc('task_people'),
   ]);
   // deno-lint-ignore no-explicit-any
   const names = new Map(((people ?? []) as any[]).map((p) => [p.user_id, p.display_name]));
   const when = (s: string) => new Date(s).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem' });
-  const history = (events ?? []).map((e) => `[${when(e.created_at)}] ${names.get(e.created_by) ?? 'המערכת'} · ${e.kind}${e.body ? `: ${e.body}` : e.data ? `: ${JSON.stringify(e.data)}` : ''}`).join('\n');
-  const text = `${task.kind === 'question' ? 'שאלה' : 'משימה'}: ${task.subject}\nנפתחה: ${when(task.created_at)} ע"י ${names.get(task.created_by) ?? '?'}\nמצב: ${task.status} · עדיפות: ${task.priority}\n\nתוכן:\n${task.body ?? '—'}\n\nהיסטוריה ותגובות:\n${history || '—'}`;
+  // The replies as branches (decision 266): each branch with its replies indented under what they
+  // answer, whether it is still open or was marked done (by whom, when), and where a branch was
+  // opened from; the other events (status, changes, passing on) apart.
+  // deno-lint-ignore no-explicit-any
+  const evs = (events ?? []) as any[];
+  const who = (id: string | null) => names.get(id) ?? 'המערכת';
+  const kids = new Map<string, typeof evs>();
+  for (const e of evs) if ((e.kind === 'reply' || e.kind === 'resolve') && e.parent_id) kids.set(e.parent_id, [...(kids.get(e.parent_id) ?? []), e]);
+  const roots = evs.filter((e) => e.kind === 'reply' && !e.parent_id);
+  const branchNo = new Map<string, number>(roots.map((e, i) => [e.id, i + 1]));
+  const branchOf = (id: string): number | undefined => {
+    let cur = evs.find((e) => e.id === id);
+    while (cur?.parent_id) cur = evs.find((e) => e.id === cur.parent_id);
+    return cur ? branchNo.get(cur.id) : undefined;
+  };
+  // deno-lint-ignore no-explicit-any
+  const line = (e: any, depth: number): string[] => {
+    const under = kids.get(e.id) ?? [];
+    const done = under.find((x) => x.kind === 'resolve');
+    const pad = '  '.repeat(depth);
+    const body = String(e.body ?? '(קובץ)').replace(/\n/g, `\n${pad}  `);
+    const out = [`${pad}- [${when(e.created_at)}] ${who(e.created_by)}: ${body}`];
+    for (const r of under.filter((x) => x.kind === 'reply')) out.push(...line(r, depth + 1));
+    if (done) out.push(`${pad}  ✓ טופל ע"י ${who(done.created_by)} ב-${when(done.created_at)}${done.body ? `: ${done.body}` : ''}`);
+    return out;
+  };
+  // deno-lint-ignore no-explicit-any
+  const open = (e: any): boolean => {
+    const under = kids.get(e.id) ?? [];
+    return !under.length || under.filter((x) => x.kind === 'reply').some(open);
+  };
+  const branches = roots.map((e) => {
+    const from = typeof e.data?.branched_from === 'string' ? e.data.branched_from : null;
+    const fromTxt = from ? ` (נפתח מתוך תגובה ${branchOf(from) ? `בענף ${branchOf(from)}` : 'קודמת'})` : '';
+    return [`ענף ${branchNo.get(e.id)}${fromTxt} · ${open(e) ? 'בטיפול' : 'טופל'}`, ...line(e, 1)].join('\n');
+  }).join('\n\n');
+  const other = evs.filter((e) => e.kind !== 'reply' && e.kind !== 'resolve')
+    .map((e) => `- [${when(e.created_at)}] ${who(e.created_by)} · ${e.kind}${e.body ? `: ${e.body}` : e.data ? `: ${JSON.stringify(e.data)}` : ''}`).join('\n');
+  const text = `${task.kind === 'question' ? 'שאלה' : 'משימה'}: ${task.subject}\nנפתחה: ${when(task.created_at)} ע"י ${names.get(task.created_by) ?? '?'}\nמצב: ${task.status} · עדיפות: ${task.priority}\n\nתוכן:\n${task.body ?? '—'}\n\nתגובות לפי ענפים:\n${branches || '—'}\n\nשינויים בפרטי המשימה:\n${other || '—'}`;
 
   // A follow-up question about the same task (decision 264): answered from the task only, with the
   // questions asked before; nothing is stored.
@@ -95,7 +132,7 @@ Deno.serve(async (req) => {
       model: MODEL, max_tokens: 3000,
       betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
       output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
-      system: 'You summarize one task (or question) of the office of See the Future, a company that manages apartments abroad for Israeli owners, for its staff. Write in Hebrew. summary: a short summary (3-8 sentences or short bullet lines starting with "• "): what the task is, what was done and said so far (who, when), what was decided, what is still open and who should act next. Concrete; no greetings or filler; do not invent facts. table: when the task holds data that reads best as a table (amounts, dates, apartments, people and what each did, open items with owners), give it as columns and rows of short strings in Hebrew; otherwise null.',
+      system: 'You summarize one task (or question) of the office of See the Future, a company that manages apartments abroad for Israeli owners, for its staff. Write in Hebrew. summary: a short summary (3-8 sentences or short bullet lines starting with "• "): what the task is, what was done and said so far (who, when), what was decided, what is still open and who should act next. The replies come as branches (ענף 1, ענף 2…), each open (בטיפול) or done (טופל); when there are several, go branch by branch: what each is about, where it stands and who acts next. Concrete; no greetings or filler; do not invent facts. table: when the task holds data that reads best as a table (amounts, dates, apartments, people and what each did, open items with owners), give it as columns and rows of short strings in Hebrew; otherwise null.',
       messages: [{ role: 'user', content: `<task>\n${text}\n</task>` }],
       // deno-lint-ignore no-explicit-any
     } as any);
