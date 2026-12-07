@@ -747,18 +747,25 @@ function Threads({ task, events, dir }: { task: OfficeTask; events: TaskEvent[];
   const threads = buildThreads(events);
   if (!threads.length) return null;
   const open = openBranches(threads);
+  // A branch opened from a reply (decision 260) is shown under that reply, marked; it stays a
+  // branch of its own (its own "בטיפול", and the reply it came from stays open too).
+  const from = (n: ThreadNode) => (typeof n.event.data?.branched_from === 'string' ? n.event.data.branched_from : null);
+  const ids = new Set(events.map((e) => e.id));
+  const branchesOf = new Map<string, ThreadNode[]>();
+  for (const n of threads) { const f = from(n); if (f && ids.has(f)) branchesOf.set(f, [...(branchesOf.get(f) ?? []), n]); }
+  const top = threads.filter((n) => { const f = from(n); return !f || !ids.has(f); });
   return (
     <Stack gap="xs">
       <Group gap="xs">
         <Title order={5}>תגובות</Title>
         {open > 0 ? <Badge color="orange" variant="light">{open} {open === 1 ? 'ענף' : 'ענפים'} בטיפול</Badge> : <Badge color="teal" variant="light">כל הענפים טופלו</Badge>}
       </Group>
-      {threads.map((n) => <ThreadItem key={n.event.id} node={n} task={task} dir={dir} depth={0} />)}
+      {top.map((n) => <ThreadItem key={n.event.id} node={n} task={task} dir={dir} depth={0} branchesOf={branchesOf} />)}
     </Stack>
   );
 }
 
-function ThreadItem({ node, task, dir, depth }: { node: ThreadNode; task: OfficeTask; dir: Directory; depth: number }) {
+function ThreadItem({ node, task, dir, depth, branchesOf = new Map(), branch = false }: { node: ThreadNode; task: OfficeTask; dir: Directory; depth: number; branchesOf?: Map<string, ThreadNode[]>; branch?: boolean }) {
   const qc = useQueryClient();
   const access = useAccess();
   const me = useMe();
@@ -786,11 +793,17 @@ function ThreadItem({ node, task, dir, depth }: { node: ThreadNode; task: Office
   }
   const meta = (x: TaskEvent) => <Text span size="xs" c="dimmed">{new Date(x.created_at).toLocaleString('he-IL')}{x.edited_at ? ' · נערך' : ''}</Text>;
   return (
-    <Box style={depth ? { borderInlineStart: '2px solid var(--mantine-color-gray-3)', paddingInlineStart: 12, marginInlineStart: 6 } : undefined}>
-      <Paper withBorder p="xs" radius="md">
+    <Box style={depth ? { borderInlineStart: branch ? '2px dashed var(--mantine-color-violet-5)' : '2px solid var(--mantine-color-gray-3)', paddingInlineStart: 12, marginInlineStart: 6 } : undefined}>
+      <Paper withBorder p="xs" radius="md" style={branch ? { borderColor: 'var(--mantine-color-violet-4)', background: 'var(--mantine-color-violet-0)' } : undefined}>
         <Group justify="space-between" gap="xs" wrap="nowrap">
-          <Text size="sm"><b>{name(e.created_by)}</b> {meta(e)}{typeof e.data?.branched_from === 'string' && <Text span size="xs" c="violet"> · ענף חדש מתוך תגובה קודמת</Text>}</Text>
-          {node.open && <Badge size="xs" color="orange" variant="light">בטיפול</Badge>}
+          <Group gap={6} wrap="nowrap">
+            {branch && <Badge size="xs" color="violet" variant="filled">ענף חדש</Badge>}
+            <Text size="sm"><b>{name(e.created_by)}</b> {meta(e)}{!branch && typeof e.data?.branched_from === 'string' && <Text span size="xs" c="violet"> · ענף חדש מתוך תגובה קודמת</Text>}</Text>
+          </Group>
+          <Group gap={4} wrap="nowrap">
+            {(branchesOf.get(e.id)?.length ?? 0) > 0 && <Badge size="xs" color="violet" variant="light">נפתח ממנה ענף{branchesOf.get(e.id)!.length > 1 ? ` (${branchesOf.get(e.id)!.length})` : ''}</Badge>}
+            {node.open && <Badge size="xs" color="orange" variant="light">בטיפול</Badge>}
+          </Group>
         </Group>
         {editing?.id === e.id ? (
           <Composer taskId={task.id} initialText={e.body ?? ''} initialFiles={e.files ?? []} submitLabel="שמירה" onCancel={() => setEditing(null)} onSubmit={(t, f) => save(e, t, f)} />
@@ -812,7 +825,8 @@ function ThreadItem({ node, task, dir, depth }: { node: ThreadNode; task: Office
         )}
       </Paper>
       <Stack gap={6} mt={6}>
-        {node.children.map((c) => <ThreadItem key={c.event.id} node={c} task={task} dir={dir} depth={depth + 1} />)}
+        {node.children.map((c) => <ThreadItem key={c.event.id} node={c} task={task} dir={dir} depth={depth + 1} branchesOf={branchesOf} />)}
+        {(branchesOf.get(node.event.id) ?? []).map((b) => <ThreadItem key={b.event.id} node={b} task={task} dir={dir} depth={depth + 1} branchesOf={branchesOf} branch />)}
         {node.resolved && (
           <Box style={{ borderInlineStart: '2px solid var(--mantine-color-teal-4)', paddingInlineStart: 12, marginInlineStart: 6 }}>
             <Group gap={4}>
