@@ -4,7 +4,7 @@ import { notifications } from '@mantine/notifications';
 import { IconBrandWhatsapp, IconDownload, IconFileTypePdf } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { useMemo, useRef, useState } from 'react';
-import { ACCOUNT_KIND_HE, categoryLabel, CURRENCY_SIGN } from '../lib/format';
+import { ACCOUNT_KIND_HE, balanceOrder, categoryLabel, CURRENCY_SIGN } from '../lib/format';
 import { useAccountEntries, useClientAccounts } from '../lib/queries';
 import { buildStatement, combine, mergeFees, type AccountStatement } from '../lib/statement';
 
@@ -38,7 +38,7 @@ export function ClientReport({ partyId, name, conversationId, canSend, onClose, 
   const ids = (accounts.data ?? []).map((a) => a.id);
   const entries = useAccountEntries(ids);
   const statements = useMemo<AccountStatement[]>(() => buildStatement(
-    (accounts.data ?? []).map((a) => ({
+    [...(accounts.data ?? [])].sort(balanceOrder).map((a) => ({
       id: a.id, currency: a.currency,
       title: a.kind === 'client_bank' ? `הופקד בחשבון שלך (${a.currency})` : `${ACCOUNT_KIND_HE[a.kind] ?? a.kind}${a.holder ? ` · ${a.holder.display_name}` : ''} (${a.currency})`,
     })),
