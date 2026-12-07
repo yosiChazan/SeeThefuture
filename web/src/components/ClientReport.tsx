@@ -6,7 +6,7 @@ import dayjs from 'dayjs';
 import { useMemo, useRef, useState } from 'react';
 import { ACCOUNT_KIND_HE, categoryLabel, CURRENCY_SIGN } from '../lib/format';
 import { useAccountEntries, useClientAccounts } from '../lib/queries';
-import { buildStatement, mergeFees, type AccountStatement } from '../lib/statement';
+import { buildStatement, combine, mergeFees, type AccountStatement } from '../lib/statement';
 
 const FEES = new Set(['mgmt_fee', 'office_fee']);
 import { supabase } from '../lib/supabase';
@@ -29,7 +29,8 @@ export function ClientReport({ partyId, name, conversationId, canSend, onClose, 
 }) {
   const [from, setFrom] = useState(dayjs().subtract(3, 'month').startOf('month').format('YYYY-MM-DD'));
   const [to, setTo] = useState(dayjs().format('YYYY-MM-DD'));
-  const [level, setLevel] = useState<'summary' | 'detail'>('summary');
+  // The report goes out as "date + balances" by default (decision 256).
+  const [level, setLevel] = useState<'combined' | 'summary' | 'detail'>('combined');
   const [caption, setCaption] = useState(`שלום, מצורף דוח החשבון שלך לתקופה ${d(from)}–${d(to)}.`);
   const [busy, setBusy] = useState<'send' | 'download' | null>(null);
   const preview = useRef<HTMLDivElement>(null);
@@ -108,7 +109,7 @@ export function ClientReport({ partyId, name, conversationId, canSend, onClose, 
         <Group align="flex-end" gap="sm">
           <DateInput label="מתאריך" valueFormat="DD.MM.YYYY" value={from} onChange={(x) => x && setFrom(dayjs(x).format('YYYY-MM-DD'))} w={140} />
           <DateInput label="עד תאריך" valueFormat="DD.MM.YYYY" value={to} onChange={(x) => x && setTo(dayjs(x).format('YYYY-MM-DD'))} w={140} />
-          <SegmentedControl value={level} onChange={(x) => setLevel(x as typeof level)} data={[{ value: 'summary', label: 'סיכום לפי חודש' }, { value: 'detail', label: 'כל השורות' }]} />
+          <SegmentedControl value={level} onChange={(x) => setLevel(x as typeof level)} data={[{ value: 'combined', label: 'תאריך + יתרות' }, { value: 'summary', label: 'סיכום לפי חודש' }, { value: 'detail', label: 'כל השורות לפי חשבון' }]} />
         </Group>
         <Group justify="space-between"><Text size="sm" fw={600}>תצוגה מקדימה</Text>
           <Group gap="xs">
@@ -123,7 +124,34 @@ export function ClientReport({ partyId, name, conversationId, canSend, onClose, 
               </Group>
               <Text size="sm" mt={6} mb="md">תקופה: {d(from)} – {d(to)} · הופק {dayjs().format('DD.MM.YYYY')}</Text>
               {!statements.length && <Text c="dimmed">אין תנועות בתקופה.</Text>}
-              {statements.map((s) => {
+              {level === 'combined' && statements.length > 0 && (() => {
+                const all = combine(statements);
+                const cur = (i: number) => statements[i].account.currency;
+                const head: React.CSSProperties = { whiteSpace: 'normal', lineHeight: 1.2, fontSize: 10, borderInlineStart: '1px solid #dee2e6' };
+                const cell: React.CSSProperties = { whiteSpace: 'nowrap', borderInlineStart: '1px solid #dee2e6' };
+                return (
+                  <Table fz="xs" verticalSpacing={3} withRowBorders>
+                    <Table.Thead>
+                      <Table.Tr><Table.Th>תאריך</Table.Th><Table.Th>פירוט</Table.Th><Table.Th>דירה</Table.Th><Table.Th>סכום</Table.Th>
+                        {statements.map((s) => <Table.Th key={s.account.id} style={head}>יתרה: {s.account.title}</Table.Th>)}</Table.Tr>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      <Table.Tr bg="gray.0"><Table.Td colSpan={4} fw={600}>יתרה ב-{d(from)}</Table.Td>
+                        {all.opening.map((v, i) => <Table.Td key={i} fw={600} style={cell}><N v={v} c={cur(i)} /></Table.Td>)}</Table.Tr>
+                      {all.lines.map((l, j) => (
+                        <Table.Tr key={j}>
+                          <Table.Td style={{ whiteSpace: 'nowrap' }}>{d(l.on)}</Table.Td><Table.Td>{l.label}</Table.Td><Table.Td>{l.place ?? ''}</Table.Td>
+                          <Table.Td style={{ whiteSpace: 'nowrap' }}><N v={l.amount} c={cur(l.account)} /></Table.Td>
+                          {l.balances.map((v, i) => <Table.Td key={i} style={{ ...cell, fontWeight: i === l.account ? 700 : undefined, color: i === l.account ? undefined : '#868e96' }}><N v={v} c={cur(i)} /></Table.Td>)}
+                        </Table.Tr>
+                      ))}
+                      <Table.Tr bg="gray.0"><Table.Td colSpan={4} fw={700}>יתרה ב-{d(to)}</Table.Td>
+                        {all.closing.map((v, i) => <Table.Td key={i} fw={700} style={cell}><N v={v} c={cur(i)} /></Table.Td>)}</Table.Tr>
+                    </Table.Tbody>
+                  </Table>
+                );
+              })()}
+              {level !== 'combined' && statements.map((s) => {
                 const c = s.account.currency;
                 return (
                   <div key={s.account.id} style={{ marginBottom: 22 }}>

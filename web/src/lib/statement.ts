@@ -52,3 +52,15 @@ export function mergeFees<T extends StatementEntry & { fee?: boolean }>(entries:
   }
   return out;
 }
+
+// All the accounts in one list by date, with every account's balance after each line (decision
+// 256), as "תאריך + יתרות" in the office's ledger: the line's own account's balance moves, the
+// others stay. From the per-account statements, so the numbers are the same.
+export interface CombinedLine { on: string; label: string; place: string | null; account: number; amount: number; balances: number[] }
+export function combine(statements: AccountStatement[]): { opening: number[]; closing: number[]; lines: CombinedLine[] } {
+  const bal = statements.map((s) => s.opening);
+  const all = statements.flatMap((s, account) => s.lines.map((l, i) => ({ ...l, account, i })))
+    .sort((a, b) => a.on.localeCompare(b.on) || a.account - b.account || a.i - b.i);
+  const lines = all.map((l) => { bal[l.account] = l.balance; return { on: l.on, label: l.label, place: l.place, account: l.account, amount: l.amount, balances: [...bal] }; });
+  return { opening: statements.map((s) => s.opening), closing: statements.map((s) => s.closing), lines };
+}
