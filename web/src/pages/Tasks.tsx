@@ -255,7 +255,8 @@ function useCanDelete() {
   const me = useMe();
   // A question may be deleted at any time by whoever asked or was asked ("already talked about", decision 194).
   return (t: OfficeTask) => (t.kind === 'question' && (access.isManagement || access.isAdmin || t.created_by === me || t.office_task_assignees.some((a) => a.user_id === me)))
-    || (t.status === 'done' && (access.isManagement || access.isAdmin || t.created_by === me));
+    // A task: at any time, by whoever opened it, management or an admin (decision 262).
+    || (t.kind !== 'question' && (access.isManagement || access.isAdmin || t.created_by === me));
 }
 function TaskView({ task, dir, onClose }: { task: OfficeTask; dir: Directory; onClose: () => void }) {
   const qc = useQueryClient();
