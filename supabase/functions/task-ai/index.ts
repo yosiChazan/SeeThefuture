@@ -10,6 +10,17 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
 const MODEL = 'claude-opus-5-5';
+const ADMIN = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false }, db: { schema: 'app' } });
+// Every AI call is counted (decision 265): what for, who, the model and the tokens; no content.
+// deno-lint-ignore no-explicit-any
+async function logCall(kind: string, res: any, userId: string | null, refId: string | null) {
+  try {
+    const u = res?.usage ?? {};
+    await ADMIN.from('ai_calls').insert({ kind, user_id: userId, ref_id: refId, model: res?.model ?? null,
+      input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0, cache_tokens: (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) });
+  } catch { /* counting never stops an answer */ }
+}
+
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
@@ -70,6 +81,7 @@ Deno.serve(async (req) => {
         messages: turns,
         // deno-lint-ignore no-explicit-any
       } as any);
+      await logCall('task_question', res, me.user.id, String(b.task_id));
       if (res.stop_reason === 'refusal') return reply(422, { error: 'ה-AI לא ענה על השאלה' });
       // deno-lint-ignore no-explicit-any
       const t = res.content.find((x: any) => x.type === 'text') as { text: string } | undefined;
@@ -87,6 +99,7 @@ Deno.serve(async (req) => {
       messages: [{ role: 'user', content: `<task>\n${text}\n</task>` }],
       // deno-lint-ignore no-explicit-any
     } as any);
+    await logCall('task_summary', res, me.user.id, String(b.task_id));
     if (res.stop_reason === 'refusal') return reply(422, { error: 'ה-AI לא סיכם את המשימה' });
     // deno-lint-ignore no-explicit-any
     const t = res.content.find((x: any) => x.type === 'text') as { text: string } | undefined;

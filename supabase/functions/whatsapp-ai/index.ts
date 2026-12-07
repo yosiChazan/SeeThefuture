@@ -20,6 +20,17 @@ import Anthropic from 'npm:@anthropic-ai/sdk';
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const admin = createClient(URL_, SERVICE, { auth: { persistSession: false }, db: { schema: 'app' } });
+const ADMIN = admin;
+// Every AI call is counted (decision 265): what for, who, the model and the tokens; no content.
+// deno-lint-ignore no-explicit-any
+async function logCall(kind: string, res: any, userId: string | null, refId: string | null) {
+  try {
+    const u = res?.usage ?? {};
+    await ADMIN.from('ai_calls').insert({ kind, user_id: userId, ref_id: refId, model: res?.model ?? null,
+      input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0, cache_tokens: (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) });
+  } catch { /* counting never stops an answer */ }
+}
+
 const env = (k: string) => Deno.env.get(k) ?? '';
 const GRAPH = () => env('WA_API_BASE') || `https://graph.facebook.com/${env('WA_GRAPH_VERSION') || 'v27.0'}`;
 const MODEL = 'claude-opus-5-5';
@@ -154,6 +165,7 @@ async function answer(conversationId: string): Promise<Json> {
     // deno-lint-ignore no-explicit-any
   } as any);
 
+  await logCall('chat_reply', res, null, c.id);
   if (res.stop_reason === 'refusal') { await handBack(c.id, 'ה-AI לא ענה על ההודעה הזו'); return { handback: true }; }
   // deno-lint-ignore no-explicit-any
   const textBlock = res.content.find((b: any) => b.type === 'text') as { text: string } | undefined;
@@ -174,7 +186,7 @@ const SUMMARY_SCHEMA = {
   required: ['summary', 'waiting_on'],
   additionalProperties: false,
 };
-async function summarize(conversationId: string): Promise<Json> {
+async function summarize(conversationId: string, by: string | null = null): Promise<Json> {
   const { data: rows } = await admin.from('messages').select('direction, origin, kind, body, created_at')
     .eq('conversation_id', conversationId).order('created_at', { ascending: false }).limit(80);
   const msgs = (rows ?? []).reverse();
@@ -192,6 +204,7 @@ async function summarize(conversationId: string): Promise<Json> {
     messages: [{ role: 'user', content: `<chat>\n${transcript}\n</chat>` }],
     // deno-lint-ignore no-explicit-any
   } as any);
+  await logCall('chat_summary', res, by, conversationId);
   if (res.stop_reason === 'refusal') return { summary: null };
   // deno-lint-ignore no-explicit-any
   const t = res.content.find((b: any) => b.type === 'text') as { text: string } | undefined;
@@ -203,7 +216,7 @@ async function summarize(conversationId: string): Promise<Json> {
 
 // A follow-up question about a chat (decision 264): answered from its messages only, with the
 // questions asked before; nothing is stored, nothing is sent.
-async function ask(conversationId: string, question: string, history: Json[]): Promise<Json> {
+async function ask(conversationId: string, question: string, history: Json[], by: string | null = null): Promise<Json> {
   const { data: rows } = await admin.from('messages').select('direction, origin, kind, body, created_at')
     .eq('conversation_id', conversationId).order('created_at', { ascending: false }).limit(300);
   const msgs = (rows ?? []).reverse();
@@ -221,6 +234,7 @@ async function ask(conversationId: string, question: string, history: Json[]): P
     messages: turns,
     // deno-lint-ignore no-explicit-any
   } as any);
+  await logCall('chat_question', res, by, conversationId);
   if (res.stop_reason === 'refusal') return { answer: 'ה-AI לא ענה על השאלה' };
   // deno-lint-ignore no-explicit-any
   const t = res.content.find((x: any) => x.type === 'text') as { text: string } | undefined;
@@ -257,10 +271,10 @@ Deno.serve(async (req) => {
     const { data: seen } = await caller.from('conversations').select('id').eq('id', id).maybeSingle();
     if (!seen) return reply(404, { error: 'השיחה לא נמצאה' });
     if (typeof b.question !== 'string' || !b.question.trim()) return reply(400, { error: 'אין שאלה' });
-    try { return reply(200, await ask(id, b.question, Array.isArray(b.history) ? b.history : [])); } catch (e) { return reply(500, { error: (e as Error).message }); }
+    try { return reply(200, await ask(id, b.question, Array.isArray(b.history) ? b.history : [], me.user.id)); } catch (e) { return reply(500, { error: (e as Error).message }); }
   }
   if (b.action === 'summary') {
-    try { return reply(200, await summarize(id)); } catch (e) { return reply(500, { error: (e as Error).message }); }
+    try { return reply(200, await summarize(id, me.user.id)); } catch (e) { return reply(500, { error: (e as Error).message }); }
   }
   if (b.action === 'stop') {
     await admin.from('conversations').update({ ai_guide_id: null, ai_until: null, ai_handback_reason: 'נעצר ע"י עובד', ai_handback_at: new Date().toISOString() }).eq('id', id);
