@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Badge, Button, Card, FileInput, Group, Image, Modal, Paper, Progress, Select, SimpleGrid, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Button, Card, Checkbox, FileInput, Group, Image, Modal, Paper, Progress, Select, SimpleGrid, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import { unzip, type Unzipped } from 'fflate';
 import { notifications } from '@mantine/notifications';
@@ -105,6 +105,25 @@ export function PropertyFiles({ propertyId, country }: { propertyId: string; cou
   const [zipProgress, setZipProgress] = useState<{ done: number; total: number; added: number; existed: number; failed: string[] } | null>(null);
   const canEdit = access.canEdit(country);
   const GROUPS = useFileGroups();
+  // Marking several files and moving them to another tab (decision 267).
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [moveTo, setMoveTo] = useState<string | null>(null);
+  const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  async function moveMarked() {
+    if (!moveTo) return;
+    const target = GROUPS.find((g) => g.key === moveTo);
+    if (!target) return;
+    setBusy(true);
+    try {
+      for (const d of all.filter((x) => picked.has(x.id))) {
+        const t = typeInGroup(target.key, d.doc_type, GROUPS);
+        must(await supabase.from('documents').update({ doc_type: t, sensitive: isSensitive(t, GROUPS) }).eq('id', d.id));
+      }
+      notifications.show({ color: 'teal', message: `${picked.size} קבצים הועברו ל"${target.label}"` });
+      setPicked(new Set()); setMoveTo(null);
+      await qc.invalidateQueries({ queryKey: key });
+    } catch (e) { notifications.show({ color: 'red', message: (e as Error).message }); } finally { setBusy(false); }
+  }
 
   const all = docs.data ?? [];
   const group = GROUPS.find((g) => g.key === tab) ?? GROUPS[0];
@@ -222,18 +241,33 @@ export function PropertyFiles({ propertyId, country }: { propertyId: string; cou
           </Group>
         )}
       </Group>
-      <Tabs value={tab} onChange={(v) => { if (v) { setTab(v); setLimit(PAGE); } }}>
+      <Tabs value={tab} onChange={(v) => { if (v) { setTab(v); setLimit(PAGE); setPicked(new Set()); } }}>
         <Tabs.List mb="sm">
           {GROUPS.map((g) => <Tabs.Tab key={g.key} value={g.key}>{g.label} ({inGroup(g).length})</Tabs.Tab>)}
         </Tabs.List>
       </Tabs>
       {docs.isLoading ? <Text size="sm" c="dimmed">טוען…</Text> : !shown.length ? <Text size="sm" c="dimmed">אין קבצים</Text> : (
         <>
+          {canEdit && (
+            <Group gap="xs" mb="xs">
+              <Checkbox size="xs" label={picked.size ? `סומנו ${picked.size}` : 'סימון הכול'} checked={!!shown.length && shown.every((d) => picked.has(d.id))}
+                indeterminate={picked.size > 0 && !shown.every((d) => picked.has(d.id))}
+                onChange={(e) => setPicked(e.currentTarget.checked ? new Set(shown.map((d) => d.id)) : new Set())} />
+              {picked.size > 0 && <>
+                <Select size="xs" w={200} placeholder="להעביר ל…" value={moveTo} onChange={setMoveTo}
+                  data={GROUPS.filter((g) => g.key !== group.key).map((g) => ({ value: g.key, label: g.label }))} />
+                <Button size="xs" onClick={moveMarked} loading={busy} disabled={!moveTo}>העברה</Button>
+                {moveTo && group.sensitive && !GROUPS.find((g) => g.key === moveTo)?.sensitive && <Text size="xs" c="orange">שימו לב: שם הקבצים לא רגישים, וכל מי שרואה את הנכס יראה אותם.</Text>}
+              </>}
+            </Group>
+          )}
           <SimpleGrid cols={{ base: 2, sm: 3, md: 4, lg: 6 }} spacing="sm">
             {shown.map((d) => {
               const url = thumbs.data?.get(d.storage_path);
               return (
-                <Card key={d.id} withBorder padding={6} radius="md" style={{ cursor: 'pointer' }} onClick={() => open(d)}>
+                <Card key={d.id} withBorder padding={6} radius="md" style={{ cursor: 'pointer', outline: picked.has(d.id) ? '2px solid var(--mantine-color-blue-5)' : undefined }} onClick={() => open(d)}>
+                  {canEdit && <Checkbox size="xs" aria-label="סימון" checked={picked.has(d.id)} onChange={() => undefined}
+                    onClick={(e) => { e.stopPropagation(); toggle(d.id); }} style={{ position: 'absolute', top: 6, insetInlineStart: 6, zIndex: 2 }} />}
                   <Card.Section>
                     {d.sensitive
                       ? (secret?.get(d.storage_path)
