@@ -1,4 +1,5 @@
-import { Group, Paper, SegmentedControl, SimpleGrid, Table, Text, Title } from '@mantine/core';
+import { Button, Group, Paper, SegmentedControl, SimpleGrid, Table, Text, Title } from '@mantine/core';
+import { IconExternalLink } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -56,6 +57,12 @@ export function AiUsage() {
         <Title order={4}>שימוש ב-AI</Title>
         <SegmentedControl size="xs" value={range} onChange={(v) => setRange(v as typeof range)}
           data={[{ value: '7', label: '7 ימים' }, { value: '30', label: '30 יום' }, { value: 'month', label: 'החודש' }, { value: 'all', label: 'הכול' }]} />
+      </Group>
+      {/* Where the money is (Claude Console): balance and credit, and the cost by day. */}
+      <Group gap="xs" mb="sm">
+        <Button size="xs" variant="light" color="violet" component="a" href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener noreferrer" rightSection={<IconExternalLink size={12} />}>יתרה ותשלום (Billing)</Button>
+        <Button size="xs" variant="default" component="a" href="https://platform.claude.com/cost" target="_blank" rel="noopener noreferrer" rightSection={<IconExternalLink size={12} />}>עלות בדולרים (Cost)</Button>
+        <Button size="xs" variant="default" component="a" href="https://platform.claude.com/usage" target="_blank" rel="noopener noreferrer" rightSection={<IconExternalLink size={12} />}>שימוש (Usage)</Button>
       </Group>
       <Text size="xs" c="dimmed" mb="sm">כל פנייה של המערכת ל-AI נספרת מ-{dayjs('2026-12-07').format('DD.MM.YYYY')}. העלות בדולרים מופיעה ב-Claude Console (platform.claude.com, בדפים Usage ו-Cost).</Text>
       {q.isLoading ? <Text size="sm" c="dimmed">טוען…</Text> : !calls.length ? <Text size="sm" c="dimmed">אין פניות בטווח הזה.</Text> : <>
