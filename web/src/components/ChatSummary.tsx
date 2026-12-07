@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { AiFollowUp } from './AiFollowUp';
 
 // Where a WhatsApp chat stands, summarized by AI (SPEC decision 186): what the client wants, what
 // was done, what is open and whose turn it is. Written again when the chat is shown after new
@@ -59,6 +60,7 @@ export function ChatSummary({ chat, link = false, auto = false }: { chat: Summar
           {busy && !chat.ai_summary ? <Group gap={6}><Loader size="xs" /><Text size="sm" c="dimmed">מסכם…</Text></Group>
             : error ? <Text size="sm" c="red">{error}</Text>
             : <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{chat.ai_summary ?? 'עוד אין סיכום (↻ לסיכום)'}{chat.ai_summary && stale ? ' · יש הודעות חדשות מאז הסיכום' : ''}</Text>}
+          {chat.ai_summary && <AiFollowUp key={chat.id} fn="whatsapp-ai" body={{ action: 'ask', conversation_id: chat.id }} />}
         </div>
         <Tooltip label="לכתוב את סיכום ה-AI מחדש לפי ההודעות האחרונות"><ActionIcon size="sm" variant="subtle" color="violet" loading={busy} onClick={refresh} aria-label="סיכום מחדש"><IconRefresh size={14} /></ActionIcon></Tooltip>
       </Group>

@@ -4,6 +4,7 @@
 //                                                   most); it answers the client's last message now
 //   { action: 'stop', conversation_id }             staff: take the chat back
 //   { action: 'summary', conversation_id }          staff: a short summary of where the chat stands
+//   { action: 'ask', conversation_id, question, history? }  staff: a follow-up question about the chat (decision 264)
 //                                                   (decision 186), saved on the chat
 //   { action: 'reply', conversation_id }            whatsapp-webhook, after a client's message in
 //                                                   a chat the AI holds (service-role key)
@@ -200,6 +201,32 @@ async function summarize(conversationId: string): Promise<Json> {
   return { summary: out.summary, waiting_on: out.waiting_on, at: now };
 }
 
+// A follow-up question about a chat (decision 264): answered from its messages only, with the
+// questions asked before; nothing is stored, nothing is sent.
+async function ask(conversationId: string, question: string, history: Json[]): Promise<Json> {
+  const { data: rows } = await admin.from('messages').select('direction, origin, kind, body, created_at')
+    .eq('conversation_id', conversationId).order('created_at', { ascending: false }).limit(300);
+  const msgs = (rows ?? []).reverse();
+  const who = (m: Json) => m.direction === 'in' ? 'לקוח' : m.origin === 'ai' ? 'AI' : m.origin === 'app' ? 'משרד (טלפון)' : 'משרד';
+  const transcript = msgs.map((m) => `[${new Date(m.created_at).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem' })}] ${who(m)}: ${(m.body ?? '').trim() || `[${m.kind}]`}`).join('\n');
+  const turns: { role: 'user' | 'assistant'; content: string }[] = [];
+  for (const h of history.slice(-10)) if (h?.q && h?.a) turns.push({ role: 'user', content: String(h.q).slice(0, 2000) }, { role: 'assistant', content: String(h.a).slice(0, 4000) });
+  turns.push({ role: 'user', content: question.slice(0, 2000) });
+  turns[0] = { role: 'user', content: `<chat>\n${transcript || '—'}\n</chat>\n\n${turns[0].content}` };
+  const res = await new Anthropic().beta.messages.create({
+    model: MODEL, max_tokens: 2000,
+    betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    output_config: { effort: 'low' },
+    system: 'You answer the office staff of See the Future (apartments abroad managed for Israeli owners) about one WhatsApp chat with a client, given in <chat>. Answer in Hebrew, short and concrete, only from what the chat says (quote dates when useful); when the answer is not there, say so plainly. No greetings.',
+    messages: turns,
+    // deno-lint-ignore no-explicit-any
+  } as any);
+  if (res.stop_reason === 'refusal') return { answer: 'ה-AI לא ענה על השאלה' };
+  // deno-lint-ignore no-explicit-any
+  const t = res.content.find((x: any) => x.type === 'text') as { text: string } | undefined;
+  return { answer: t?.text?.trim() ?? '' };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return reply(405, { error: 'POST only' });
@@ -225,6 +252,13 @@ Deno.serve(async (req) => {
   const [staff, mfa] = await Promise.all([caller.rpc('is_staff'), caller.rpc('mfa_verified')]);
   if (!me?.user || staff.data !== true || mfa.data !== true) return reply(403, { error: 'staff only' });
 
+  if (b.action === 'ask') {
+    // Only a chat the caller may see.
+    const { data: seen } = await caller.from('conversations').select('id').eq('id', id).maybeSingle();
+    if (!seen) return reply(404, { error: 'השיחה לא נמצאה' });
+    if (typeof b.question !== 'string' || !b.question.trim()) return reply(400, { error: 'אין שאלה' });
+    try { return reply(200, await ask(id, b.question, Array.isArray(b.history) ? b.history : [])); } catch (e) { return reply(500, { error: (e as Error).message }); }
+  }
   if (b.action === 'summary') {
     try { return reply(200, await summarize(id)); } catch (e) { return reply(500, { error: (e as Error).message }); }
   }

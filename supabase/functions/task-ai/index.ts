@@ -1,5 +1,6 @@
 // An AI summary of a task or question, only when someone presses the button (SPEC decision 222).
 //   POST { task_id }  →  { summary, table: { columns, rows } | null }
+//   POST { task_id, question, history?: [{ q, a }] }  →  { answer }   a follow-up question (decision 264)
 // The task is read with the caller's own rights (row-level security), so only a task they may see
 // is summarized; nothing is stored. Staff who completed their second step only.
 // Secret: ANTHROPIC_API_KEY.
@@ -50,6 +51,31 @@ Deno.serve(async (req) => {
   const when = (s: string) => new Date(s).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem' });
   const history = (events ?? []).map((e) => `[${when(e.created_at)}] ${names.get(e.created_by) ?? 'המערכת'} · ${e.kind}${e.body ? `: ${e.body}` : e.data ? `: ${JSON.stringify(e.data)}` : ''}`).join('\n');
   const text = `${task.kind === 'question' ? 'שאלה' : 'משימה'}: ${task.subject}\nנפתחה: ${when(task.created_at)} ע"י ${names.get(task.created_by) ?? '?'}\nמצב: ${task.status} · עדיפות: ${task.priority}\n\nתוכן:\n${task.body ?? '—'}\n\nהיסטוריה ותגובות:\n${history || '—'}`;
+
+  // A follow-up question about the same task (decision 264): answered from the task only, with the
+  // questions asked before; nothing is stored.
+  if (typeof b.question === 'string' && b.question.trim()) {
+    try {
+      const turns: { role: 'user' | 'assistant'; content: string }[] = [];
+      for (const h of (Array.isArray(b.history) ? b.history : []).slice(-10)) {
+        if (h?.q && h?.a) turns.push({ role: 'user', content: String(h.q).slice(0, 2000) }, { role: 'assistant', content: String(h.a).slice(0, 4000) });
+      }
+      turns.push({ role: 'user', content: String(b.question).slice(0, 2000) });
+      turns[0] = { role: 'user', content: `<task>\n${text}\n</task>\n\n${turns[0].content}` };
+      const res = await new Anthropic().beta.messages.create({
+        model: MODEL, max_tokens: 2000,
+        betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+        output_config: { effort: 'low' },
+        system: 'You answer the office staff of See the Future (apartments abroad managed for Israeli owners) about one task or question, given in <task>. Answer in Hebrew, short and concrete, only from what the task and its replies say; when the answer is not there, say so plainly. No greetings.',
+        messages: turns,
+        // deno-lint-ignore no-explicit-any
+      } as any);
+      if (res.stop_reason === 'refusal') return reply(422, { error: 'ה-AI לא ענה על השאלה' });
+      // deno-lint-ignore no-explicit-any
+      const t = res.content.find((x: any) => x.type === 'text') as { text: string } | undefined;
+      return reply(200, { answer: t?.text?.trim() ?? '' });
+    } catch (e) { return reply(500, { error: (e as Error).message }); }
+  }
 
   try {
     const client = new Anthropic();
