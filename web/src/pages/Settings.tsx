@@ -12,6 +12,7 @@ import { TaskCategoriesSettings } from '../components/TaskCategoriesSettings';
 import { SplitNames } from '../components/SplitNames';
 import { WhatsAppSettings } from '../components/WhatsAppSettings';
 import { AiGuidesSettings } from '../components/AiGuidesSettings';
+import { AiUsage } from '../components/AiUsage';
 import { useAccess } from '../lib/access';
 import { listSharedFiles, loadDropbox, saveSettings, startConnect } from '../lib/dropbox';
 
@@ -51,6 +52,7 @@ export function Settings() {
       <Title order={2}>הגדרות</Title>
       <WhatsAppSettings />
       <AiGuidesSettings />
+      <AiUsage />
       <QueryState q={q}>{(d) => (
         <Paper withBorder p="md">
           <Group justify="space-between" mb="sm">
