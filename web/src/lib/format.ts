@@ -98,3 +98,13 @@ export function owners(p: Property): string {
 // Rooms of an apartment in Georgia (decision 249).
 export const ROOMS_OPTIONS = [{ value: 'studio', label: 'סטודיו' }, { value: '1', label: '1' }, { value: '2', label: '2' }, { value: '3', label: '3' }];
 export const roomsLabel = (r: string | null | undefined) => (r === 'studio' ? 'סטודיו' : r ?? null);
+
+// The order of balances in "date + balances" (decision 257): first the money held by a manager
+// (Gershon's, Ofir's… box), then the client's own; in each, hryvnia, lei, euro, dollar, shekel.
+const CLIENT_SIDE = new Set(['client_bank', 'legacy_card', 'company']);
+const CURRENCY_ORDER = ['UAH', 'RON', 'EUR', 'USD', 'ILS', 'GEL'];
+export function balanceOrder(a: { kind: string; currency: string }, b: { kind: string; currency: string }): number {
+  const side = (x: { kind: string }) => (CLIENT_SIDE.has(x.kind) ? 1 : 0);
+  const cur = (x: { currency: string }) => { const i = CURRENCY_ORDER.indexOf(x.currency); return i < 0 ? 99 : i; };
+  return side(a) - side(b) || cur(a) - cur(b);
+}

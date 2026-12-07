@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAccess } from '../lib/access';
 import { must, supabase } from '../lib/supabase';
 import { useState } from 'react';
-import { ACCOUNT_KIND_HE, categoryLabel, amountLabel, date, money, owners, propertyTitle } from '../lib/format';
+import { ACCOUNT_KIND_HE, balanceOrder, categoryLabel, amountLabel, date, money, owners, propertyTitle } from '../lib/format';
 import { useProperties } from '../lib/queries';
 import type { EntryRow } from '../lib/queries';
 import { nextSort, sortLedger, type LedgerKey, type LedgerSort } from '../lib/ledgerSort';
@@ -440,14 +440,14 @@ function Combined({ title, accounts, entries, from, property, edit, marks, onVoi
   title: string; accounts: Account[]; entries: EntryRow[]; from: string | null; property: boolean; edit?: Edit; marks: Marks; onVoid: (e: EntryRow) => void;
 }) {
   // The columns, in the order chosen (dragged), kept in this browser for this set of accounts.
-  const storeKey = `ledger-cols:${accounts.map((a) => a.id).sort().join(',')}`;
+  const storeKey = `ledger-cols-v2:${accounts.map((a) => a.id).sort().join(',')}`;
   const [cols, setColsRaw] = useState<string[]>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(storeKey) ?? 'null') as string[] | null;
       const ok = saved?.filter((id) => accounts.some((a) => a.id === id));
       if (ok?.length) return ok;
     } catch { /* no storage */ }
-    return accounts.map((a) => a.id);
+    return [...accounts].sort(balanceOrder).map((a) => a.id);
   });
   const setCols = (v: string[]) => { setColsRaw(v); try { localStorage.setItem(storeKey, JSON.stringify(v)); } catch { /* no storage */ } };
   const [newest, setNewest] = useState(true);
