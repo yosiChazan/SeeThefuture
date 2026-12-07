@@ -15,6 +15,7 @@ import { WaSaveDoc, type WaFile } from '../components/WaSaveDoc';
 import { ClientForm } from '../components/ClientForm';
 import { Linkify } from '../components/Linkify';
 import { ClientReport } from '../components/ClientReport';
+import { QuickReplies } from '../components/QuickReplies';
 import { YarachMonth } from '../components/YarachMonth';
 import { MANUAL } from '../lib/manual';
 import { toE164 } from '../lib/phone';
@@ -541,7 +542,7 @@ export function Messages() {
                   })}
                 </Stack>
               </ScrollArea>
-              <Composer conversation={current} connected={connected} windowOpen={windowOpen} quoting={quoting} quoteName={quoteName} onUnquote={() => setQuoting(null)} onSent={() => { setQuoting(null); qc.invalidateQueries({ queryKey: ['messages', current.id] }); qc.invalidateQueries({ queryKey: ['messages-recent'] }); qc.invalidateQueries({ queryKey: ['conversations'] }); }} />
+              <Composer clientName={(who(current) ?? '').split(' ')[0]} conversation={current} connected={connected} windowOpen={windowOpen} quoting={quoting} quoteName={quoteName} onUnquote={() => setQuoting(null)} onSent={() => { setQuoting(null); qc.invalidateQueries({ queryKey: ['messages', current.id] }); qc.invalidateQueries({ queryKey: ['messages-recent'] }); qc.invalidateQueries({ queryKey: ['conversations'] }); }} />
             </>
           )}
         </Box>
@@ -681,7 +682,7 @@ function Media({ path, kind, name }: { path: string; kind?: string; name?: strin
 interface Template { name: string; language: string; category: string; body: string }
 
 // The typing bar: a text within the 24 hours; after them, an approved template.
-function Composer({ conversation, connected, windowOpen, quoting, quoteName, onUnquote, onSent }: { conversation: Conversation; connected: boolean; windowOpen: boolean; quoting: Message | null; quoteName: (m: Message) => string; onUnquote: () => void; onSent: () => void }) {
+function Composer({ conversation, connected, windowOpen, quoting, quoteName, onUnquote, onSent, clientName = '' }: { conversation: Conversation; connected: boolean; windowOpen: boolean; quoting: Message | null; quoteName: (m: Message) => string; onUnquote: () => void; onSent: () => void; clientName?: string }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -710,6 +711,8 @@ function Composer({ conversation, connected, windowOpen, quoting, quoteName, onU
         <ActionIcon variant="subtle" color="gray" onClick={onUnquote} aria-label="ביטול הציטוט"><IconX size={16} /></ActionIcon></Group>}
       <Group gap="xs" wrap="nowrap" align="flex-end">
         <Tooltip label="שליחת תבנית מאושרת"><ActionIcon variant="subtle" color="gray" size="lg" disabled={!connected} onClick={() => setPicking(true)} aria-label="תבנית"><IconTemplate size={24} /></ActionIcon></Tooltip>
+        {/* Ready answers (decision 271): written into the message, changed if needed, sent within the 24 hours. */}
+        <QuickReplies name={clientName} disabled={!connected || !windowOpen || busy} onPick={(t) => setText((x) => (x.trim() ? `${x}\n${t}` : t))} />
         <Textarea style={{ flex: 1 }} radius="md" autosize minRows={1} maxRows={6} disabled={!connected || !windowOpen || busy}
           placeholder={!connected ? 'השליחה תופעל כשהוואטסאפ יחובר למערכת' : windowOpen ? 'הקלדת הודעה (Enter שולח, Shift+Enter שורה חדשה)' : 'אפשר לשלוח רק תבנית'}
           value={text} onChange={(e) => setText(e.currentTarget.value)} styles={{ input: { background: '#fff', border: 'none' } }}
