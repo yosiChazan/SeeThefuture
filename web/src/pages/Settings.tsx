@@ -74,6 +74,7 @@ export function Settings() {
       )}</QueryState>
       <FeeRatesSettings />
       <FileCategoriesSettings />
+      <FileCategoriesSettings appliesTo="party" />
       <TaskCategoriesSettings />
       <TaskCategoriesSettings table="task_triggers" />
       <SplitNames />

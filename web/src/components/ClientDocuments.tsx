@@ -1,6 +1,8 @@
 import { Alert, Badge, Button, Card, Checkbox, FileInput, Group, Image, Modal, Paper, ScrollArea, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core';
-import { IconFileText, IconFileZip, IconFolder, IconFolderOpen, IconId, IconUpload } from '@tabler/icons-react';
+import { IconFileText, IconFileZip, IconFolder, IconId, IconUpload } from '@tabler/icons-react';
 import { docTypeFor, pathKey, skipReason } from '../lib/driveZip';
+import { useFileCategories } from '../lib/fileCategories';
+import { allFolders, FolderView, makeFolder, MarkBox, MarkedActions, toClassify, ToClassifyBadge, useCardFolders } from './FileFolders';
 import { IdFromScans } from './IdFromScans';
 import { useIdentity } from '../lib/queries';
 import { useEffect, useRef, useState } from 'react';
@@ -13,7 +15,7 @@ import { documentLink } from '../lib/viewer';
 import type { Country } from '../lib/types';
 import { QueryState } from './common';
 
-export interface Doc { id: string; country_code: Country; doc_type: string; storage_path: string; sensitive: boolean; file_name: string | null; uploaded_at: string; source?: string | null }
+export interface Doc { id: string; country_code: Country; doc_type: string; storage_path: string; sensitive: boolean; file_name: string | null; uploaded_at: string; source?: string | null; folder?: string | null }
 
 // Two groups (SPEC decision 64): passports (and ID cards), and everything else.
 const PASSPORT_TYPES = ['passport', 'id_card'];
@@ -71,22 +73,25 @@ export function Preview({ d, url }: { d: Doc; url?: string }) {
   return <Stack h={h} align="center" justify="center" bg="gray.0"><IconFileText size={36} color="var(--mantine-color-gray-5)" /></Stack>;
 }
 
-function DocGrid({ docs, previews, canChange, onOpen, onType }: { docs: Doc[]; previews?: Map<string, string>; canChange: (d: Doc) => boolean; onOpen: (d: Doc) => void; onType: (d: Doc, type: string) => void }) {
+function DocGrid({ docs, previews, canChange, onOpen, onType, options = TYPE_OPTIONS, picked, onToggle }: { docs: Doc[]; previews?: Map<string, string>; canChange: (d: Doc) => boolean; onOpen: (d: Doc) => void; onType: (d: Doc, type: string) => void;
+  options?: { value: string; label: string }[]; picked?: Set<string>; onToggle?: (id: string) => void }) {
   if (!docs.length) return <Text c="dimmed" size="sm">אין</Text>;
   return (
     <SimpleGrid cols={{ base: 2, sm: 3, md: 4, lg: 5 }} spacing="sm">
       {docs.map((d) => (
-        <Card key={d.id} withBorder padding={6} radius="md">
+        <Card key={d.id} withBorder padding={6} radius="md" style={{ outline: picked?.has(d.id) ? '2px solid var(--mantine-color-blue-5)' : undefined }}>
+          {onToggle && canChange(d) && <MarkBox on={!!picked?.has(d.id)} onToggle={() => onToggle(d.id)} />}
           <Card.Section style={{ cursor: 'pointer' }} onClick={() => onOpen(d)} title="פתיחה">
             <Preview d={d} url={previews?.get(d.storage_path)} />
           </Card.Section>
           <Text size="xs" mt={6} lineClamp={1} dir="auto" style={{ cursor: 'pointer' }} onClick={() => onOpen(d)}>{d.file_name ?? d.storage_path.split('/').pop()}</Text>
-          {d.source?.startsWith('folder:') && d.source.includes('/') && <Text size="10px" c="dimmed" lineClamp={1} dir="auto">📁 {d.source.slice(7).split('/').slice(0, -1).join(' / ')}</Text>}
+          {d.folder && <Text size="10px" c="dimmed" lineClamp={1} dir="auto">📁 {d.folder.split('/').join(' / ')}</Text>}
+          {toClassify(d) && <ToClassifyBadge />}
           {canChange(d) ? (
             <Select size="xs" mt={4} allowDeselect={false} aria-label="סוג המסמך" value={d.doc_type}
-              data={TYPE_OPTIONS.some((o) => o.value === d.doc_type) ? TYPE_OPTIONS : [...TYPE_OPTIONS, { value: d.doc_type, label: DOC_TYPE_HE[d.doc_type] ?? d.doc_type }]}
+              data={options.some((o) => o.value === d.doc_type) ? options : [...options, { value: d.doc_type, label: DOC_TYPE_HE[d.doc_type] ?? d.doc_type }]}
               onChange={(v) => v && v !== d.doc_type && onType(d, v)} />
-          ) : <Badge size="xs" mt={4} variant="light">{DOC_TYPE_HE[d.doc_type] ?? d.doc_type}</Badge>}
+          ) : <Badge size="xs" mt={4} variant="light">{options.find((o) => o.value === d.doc_type)?.label ?? DOC_TYPE_HE[d.doc_type] ?? d.doc_type}</Badge>}
           <Group justify="space-between" mt={4} gap={4}>
             <Text size="xs" c="dimmed">{COUNTRY_HE[d.country_code]}</Text>
             <Text size="xs" c="dimmed">{date(d.uploaded_at.slice(0, 10))}</Text>
@@ -144,7 +149,7 @@ function UploadDocuments({ partyId, countries, onClose }: { partyId: string; cou
         const path = `${country}/party/${partyId}/f_${pathKey(x.path)}_${safeName(name)}`;
         const id = crypto.randomUUID();
         const row = await supabase.from('documents').insert({ id, entity_type: 'party', entity_id: partyId, country_code: country, doc_type: x.type,
-          storage_path: path, sensitive: true, file_name: name, source: `folder:${x.path}`.slice(0, 500) });
+          storage_path: path, sensitive: true, file_name: name, source: `folder:${x.path}`.slice(0, 500), folder: x.path.split('/').slice(0, -1).join('/') || null });
         if (row.error?.code === '23505') { state.existed++; continue; }
         if (row.error) throw new Error(row.error.code === '42501' ? `אין לך הרשאה להוסיף מסמכים רגישים ב${COUNTRY_HE[country]}` : row.error.message);
         const ext = name.split('.').pop()?.toLowerCase() ?? '';
@@ -238,40 +243,6 @@ function UploadDocuments({ partyId, countries, onClose }: { partyId: string; cou
   );
 }
 
-// Documents uploaded as folders are shown as folders (decision 216): each folder opens to its files
-// and its subfolders; files without a folder are at the top.
-interface Folder { name: string; docs: Doc[]; children: Map<string, Folder> }
-const folderOf = (d: Doc) => (d.source?.startsWith('folder:') ? d.source.slice(7).split('/').slice(0, -1) : []);
-const hasFolders = (ds: Doc[]) => ds.some((d) => folderOf(d).length > 0);
-function treeOf(ds: Doc[]): Folder {
-  const root: Folder = { name: '', docs: [], children: new Map() };
-  for (const d of ds) {
-    let at = root;
-    for (const part of folderOf(d)) at = at.children.get(part) ?? at.children.set(part, { name: part, docs: [], children: new Map() }).get(part)!;
-    at.docs.push(d);
-  }
-  return root;
-}
-const countIn = (f: Folder): number => f.docs.length + [...f.children.values()].reduce((a, c) => a + countIn(c), 0);
-function FolderTree({ node, render, depth = 0 }: { node: Folder; render: (docs: Doc[]) => React.ReactNode; depth?: number }) {
-  const [open, setOpen] = useState<Record<string, boolean>>({});
-  const kids = [...node.children.values()].sort((a, b) => a.name.localeCompare(b.name, 'he', { numeric: true }));
-  return (
-    <Stack gap={6}>
-      {node.docs.length > 0 && render(node.docs)}
-      {kids.map((k) => (
-        <div key={k.name} style={{ borderInlineStart: depth ? '2px solid #e9ecef' : undefined, paddingInlineStart: depth ? 10 : 0 }}>
-          <Group gap={6} style={{ cursor: 'pointer' }} onClick={() => setOpen((o) => ({ ...o, [k.name]: !o[k.name] }))}>
-            {open[k.name] ? <IconFolderOpen size={18} color="#f59f00" /> : <IconFolder size={18} color="#f59f00" />}
-            <Text size="sm" fw={600} dir="auto">{k.name}</Text><Badge size="xs" variant="light">{countIn(k)}</Badge>
-          </Group>
-          {open[k.name] && <div style={{ marginTop: 6, paddingInlineStart: 14 }}><FolderTree node={k} render={render} depth={depth + 1} /></div>}
-        </div>
-      ))}
-    </Stack>
-  );
-}
-
 // A person's documents. Row-level security shows sensitive ones only to staff with the
 // country's sensitive-documents flag; every opening is logged.
 export function ClientDocuments({ partyId, countries = [] }: { partyId: string; countries?: Country[] }) {
@@ -279,13 +250,21 @@ export function ClientDocuments({ partyId, countries = [] }: { partyId: string; 
   const qc = useQueryClient();
   const [uploading, setUploading] = useState(false);
   const [scanning, setScanning] = useState(false);
-  const [view, setView] = useState<'folders' | 'types'>('folders');   // decision 216
+  const [view, setView] = useState<'folders' | 'types'>('types');   // decisions 216, 268
+  const [here, setHere] = useState('');
+  const [onlyClassify, setOnlyClassify] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const emptyFolders = useCardFolders('party', partyId);
+  const custom = useFileCategories('party');
+  // The client's categories (decision 268): the fixed ones and those added in Settings.
+  const options = [...TYPE_OPTIONS.filter((o) => o.value !== 'attachment'), ...(custom.data ?? []).map((c) => ({ value: `cat:${c.id}`, label: c.label })), { value: 'attachment', label: 'מסמך אחר' }];
   const canUpload = access.countries.some((c) => access.canEdit(c));
   const identity = useIdentity(partyId);
   const docs = useQuery({
     queryKey: ['documents', partyId],
     queryFn: async () => must(await supabase.from('documents')
-      .select('id, country_code, doc_type, storage_path, sensitive, file_name, uploaded_at, source')
+      .select('id, country_code, doc_type, storage_path, sensitive, file_name, uploaded_at, source, folder')
       .eq('entity_type', 'party').eq('entity_id', partyId).order('uploaded_at').order('file_name')) as Doc[],
   });
 
@@ -322,21 +301,28 @@ export function ClientDocuments({ partyId, countries = [] }: { partyId: string; 
           primary={docs.data.filter(isPassport)} others={docs.data.filter((d) => !isPassport(d))} />
       )}
       {uploading && <UploadDocuments partyId={partyId} countries={countries} onClose={() => setUploading(false)} />}
-      {hasFolders(docs.data ?? []) && <SegmentedControl size="xs" mb="xs" value={view} onChange={(x) => setView(x as typeof view)}
-        data={[{ value: 'folders', label: 'לפי תיקיות' }, { value: 'types', label: 'לפי סוג' }]} />}
+      <Group gap="xs" mb="xs" wrap="wrap">
+        <SegmentedControl size="xs" value={view} onChange={(x) => { setView(x as typeof view); setPicked(new Set()); }}
+          data={[{ value: 'types', label: 'לפי קטגוריה' }, { value: 'folders', label: 'לפי תיקיות' }]} />
+        {(docs.data ?? []).some(toClassify) && <Button size="compact-xs" variant={onlyClassify ? 'filled' : 'light'} color="orange" onClick={() => { setOnlyClassify(!onlyClassify); setPicked(new Set()); }}>לסיווג ({(docs.data ?? []).filter(toClassify).length})</Button>}
+      </Group>
+      {canUpload && <MarkedActions entityType="party" entityId={partyId} country={null} docs={docs.data ?? []} picked={picked} folders={allFolders(docs.data ?? [], emptyFolders.data ?? [])}
+        categories={options} onClear={() => setPicked(new Set())} onDone={() => setPicked(new Set())} />}
       <Text size="xs" c="dimmed" mb="sm">מסמכים רגישים מוצגים רק למי שיש לו הרשאה למסמכים רגישים במדינה. כל פתיחה, וגם הצגת התצוגה המקדימה, נרשמת.</Text>
-      <QueryState q={docs}>{(ds) => ds.length ? (view === 'folders' && hasFolders(ds) ? (
-        <FolderTree node={treeOf(ds)} render={(list) => <DocGrid docs={list} previews={previews} canChange={(d) => access.canEdit(d.country_code)} onOpen={open} onType={setType} />} />
+      <QueryState q={docs}>{(all) => { const ds = onlyClassify ? all.filter(toClassify) : all; return ds.length || view === 'folders' ? (view === 'folders' ? (
+        <FolderView docs={ds} empty={onlyClassify ? [] : emptyFolders.data ?? []} here={here} onGo={setHere}
+          onNew={canUpload ? async (path) => { try { await makeFolder('party', partyId, null, path); await emptyFolders.refetch(); setHere(path); } catch (e) { notifications.show({ color: 'red', message: (e as Error).message }); } } : undefined}
+          render={(list) => <DocGrid docs={list} previews={previews} canChange={(d) => access.canEdit(d.country_code)} onOpen={open} onType={setType} options={options} picked={picked} onToggle={toggle} />} />
       ) : (
         <Stack>
           {([['דרכונים', ds.filter(isPassport)], ['מסמכים נוספים', ds.filter((d) => !isPassport(d))]] as const).map(([title, list]) => (
             <div key={title}>
               <Group gap="xs" mb={4}><Text fw={600} size="sm">{title}</Text><Badge size="sm" variant="light">{list.length}</Badge></Group>
-              <DocGrid docs={list} previews={previews} canChange={(d) => access.canEdit(d.country_code)} onOpen={open} onType={setType} />
+              <DocGrid docs={list} previews={previews} canChange={(d) => access.canEdit(d.country_code)} onOpen={open} onType={setType} options={options} picked={picked} onToggle={toggle} />
             </div>
           ))}
         </Stack>
-      )) : <Text c="dimmed" size="sm">אין מסמכים שאפשר להציג</Text>}</QueryState>
+      )) : <Text c="dimmed" size="sm">אין מסמכים שאפשר להציג</Text>; }}</QueryState>
     </Paper>
   );
 }

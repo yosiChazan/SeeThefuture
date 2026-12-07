@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Badge, Button, Card, Checkbox, FileInput, Group, Image, Modal, Paper, Progress, Select, SimpleGrid, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Button, Card, Checkbox, FileInput, Group, Image, Modal, Paper, Progress, SegmentedControl, Select, SimpleGrid, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import { unzip, type Unzipped } from 'fflate';
 import { notifications } from '@mantine/notifications';
@@ -10,6 +10,7 @@ import { date } from '../lib/format';
 import { must, supabase } from '../lib/supabase';
 import type { Country } from '../lib/types';
 import { inViewer, viewerUrl } from '../lib/viewer';
+import { allFolders, FolderView, makeFolder, MarkBox, MarkedActions, toClassify, ToClassifyBadge, useCardFolders } from './FileFolders';
 import { docTypeOptions, groupOf, isSensitive, typeInGroup, typeLabel, type FileGroup } from '../lib/fileGroups';
 import { useFileGroups } from '../lib/fileCategories';
 import { docTypeFor, folderGroup, foldersOf, pathKey, skipReason, VIDEO } from '../lib/driveZip';
@@ -20,7 +21,7 @@ import { docTypeFor, folderGroup, foldersOf, pathKey, skipReason, VIDEO } from '
 // show at once; a purchase document is sensitive, so it previews only when opened, and
 // every opening is logged (as for any document).
 
-interface Doc { id: string; doc_type: string; storage_path: string; sensitive: boolean; file_name: string | null; uploaded_at: string }
+interface Doc { id: string; doc_type: string; storage_path: string; sensitive: boolean; file_name: string | null; uploaded_at: string; folder?: string | null }
 
 const isImage = (d: Doc) => /\.(jpe?g|png|webp|gif|heic)$/i.test(d.file_name ?? d.storage_path);
 const isVideo = (d: Doc) => VIDEO.test(d.file_name ?? d.storage_path);
@@ -88,7 +89,7 @@ export function PropertyFiles({ propertyId, country }: { propertyId: string; cou
   const key = ['documents', 'property', propertyId];
   const docs = useQuery({
     queryKey: key,
-    queryFn: async () => must(await supabase.from('documents').select('id, doc_type, storage_path, sensitive, file_name, uploaded_at')
+    queryFn: async () => must(await supabase.from('documents').select('id, doc_type, storage_path, sensitive, file_name, uploaded_at, folder')
       .eq('entity_type', 'property').eq('entity_id', propertyId).order('uploaded_at')) as Doc[],
   });
   const [tab, setTab] = useState<string>('purchase');
@@ -105,30 +106,21 @@ export function PropertyFiles({ propertyId, country }: { propertyId: string; cou
   const [zipProgress, setZipProgress] = useState<{ done: number; total: number; added: number; existed: number; failed: string[] } | null>(null);
   const canEdit = access.canEdit(country);
   const GROUPS = useFileGroups();
-  // Marking several files and moving them to another tab (decision 267).
+  // Folders and categories (decision 268): the view, where you are, and the marked files.
+  const [view, setView] = useState<'categories' | 'folders'>('categories');
+  const [here, setHere] = useState('');
+  const [onlyClassify, setOnlyClassify] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [moveTo, setMoveTo] = useState<string | null>(null);
   const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  async function moveMarked() {
-    if (!moveTo) return;
-    const target = GROUPS.find((g) => g.key === moveTo);
-    if (!target) return;
-    setBusy(true);
-    try {
-      for (const d of all.filter((x) => picked.has(x.id))) {
-        const t = typeInGroup(target.key, d.doc_type, GROUPS);
-        must(await supabase.from('documents').update({ doc_type: t, sensitive: isSensitive(t, GROUPS) }).eq('id', d.id));
-      }
-      notifications.show({ color: 'teal', message: `${picked.size} קבצים הועברו ל"${target.label}"` });
-      setPicked(new Set()); setMoveTo(null);
-      await qc.invalidateQueries({ queryKey: key });
-    } catch (e) { notifications.show({ color: 'red', message: (e as Error).message }); } finally { setBusy(false); }
-  }
+  const emptyFolders = useCardFolders('property', propertyId);
 
-  const all = docs.data ?? [];
+  const everything = docs.data ?? [];
+  const classify = everything.filter(toClassify);
+  const all = onlyClassify ? classify : everything;
   const group = GROUPS.find((g) => g.key === tab) ?? GROUPS[0];
   const inGroup = (g: FileGroup) => all.filter((d) => groupOf(d.doc_type, GROUPS) === g.key);
-  const shown = inGroup(group).slice(0, limit);
+  const shown = view === 'folders' ? all.filter((d) => (d.folder ?? '') === here) : inGroup(group).slice(0, limit);
+  const categoryOptions = docTypeOptions(GROUPS).map((o) => ({ ...o, sensitive: isSensitive(o.value, GROUPS) }));
   const free = shown.filter((d) => !d.sensitive);
   const thumbs = useThumbs(free);
   const secret = useSecretThumbs(shown.filter((d) => d.sensitive));
@@ -201,7 +193,7 @@ export function PropertyFiles({ propertyId, country }: { propertyId: string; cou
       const path = `${country}/property/${propertyId}/zip_${pathKey(p)}_${safeName(fileName)}`;
       const id = crypto.randomUUID();
       const row = await supabase.from('documents').insert({ id, entity_type: 'property', entity_id: propertyId, country_code: country, doc_type: type,
-        storage_path: path, sensitive: isSensitive(type, GROUPS), file_name: fileName, source: `zip:${p}`.slice(0, 500) });
+        storage_path: path, sensitive: isSensitive(type, GROUPS), file_name: fileName, source: `zip:${p}`.slice(0, 500), folder: p.split('/').slice(0, -1).join('/').slice(0, 500) || null });
       if (row.error?.code === '23505') state.existed++;
       else if (row.error) state.failed.push(`${p}: ${row.error.message}`);
       else {
@@ -230,6 +222,35 @@ export function PropertyFiles({ propertyId, country }: { propertyId: string; cou
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); await qc.invalidateQueries({ queryKey: key }); }
   }
 
+  // A grid of file cards, in either view.
+  const grid = (list: Doc[]) => (
+    <SimpleGrid cols={{ base: 2, sm: 3, md: 4, lg: 6 }} spacing="sm">
+      {list.map((d) => {
+              const url = thumbs.data?.get(d.storage_path);
+              return (
+                <Card key={d.id} withBorder padding={6} radius="md" style={{ cursor: 'pointer', outline: picked.has(d.id) ? '2px solid var(--mantine-color-blue-5)' : undefined }} onClick={() => open(d)}>
+                  {canEdit && <MarkBox on={picked.has(d.id)} onToggle={() => toggle(d.id)} />}
+                  <Card.Section>
+                    {d.sensitive
+                      ? (secret?.get(d.storage_path)
+                        ? <Preview doc={d} url={secret.get(d.storage_path)!} height={140} local />
+                        : <Stack h={140} align="center" justify="center" gap={4} bg="gray.0"><IconLock size={28} color="var(--mantine-color-gray-6)" /><Text size="xs" c="dimmed">לחיצה לתצוגה</Text></Stack>)
+                      : url ? <Preview doc={d} url={url} height={140} /> : <Stack h={140} bg="gray.0" />}
+                  </Card.Section>
+                  <Text size="xs" mt={6} lineClamp={1} dir="auto">{d.file_name ?? d.storage_path.split('/').pop()}</Text>
+                  <Group gap={4} justify="space-between">
+                    {toClassify(d) ? <ToClassifyBadge /> : <Badge size="xs" variant="light">{typeLabel(d.doc_type, GROUPS)}</Badge>}
+                    <Group gap={2} wrap="nowrap">
+                      <Text size="xs" c="dimmed">{date(d.uploaded_at.slice(0, 10))}</Text>
+                      {canEdit && <ActionIcon size="xs" variant="subtle" color="red" aria-label="מחיקה" onClick={(e) => { e.stopPropagation(); remove(d); }}><IconTrash size={12} /></ActionIcon>}
+                    </Group>
+                  </Group>
+                </Card>
+              );
+      })}
+    </SimpleGrid>
+  );
+
   return (
     <Paper withBorder p="md">
       <Group justify="space-between" mb="sm">
@@ -241,52 +262,29 @@ export function PropertyFiles({ propertyId, country }: { propertyId: string; cou
           </Group>
         )}
       </Group>
-      <Tabs value={tab} onChange={(v) => { if (v) { setTab(v); setLimit(PAGE); setPicked(new Set()); } }}>
-        <Tabs.List mb="sm">
-          {GROUPS.map((g) => <Tabs.Tab key={g.key} value={g.key}>{g.label} ({inGroup(g).length})</Tabs.Tab>)}
-        </Tabs.List>
-      </Tabs>
-      {docs.isLoading ? <Text size="sm" c="dimmed">טוען…</Text> : !shown.length ? <Text size="sm" c="dimmed">אין קבצים</Text> : (
+      <Group gap="xs" mb="xs" wrap="wrap">
+        <SegmentedControl size="xs" value={view} onChange={(v) => { setView(v as typeof view); setPicked(new Set()); }}
+          data={[{ value: 'categories', label: 'לפי קטגוריה' }, { value: 'folders', label: 'לפי תיקיות' }]} />
+        {classify.length > 0 && <Button size="compact-xs" variant={onlyClassify ? 'filled' : 'light'} color="orange" onClick={() => { setOnlyClassify(!onlyClassify); setPicked(new Set()); }}>לסיווג ({classify.length})</Button>}
+        {canEdit && shown.length > 0 && <Checkbox size="xs" label="סימון הכול" checked={shown.every((d) => picked.has(d.id))} indeterminate={shown.some((d) => picked.has(d.id)) && !shown.every((d) => picked.has(d.id))}
+          onChange={(e) => setPicked(e.currentTarget.checked ? new Set([...picked, ...shown.map((d) => d.id)]) : new Set([...picked].filter((id) => !shown.some((d) => d.id === id))))} />}
+      </Group>
+      {canEdit && <MarkedActions entityType="property" entityId={propertyId} country={country} docs={everything} picked={picked} folders={allFolders(everything, emptyFolders.data ?? [])}
+        categories={categoryOptions} onClear={() => setPicked(new Set())} onDone={() => setPicked(new Set())} />}
+      {view === 'categories' && (
+        <Tabs value={tab} onChange={(v) => { if (v) { setTab(v); setLimit(PAGE); } }}>
+          <Tabs.List mb="sm" mt="xs">
+            {GROUPS.map((g) => <Tabs.Tab key={g.key} value={g.key}>{g.label} ({inGroup(g).length})</Tabs.Tab>)}
+          </Tabs.List>
+        </Tabs>
+      )}
+      {docs.isLoading ? <Text size="sm" c="dimmed">טוען…</Text> : view === 'folders' ? (
+        <FolderView docs={all} empty={onlyClassify ? [] : emptyFolders.data ?? []} here={here} onGo={setHere}
+          onNew={canEdit ? async (path) => { try { await makeFolder('property', propertyId, country, path); await emptyFolders.refetch(); setHere(path); } catch (e) { notifications.show({ color: 'red', message: (e as Error).message }); } } : undefined}
+          render={(list) => grid(list)} />
+      ) : !shown.length ? <Text size="sm" c="dimmed">אין קבצים</Text> : (
         <>
-          {canEdit && (
-            <Group gap="xs" mb="xs">
-              <Checkbox size="xs" label={picked.size ? `סומנו ${picked.size}` : 'סימון הכול'} checked={!!shown.length && shown.every((d) => picked.has(d.id))}
-                indeterminate={picked.size > 0 && !shown.every((d) => picked.has(d.id))}
-                onChange={(e) => setPicked(e.currentTarget.checked ? new Set(shown.map((d) => d.id)) : new Set())} />
-              {picked.size > 0 && <>
-                <Select size="xs" w={200} placeholder="להעביר ל…" value={moveTo} onChange={setMoveTo}
-                  data={GROUPS.filter((g) => g.key !== group.key).map((g) => ({ value: g.key, label: g.label }))} />
-                <Button size="xs" onClick={moveMarked} loading={busy} disabled={!moveTo}>העברה</Button>
-                {moveTo && group.sensitive && !GROUPS.find((g) => g.key === moveTo)?.sensitive && <Text size="xs" c="orange">שימו לב: שם הקבצים לא רגישים, וכל מי שרואה את הנכס יראה אותם.</Text>}
-              </>}
-            </Group>
-          )}
-          <SimpleGrid cols={{ base: 2, sm: 3, md: 4, lg: 6 }} spacing="sm">
-            {shown.map((d) => {
-              const url = thumbs.data?.get(d.storage_path);
-              return (
-                <Card key={d.id} withBorder padding={6} radius="md" style={{ cursor: 'pointer', outline: picked.has(d.id) ? '2px solid var(--mantine-color-blue-5)' : undefined }} onClick={() => open(d)}>
-                  {canEdit && <Checkbox size="xs" aria-label="סימון" checked={picked.has(d.id)} onChange={() => undefined}
-                    onClick={(e) => { e.stopPropagation(); toggle(d.id); }} style={{ position: 'absolute', top: 6, insetInlineStart: 6, zIndex: 2 }} />}
-                  <Card.Section>
-                    {d.sensitive
-                      ? (secret?.get(d.storage_path)
-                        ? <Preview doc={d} url={secret.get(d.storage_path)!} height={140} local />
-                        : <Stack h={140} align="center" justify="center" gap={4} bg="gray.0"><IconLock size={28} color="var(--mantine-color-gray-6)" /><Text size="xs" c="dimmed">לחיצה לתצוגה</Text></Stack>)
-                      : url ? <Preview doc={d} url={url} height={140} /> : <Stack h={140} bg="gray.0" />}
-                  </Card.Section>
-                  <Text size="xs" mt={6} lineClamp={1} dir="auto">{d.file_name ?? d.storage_path.split('/').pop()}</Text>
-                  <Group gap={4} justify="space-between">
-                    <Badge size="xs" variant="light">{typeLabel(d.doc_type, GROUPS)}</Badge>
-                    <Group gap={2} wrap="nowrap">
-                      <Text size="xs" c="dimmed">{date(d.uploaded_at.slice(0, 10))}</Text>
-                      {canEdit && <ActionIcon size="xs" variant="subtle" color="red" aria-label="מחיקה" onClick={(e) => { e.stopPropagation(); remove(d); }}><IconTrash size={12} /></ActionIcon>}
-                    </Group>
-                  </Group>
-                </Card>
-              );
-            })}
-          </SimpleGrid>
+          {grid(shown)}
           {inGroup(group).length > limit && <Button mt="sm" variant="subtle" size="xs" onClick={() => setLimit((n) => n + PAGE)}>עוד ({inGroup(group).length - limit})</Button>}
         </>
       )}

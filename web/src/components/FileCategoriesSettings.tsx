@@ -10,15 +10,18 @@ import { supabase } from '../lib/supabase';
 // Settings: the categories of property files (SPEC decision 107). The built-in ones are
 // fixed; the office adds its own, renames them, marks them sensitive or not, orders them,
 // and removes one that has no files.
-export function FileCategoriesSettings() {
+// Two lists (decision 268): the categories of property files, and of client documents.
+const CLIENT_BUILT_IN = ['דרכון', 'תעודת זהות וספח', 'ייפוי כוח', 'העברות מירח', 'מסמך אחר'];
+export function FileCategoriesSettings({ appliesTo = 'property' }: { appliesTo?: 'property' | 'party' }) {
   const qc = useQueryClient();
-  const cats = useFileCategories();
+  const cats = useFileCategories(appliesTo);
+  const builtIn = appliesTo === 'party' ? CLIENT_BUILT_IN : BUILT_IN_LABELS;
   const [label, setLabel] = useState('');
   const [sensitive, setSensitive] = useState(true);
   const [busy, setBusy] = useState(false);
   const list = cats.data ?? [];
   const refresh = () => qc.invalidateQueries({ queryKey: ['file-categories'] });
-  const taken = (l: string) => [...BUILT_IN_LABELS, ...list.map((c) => c.label)].some((x) => x.trim() === l.trim());
+  const taken = (l: string) => [...builtIn, ...list.map((c) => c.label)].some((x) => x.trim() === l.trim());
 
   async function run(p: PromiseLike<{ error: { message: string; code?: string } | null }>, ok: string) {
     setBusy(true);
@@ -31,7 +34,7 @@ export function FileCategoriesSettings() {
   }
   const add = async () => {
     const max = Math.max(0, ...list.map((c) => c.position));
-    if (await run(supabase.from('file_categories').insert({ label: label.trim(), sensitive, position: max + 10 }), 'הקטגוריה נוספה')) { setLabel(''); setSensitive(true); }
+    if (await run(supabase.from('file_categories').insert({ label: label.trim(), sensitive, position: max + 10, applies_to: appliesTo }), 'הקטגוריה נוספה')) { setLabel(''); setSensitive(true); }
   };
   const move = async (c: FileCategory, dir: -1 | 1) => {
     const i = list.indexOf(c), other = list[i + dir];
@@ -42,8 +45,8 @@ export function FileCategoriesSettings() {
 
   return (
     <Paper withBorder p="md">
-      <Title order={4} mb={4}>קטגוריות של קבצים</Title>
-      <Text size="sm" c="dimmed" mb="sm">הלשוניות בחלק "קבצים" בכרטיס הנכס, ובבחירת "לאן" בייבוא ZIP. קבועות: {BUILT_IN_LABELS.join(', ')}.</Text>
+      <Title order={4} mb={4}>{appliesTo === 'party' ? 'קטגוריות של מסמכי לקוח' : 'קטגוריות של קבצי נכס'}</Title>
+      <Text size="sm" c="dimmed" mb="sm">{appliesTo === 'party' ? 'הקטגוריות של המסמכים בכרטיס לקוח.' : 'הלשוניות בחלק "קבצים" בכרטיס הנכס, ובבחירת "לאן" בייבוא ZIP.'} קבועות: {builtIn.join(', ')}.</Text>
       <Stack gap="xs">
         {list.length > 0 && (
           <Table verticalSpacing={4}>
