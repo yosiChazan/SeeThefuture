@@ -1,6 +1,7 @@
 import { ActionIcon, Alert, Table, Anchor, Badge, Box, Button, Card, FileButton, Group, Image, Modal, MultiSelect, NumberInput, Paper, SegmentedControl, Select, Stack, Switch, Tabs, Text, Textarea, TextInput, Timeline, Title, Checkbox, Tooltip } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
 import { modals } from '@mantine/modals';
+import { AiFollowUp } from '../components/AiFollowUp';
 import dayjs from 'dayjs';
 import { notifications } from '@mantine/notifications';
 import { IconCheck, IconSearch, IconFile, IconFileTypePdf, IconMail, IconPencil, IconPhoto, IconPlus, IconRepeat, IconTrash, IconX } from '@tabler/icons-react';
@@ -940,6 +941,7 @@ function AiSummary({ taskId }: { taskId: string }) {
             </Table>
           </Table.ScrollContainer>
         )}
+        <AiFollowUp fn="task-ai" body={{ task_id: taskId }} />
         <Text size="10px" c="dimmed">נוצר ע"י AI מתוך המשימה והתגובות; לא נשמר. כדאי לבדוק מול המשימה.</Text>
       </Stack>}
     </Paper>
