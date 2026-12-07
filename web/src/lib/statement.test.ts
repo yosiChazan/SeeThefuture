@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { buildStatement, mergeFees } from './statement.ts';
+import { buildStatement, combine, mergeFees } from './statement.ts';
 
 test('a statement: opening, months, lines, closing; an account with nothing is left out', () => {
   const accounts = [{ id: 'a', title: 'קופה אצל גרשון', currency: 'UAH' }, { id: 'b', title: 'ריק', currency: 'USD' }];
@@ -21,4 +21,17 @@ test('the manager\'s fee and the company\'s are one line (decision 255)', () => 
     { account_id: 'a', amount: -60, on: '2026-12-05', label: 'דמי ניהול', place: 'X 1', fee: true },
   ]);
   assert.deepEqual(lines.map((l) => [l.label, l.amount]), [['שכירות', 1000], ['דמי ניהול', -150], ['דמי ניהול', -60]]);
+});
+
+test('all accounts by date, with every balance (decision 256)', () => {
+  const st = buildStatement([{ id: 'a', title: 'A', currency: 'UAH' }, { id: 'b', title: 'B', currency: 'USD' }], [
+    { account_id: 'a', amount: 100, on: '2026-01-01', label: 'פתיחה', place: null },
+    { account_id: 'a', amount: 50, on: '2026-11-03', label: 'שכירות', place: null },
+    { account_id: 'b', amount: 10, on: '2026-11-02', label: 'המרה', place: null },
+    { account_id: 'a', amount: -20, on: '2026-11-05', label: 'דמי ניהול', place: null },
+  ], '2026-11-01', '2026-11-30');
+  const c = combine(st);
+  assert.deepEqual(c.opening, [100, 0]);
+  assert.deepEqual(c.lines.map((l) => [l.on, l.account, l.balances]), [['2026-11-02', 1, [100, 10]], ['2026-11-03', 0, [150, 10]], ['2026-11-05', 0, [130, 10]]]);
+  assert.deepEqual(c.closing, [130, 10]);
 });
