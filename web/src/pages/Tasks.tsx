@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Table, Anchor, Badge, Box, Button, Card, FileButton, Group, Image, Modal, MultiSelect, NumberInput, Paper, SegmentedControl, Select, Stack, Switch, Tabs, Text, Textarea, TextInput, Timeline, Title } from '@mantine/core';
+import { ActionIcon, Alert, Table, Anchor, Badge, Box, Button, Card, FileButton, Group, Image, Modal, MultiSelect, NumberInput, Paper, SegmentedControl, Select, Stack, Switch, Tabs, Text, Textarea, TextInput, Timeline, Title, Checkbox, Tooltip } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
 import { modals } from '@mantine/modals';
 import dayjs from 'dayjs';
@@ -170,12 +170,12 @@ function useGuardedClose(state: unknown, onClose: () => void) {
 }
 
 // New task, or changing one (every change goes to the history).
-function TaskForm({ dir, task, question = task?.kind === 'question', parent, onClose, onSaved }: { dir: Directory; task?: OfficeTask; question?: boolean; parent?: OfficeTask; onClose: () => void; onSaved: (t: OfficeTask, added: Assignee[]) => void }) {
+function TaskForm({ dir, task, question = task?.kind === 'question', onClose, onSaved }: { dir: Directory; task?: OfficeTask; question?: boolean; onClose: () => void; onSaved: (t: OfficeTask, added: Assignee[]) => void }) {
   const qc = useQueryClient();
   const [v, setV] = useState({
     trigger: (task?.trigger_id ?? null) as string | null, subject: task?.subject ?? '', body: task?.body ?? '',
     priority: (task?.priority ?? 'medium') as Priority, category: (task?.category_id ?? null) as string | null,
-    links: (task?.office_task_links ?? parent?.office_task_links ?? []).map(linkValue), assignees: (task?.office_task_assignees ?? []).map(assigneeKey),
+    links: (task?.office_task_links ?? []).map(linkValue), assignees: (task?.office_task_assignees ?? []).map(assigneeKey),
     kept: task?.files ?? [] as string[],
   });
   // Pictures and files on the task or question itself (decision 201).
@@ -192,7 +192,7 @@ function TaskForm({ dir, task, question = task?.kind === 'question', parent, onC
         id = must(await supabase.rpc('create_office_task', {
           p_trigger: v.trigger, p_subject: v.subject, p_body: v.body, p_priority: v.priority,
           p_users: assignees.filter((a) => a.user_id).map((a) => a.user_id), p_parties: assignees.filter((a) => a.party_id).map((a) => a.party_id),
-          p_links: v.links.map(toLink), p_category: v.category, p_kind: question ? 'question' : 'task', p_parent: parent?.id ?? null,
+          p_links: v.links.map(toLink), p_category: v.category, p_kind: question ? 'question' : 'task',
         })) as string;
         if (newFiles.length) must(await supabase.from('office_tasks').update({ files: await uploadTaskFiles(id, newFiles) }).eq('id', id));
       } else {
@@ -257,7 +257,7 @@ function useCanDelete() {
   return (t: OfficeTask) => (t.kind === 'question' && (access.isManagement || access.isAdmin || t.created_by === me || t.office_task_assignees.some((a) => a.user_id === me)))
     || (t.status === 'done' && (access.isManagement || access.isAdmin || t.created_by === me));
 }
-function TaskView({ task, dir, all = [], onOpen, onClose }: { task: OfficeTask; dir: Directory; all?: OfficeTask[]; onOpen?: (id: string) => void; onClose: () => void }) {
+function TaskView({ task, dir, onClose }: { task: OfficeTask; dir: Directory; onClose: () => void }) {
   const qc = useQueryClient();
   const access = useAccess();
   const canDelete = useCanDelete();
@@ -337,9 +337,7 @@ function TaskView({ task, dir, all = [], onOpen, onClose }: { task: OfficeTask; 
           {dir.catLabel(task.category_id) && <Badge variant="light" color="cyan">{dir.catLabel(task.category_id)}</Badge>}
           <Text size="xs" c="dimmed">נפתחה ע"י {author}, {new Date(task.created_at).toLocaleString('he-IL')}</Text>
         </Group>
-        {task.parent_id && (() => { const p = all.find((x) => x.id === task.parent_id); return p ? <Text size="sm">תת-משימה של: <Anchor onClick={() => onOpen?.(p.id)}>{p.subject}</Anchor></Text> : null; })()}
         {(task.body || (task.files ?? []).length > 0) && <Paper withBorder p="sm">{task.body && <LinkedText text={task.body} />}<TaskFiles files={task.files ?? []} /></Paper>}
-        {task.kind !== 'question' && <Subtasks parent={task} all={all} dir={dir} onOpen={onOpen} />}
         <Group gap="xs" align="flex-start">
           <Text size="sm" fw={600} w={80}>קשור ל:</Text>
           <Group gap={6}>{task.office_task_links.length ? task.office_task_links.map((l) => {
@@ -712,9 +710,6 @@ export function Tasks() {
                   {t.series_id && <Badge size="sm" variant="light" color="indigo" leftSection={<IconRepeat size={10} />}>{t.occurrence_on && dayjs(t.occurrence_on).format('DD.MM')}</Badge>}
                   {stillOpen.has(t.id) && <Badge size="sm" variant="light" color="orange">גם הקודמת עוד פתוחה</Badge>}
                   {dir.catLabel(t.category_id) && <Badge size="sm" variant="light" color="cyan">{dir.catLabel(t.category_id)}</Badge>}
-                  {t.parent_id && <Badge size="sm" variant="light" color="gray">תת-משימה של: {all.find((p) => p.id === t.parent_id)?.subject ?? '…'}</Badge>}
-                  {(() => { const kids = all.filter((k) => k.parent_id === t.id); const openKids = kids.filter((k) => k.status !== 'done').length;
-                    return kids.length ? <Badge size="sm" variant="light" color={openKids ? 'violet' : 'teal'}>{kids.length} תת-משימות{openKids ? ` · ${openKids} פתוחות` : ' · כולן טופלו'}</Badge> : null; })()}
                   {!questions && (branches.data?.get(t.id) ?? 0) > 0 && <Badge size="sm" variant="light" color="orange">{branches.data!.get(t.id)} {branches.data!.get(t.id) === 1 ? 'ענף' : 'ענפים'} בטיפול</Badge>}
                 </Group>
                 <Text size="xs" c="dimmed" lineClamp={1}>
@@ -734,7 +729,7 @@ export function Tasks() {
       </Stack>
       </>}
       {adding && <TaskForm dir={dir} question={questions} onClose={() => setAdding(false)} onSaved={(t, to) => { setAdding(false); setCreated({ task: t, to }); }} />}
-      {current && <TaskView key={current.id} task={current} dir={dir} all={all} onOpen={(id) => setParams({ task: id })} onClose={() => setParams({})} />}
+      {current && <TaskView key={current.id} task={current} dir={dir} onClose={() => setParams({})} />}
     </Stack>
   );
 }
@@ -776,8 +771,12 @@ function ThreadItem({ node, task, dir, depth }: { node: ThreadNode; task: Office
     await qc.invalidateQueries({ queryKey: ['office-task-events', task.id] });
     await qc.invalidateQueries({ queryKey: ['office-task-branches'] });
   };
-  async function add(text: string, files: string[]) {
-    must(await supabase.from('office_task_events').insert({ task_id: task.id, kind: answering, parent_id: e.id, body: text || null, files }));
+  // A reply goes under this one; marked "ענף חדש" (decision 260) it opens a branch of its own,
+  // and this one stays open.
+  async function add(text: string, files: string[], newBranch: boolean) {
+    must(await supabase.from('office_task_events').insert(newBranch && answering === 'reply'
+      ? { task_id: task.id, kind: 'reply', parent_id: null, body: text || null, files, data: { branched_from: e.id } }
+      : { task_id: task.id, kind: answering, parent_id: e.id, body: text || null, files }));
     setAnswering(null); await refresh();
   }
   async function save(x: TaskEvent, text: string, files: string[]) {
@@ -790,7 +789,7 @@ function ThreadItem({ node, task, dir, depth }: { node: ThreadNode; task: Office
     <Box style={depth ? { borderInlineStart: '2px solid var(--mantine-color-gray-3)', paddingInlineStart: 12, marginInlineStart: 6 } : undefined}>
       <Paper withBorder p="xs" radius="md">
         <Group justify="space-between" gap="xs" wrap="nowrap">
-          <Text size="sm"><b>{name(e.created_by)}</b> {meta(e)}</Text>
+          <Text size="sm"><b>{name(e.created_by)}</b> {meta(e)}{typeof e.data?.branched_from === 'string' && <Text span size="xs" c="violet"> · ענף חדש מתוך תגובה קודמת</Text>}</Text>
           {node.open && <Badge size="xs" color="orange" variant="light">בטיפול</Badge>}
         </Group>
         {editing?.id === e.id ? (
@@ -809,7 +808,7 @@ function ThreadItem({ node, task, dir, depth }: { node: ThreadNode; task: Office
         {answering && (
           <Composer taskId={task.id} placeholder={answering === 'resolve' ? 'מה נעשה (לא חובה)' : 'תגובה'} allowEmpty={answering === 'resolve'}
             submitLabel={answering === 'resolve' ? 'סימון כטופל' : 'שליחה'} color={answering === 'resolve' ? 'teal' : undefined}
-            onCancel={() => setAnswering(null)} onSubmit={add} />
+            branchOption={answering === 'reply'} onCancel={() => setAnswering(null)} onSubmit={add} />
         )}
       </Paper>
       <Stack gap={6} mt={6}>
@@ -938,18 +937,20 @@ function AddImages({ files, onChange }: { files: File[]; onChange: (f: File[]) =
 }
 
 // Writing or editing a reply: text, a link, pictures (decision 143).
-function Composer({ taskId, initialText = '', initialFiles = [], placeholder, submitLabel, allowEmpty, color, onCancel, onSubmit }: {
+function Composer({ taskId, initialText = '', initialFiles = [], placeholder, submitLabel, allowEmpty, color, branchOption, onCancel, onSubmit }: {
   taskId: string; initialText?: string; initialFiles?: string[]; placeholder?: string; submitLabel: string; allowEmpty?: boolean; color?: string;
-  onCancel: () => void; onSubmit: (text: string, files: string[]) => Promise<void>;
+  branchOption?: boolean;
+  onCancel: () => void; onSubmit: (text: string, files: string[], newBranch: boolean) => Promise<void>;
 }) {
   const [text, setText] = useState(initialText);
+  const [newBranch, setNewBranch] = useState(false);
   const [kept, setKept] = useState(initialFiles);
   const [fresh, setFresh] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const empty = !text.trim() && !kept.length && !fresh.length;
   async function go() {
     setBusy(true);
-    try { await onSubmit(text.trim(), [...kept, ...await uploadTaskFiles(taskId, fresh)]); }
+    try { await onSubmit(text.trim(), [...kept, ...await uploadTaskFiles(taskId, fresh)], newBranch); }
     catch (err) { notifications.show({ color: 'red', message: (err as Error).message }); }
     finally { setBusy(false); }
   }
@@ -961,6 +962,8 @@ function Composer({ taskId, initialText = '', initialFiles = [], placeholder, su
         <Group gap={4}>
           <AddLink onAdd={(l) => setText((t) => append(t, l))} />
           <AddImages files={fresh} onChange={setFresh} />
+          {branchOption && <Tooltip label="התגובה תיפתח כענף חדש בפני עצמו, והענף הזה נשאר פתוח">
+            <Checkbox size="xs" ml={6} label="ענף חדש" checked={newBranch} onChange={(x) => setNewBranch(x.currentTarget.checked)} /></Tooltip>}
         </Group>
         <Group gap={4}>
           <Button size="compact-xs" variant="default" onClick={onCancel}>ביטול</Button>
@@ -968,33 +971,5 @@ function Composer({ taskId, initialText = '', initialFiles = [], placeholder, su
         </Group>
       </Group>
     </Stack>
-  );
-}
-
-// The sub-tasks of a task (decision 259): each a task of its own, opened from here; a new one is
-// made with the parent's links as a start.
-function Subtasks({ parent, all, dir, onOpen }: { parent: OfficeTask; all: OfficeTask[]; dir: Directory; onOpen?: (id: string) => void }) {
-  const kids = all.filter((t) => t.parent_id === parent.id).sort((a, b) => a.created_at.localeCompare(b.created_at));
-  const [adding, setAdding] = useState(false);
-  const done = kids.filter((k) => k.status === 'done').length;
-  return (
-    <Paper withBorder p="sm">
-      <Group justify="space-between" mb={kids.length ? 6 : 0}>
-        <Text size="sm" fw={600}>תת-משימות{kids.length ? ` (${done}/${kids.length} טופלו)` : ''}</Text>
-        <Button size="compact-xs" variant="light" leftSection={<IconPlus size={12} />} onClick={() => setAdding(true)}>תת-משימה חדשה</Button>
-      </Group>
-      <Stack gap={4}>
-        {kids.map((k) => (
-          <Group key={k.id} justify="space-between" wrap="nowrap" style={{ cursor: 'pointer', borderTop: '1px solid var(--mantine-color-gray-2)', paddingTop: 4 }} onClick={() => onOpen?.(k.id)}>
-            <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-              <Text size="sm" td={k.status === 'done' ? 'line-through' : undefined} c={k.status === 'done' ? 'dimmed' : undefined} truncate>{k.subject}</Text>
-              <Text size="xs" c="dimmed" truncate>{k.office_task_assignees.map(dir.nameOf).join(', ')}</Text>
-            </Group>
-            <Badge size="xs" color={STATUS_COLOR[k.status]}>{STATUS_HE[k.status]}</Badge>
-          </Group>
-        ))}
-      </Stack>
-      {adding && <TaskForm dir={dir} parent={parent} onClose={() => setAdding(false)} onSaved={() => setAdding(false)} />}
-    </Paper>
   );
 }
