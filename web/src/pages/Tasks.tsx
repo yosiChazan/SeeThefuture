@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Table, Anchor, Badge, Box, Button, Card, FileButton, Group, Image, Modal, MultiSelect, NumberInput, Paper, SegmentedControl, Select, Stack, Switch, Tabs, Text, Textarea, TextInput, Timeline, Title } from '@mantine/core';
+import { ActionIcon, Alert, Table, Anchor, Badge, Box, Button, Card, FileButton, Group, Image, Modal, MultiSelect, NumberInput, Paper, SegmentedControl, Select, Stack, Switch, Tabs, Text, Textarea, TextInput, Timeline, Title, Checkbox, Tooltip } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
 import { modals } from '@mantine/modals';
 import dayjs from 'dayjs';
@@ -776,8 +776,12 @@ function ThreadItem({ node, task, dir, depth }: { node: ThreadNode; task: Office
     await qc.invalidateQueries({ queryKey: ['office-task-events', task.id] });
     await qc.invalidateQueries({ queryKey: ['office-task-branches'] });
   };
-  async function add(text: string, files: string[]) {
-    must(await supabase.from('office_task_events').insert({ task_id: task.id, kind: answering, parent_id: e.id, body: text || null, files }));
+  // A reply goes under this one; marked "ענף חדש" (decision 260) it opens a branch of its own,
+  // and this one stays open.
+  async function add(text: string, files: string[], newBranch: boolean) {
+    must(await supabase.from('office_task_events').insert(newBranch && answering === 'reply'
+      ? { task_id: task.id, kind: 'reply', parent_id: null, body: text || null, files, data: { branched_from: e.id } }
+      : { task_id: task.id, kind: answering, parent_id: e.id, body: text || null, files }));
     setAnswering(null); await refresh();
   }
   async function save(x: TaskEvent, text: string, files: string[]) {
@@ -790,7 +794,7 @@ function ThreadItem({ node, task, dir, depth }: { node: ThreadNode; task: Office
     <Box style={depth ? { borderInlineStart: '2px solid var(--mantine-color-gray-3)', paddingInlineStart: 12, marginInlineStart: 6 } : undefined}>
       <Paper withBorder p="xs" radius="md">
         <Group justify="space-between" gap="xs" wrap="nowrap">
-          <Text size="sm"><b>{name(e.created_by)}</b> {meta(e)}</Text>
+          <Text size="sm"><b>{name(e.created_by)}</b> {meta(e)}{typeof e.data?.branched_from === 'string' && <Text span size="xs" c="violet"> · ענף חדש מתוך תגובה קודמת</Text>}</Text>
           {node.open && <Badge size="xs" color="orange" variant="light">בטיפול</Badge>}
         </Group>
         {editing?.id === e.id ? (
@@ -809,7 +813,7 @@ function ThreadItem({ node, task, dir, depth }: { node: ThreadNode; task: Office
         {answering && (
           <Composer taskId={task.id} placeholder={answering === 'resolve' ? 'מה נעשה (לא חובה)' : 'תגובה'} allowEmpty={answering === 'resolve'}
             submitLabel={answering === 'resolve' ? 'סימון כטופל' : 'שליחה'} color={answering === 'resolve' ? 'teal' : undefined}
-            onCancel={() => setAnswering(null)} onSubmit={add} />
+            branchOption={answering === 'reply'} onCancel={() => setAnswering(null)} onSubmit={add} />
         )}
       </Paper>
       <Stack gap={6} mt={6}>
@@ -938,18 +942,20 @@ function AddImages({ files, onChange }: { files: File[]; onChange: (f: File[]) =
 }
 
 // Writing or editing a reply: text, a link, pictures (decision 143).
-function Composer({ taskId, initialText = '', initialFiles = [], placeholder, submitLabel, allowEmpty, color, onCancel, onSubmit }: {
+function Composer({ taskId, initialText = '', initialFiles = [], placeholder, submitLabel, allowEmpty, color, branchOption, onCancel, onSubmit }: {
   taskId: string; initialText?: string; initialFiles?: string[]; placeholder?: string; submitLabel: string; allowEmpty?: boolean; color?: string;
-  onCancel: () => void; onSubmit: (text: string, files: string[]) => Promise<void>;
+  branchOption?: boolean;
+  onCancel: () => void; onSubmit: (text: string, files: string[], newBranch: boolean) => Promise<void>;
 }) {
   const [text, setText] = useState(initialText);
+  const [newBranch, setNewBranch] = useState(false);
   const [kept, setKept] = useState(initialFiles);
   const [fresh, setFresh] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const empty = !text.trim() && !kept.length && !fresh.length;
   async function go() {
     setBusy(true);
-    try { await onSubmit(text.trim(), [...kept, ...await uploadTaskFiles(taskId, fresh)]); }
+    try { await onSubmit(text.trim(), [...kept, ...await uploadTaskFiles(taskId, fresh)], newBranch); }
     catch (err) { notifications.show({ color: 'red', message: (err as Error).message }); }
     finally { setBusy(false); }
   }
@@ -961,6 +967,8 @@ function Composer({ taskId, initialText = '', initialFiles = [], placeholder, su
         <Group gap={4}>
           <AddLink onAdd={(l) => setText((t) => append(t, l))} />
           <AddImages files={fresh} onChange={setFresh} />
+          {branchOption && <Tooltip label="התגובה תיפתח כענף חדש בפני עצמו, והענף הזה נשאר פתוח">
+            <Checkbox size="xs" ml={6} label="ענף חדש" checked={newBranch} onChange={(x) => setNewBranch(x.currentTarget.checked)} /></Tooltip>}
         </Group>
         <Group gap={4}>
           <Button size="compact-xs" variant="default" onClick={onCancel}>ביטול</Button>
