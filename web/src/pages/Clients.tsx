@@ -1,11 +1,11 @@
-import { Anchor, Button, Group, Paper, Stack, Table, Text, TextInput, Title } from '@mantine/core';
+import { Anchor, Badge, Button, Group, Paper, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core';
 import { IconPlus, IconSearch } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { ClientForm } from '../components/ClientForm';
 import { useAccess } from '../lib/access';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CountryBadge, CountryFilter, QueryState, SortHeader } from '../components/common';
-import { idNumberOf, RELATION_HE, useClients, usePartyLinks, type ClientRow } from '../lib/queries';
+import { idNumberOf, isFormerClient, RELATION_HE, useClients, usePartyLinks, type ClientRow } from '../lib/queries';
 import { COUNTRY_HE } from '../lib/format';
 import type { Country } from '../lib/types';
 import { Phones } from '../components/Phone';
@@ -48,6 +48,7 @@ export function Clients() {
   const access = useAccess();
   const canAdd = access.isAdmin || access.countries.some((x) => access.canEdit(x));
   const [adding, setAdding] = useState(false);
+  const [hideFormer, setHideFormer] = useState(false);
   const update = (k: string, v: string) => setParams((p) => { p.set(k, v); return p; }, { replace: true });
   const sort = (['first', 'last', 'id', 'countries', 'properties', 'address'].includes(params.get('sort') ?? '') ? params.get('sort') : 'last') as SortKey;
   const desc = params.get('dir') === 'desc';
@@ -69,12 +70,14 @@ export function Clients() {
     const s = search.trim().toLowerCase();
     return (q.data ?? [])
       .filter((c) => !isMember.has(c.id))
+      .filter((c) => !hideFormer || !isFormerClient(c))
       .filter((c) => country === 'all' || countriesOf(c).includes(country as Country))
       .filter((c) => !s || [c.display_name, c.first_name, c.last_name, c.email, c.phone, c.address, idNumberOf(c), ...(membersOf.get(c.id) ?? []).map((m) => m.name)].some((x) => x?.toLowerCase().includes(s))
         || (/^\d{3,}$/.test(s) && (idNumberOf(c) ?? '').replace(/^0+/, '').includes(s.replace(/^0+/, ''))))
       // Default: by family name; a name not split yet sorts by its full name (SPEC decision 72).
       .sort(compare(sort, desc, then, thenDesc));
-  }, [q.data, country, search, sort, desc, then, thenDesc, isMember, membersOf]);
+  }, [q.data, country, search, sort, desc, then, thenDesc, isMember, membersOf, hideFormer]);
+  const formerCount = (q.data ?? []).filter((c) => !isMember.has(c.id) && isFormerClient(c)).length;
 
   return (
     <Stack>
@@ -86,6 +89,7 @@ export function Clients() {
       <Group>
         <CountryFilter value={country} onChange={(v) => update('country', v)} />
         <TextInput placeholder="חיפוש שם, ת.ז., מייל או טלפון" leftSection={<IconSearch size={16} />} value={search} onChange={(e) => update('q', e.currentTarget.value)} w={260} />
+        {formerCount > 0 && <Switch size="sm" label={`הסתרת לקוחות לשעבר (${formerCount})`} checked={hideFormer} onChange={(e) => setHideFormer(e.currentTarget.checked)} />}
       </Group>
       <QueryState q={q}>{() => (
         <Paper withBorder p="sm">
@@ -111,7 +115,8 @@ export function Clients() {
               </Table.Thead>
               <Table.Tbody>
                 {rows.flatMap((c) => [
-                  <Table.Tr key={c.id}>
+                  // A former client (decision 272): grey, with a mark.
+                  <Table.Tr key={c.id} style={isFormerClient(c) ? { opacity: 0.55 } : undefined}>
                     {c.first_name || c.last_name ? (
                       <>
                         <Table.Td><Anchor component={Link} to={`/clients/${c.id}`} fw={500} size="sm">{c.first_name || '—'}</Anchor></Table.Td>
@@ -122,7 +127,7 @@ export function Clients() {
                     )}
                     <Table.Td dir="ltr" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{idNumberOf(c) ?? '—'}</Table.Td>
                     <Table.Td><Group gap={4}>{countriesOf(c).map((x) => <CountryBadge key={x} code={x} />)}</Group></Table.Td>
-                    <Table.Td>{propertyCount(c) || '—'}</Table.Td>
+                    <Table.Td>{isFormerClient(c) ? <Badge size="xs" color="gray" variant="filled">לקוח לשעבר</Badge> : propertyCount(c) || '—'}</Table.Td>
                     <Table.Td><Phones phone={c.phone} label={c.phone_label} extra={c.extra_phones} compact /></Table.Td>
                     <Table.Td dir="ltr" style={{ textAlign: 'right' }}>{c.email ?? '—'}</Table.Td>
                     <Table.Td style={{ minWidth: 180 }}><Text size="sm" dir="auto">{c.address ?? '—'}</Text></Table.Td>

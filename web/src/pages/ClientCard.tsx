@@ -19,7 +19,7 @@ import { ClientEntries } from '../components/ClientEntries';
 import { ChatSummary, type SummaryChat } from '../components/ChatSummary';
 import { supabase } from '../lib/supabase';
 import { ACCOUNT_KIND_HE, COUNTRY_HE, amountLabel, currentLease, date, isCurrentOwnership, money, propertyTitle } from '../lib/format';
-import { setClientRole, useAccountEntries, useClient, useClientAccounts, useClientProperties, useIdentity, usePartyLinks } from '../lib/queries';
+import { setClientRole, useAccountEntries, useClient, useClientAccounts, useClientProperties, useIdentity, usePartyLinks, isFormerClient } from '../lib/queries';
 import { validIsraeliId } from '../lib/idnumber';
 import { Phones } from '../components/Phone';
 
@@ -72,6 +72,7 @@ export function ClientCard() {
           <Group gap="xs">
             <Title order={2}>{c.display_name}</Title>
             {c.kind === 'company' && <Badge variant="light">חברה</Badge>}
+            {isClient && isFormerClient(c) && <Badge color="gray" variant="filled">לקוח לשעבר · כל הדירות נמכרו</Badge>}
           </Group>
           <Group gap="xs">
             {access.isAdmin && <Button variant="subtle" color="red" leftSection={<IconTrash size={16} />} onClick={() => setDeleting(true)}>מחיקה</Button>}

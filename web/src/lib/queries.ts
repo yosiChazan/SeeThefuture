@@ -59,7 +59,7 @@ export interface ClientRow {
   notes: string | null;
   referred_by: { id: string; display_name: string } | null;
   party_roles?: { role: string }[];
-  ownerships: { valid_to: string | null; property: { id: string; country_code: Country } | null }[];
+  ownerships: { valid_to: string | null; property: { id: string; country_code: Country; status?: string } | null }[];
 }
 
 export interface ExtraPhone { phone: string; label: string | null }   // decision 154
@@ -67,7 +67,12 @@ export interface ExtraPhone { phone: string; label: string | null }   // decisio
 const CLIENT_COLS = `id, display_name, first_name, last_name, legal_name, kind, email, phone, phone_label, extra_phones, tax_id, address, notes,
   identity:party_identity(id_number),
   referred_by:parties!referred_by_party_id(id, display_name),
-  ownerships(valid_to, property:properties(id, country_code)), party_roles!inner(role)`;
+  ownerships(valid_to, property:properties(id, country_code, status)), party_roles!inner(role)`;
+
+// A client who no longer has an apartment with us (decision 272): they owned one, and every
+// apartment they own now is sold, or they own none any more.
+export const isFormerClient = (c: Pick<ClientRow, 'ownerships'>) =>
+  c.ownerships.length > 0 && !c.ownerships.some((o) => !o.valid_to && o.property && o.property.status !== 'sold');
 
 export function useClients() {
   return useQuery({
