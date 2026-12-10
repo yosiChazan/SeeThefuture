@@ -168,20 +168,32 @@ export function usePropertyEntries(propertyId: string) {
 }
 
 // A client's ID number; every staff member sees it (SPEC decision 72).
-export interface Identity { party_id: string; id_number: string; source: string | null; updated_at: string }
+export interface Identity { party_id: string; id_number: string | null; passport_number?: string | null; source: string | null; updated_at: string }
 export const idNumberOf = (c: Pick<ClientRow, 'identity'>) => (Array.isArray(c.identity) ? c.identity[0]?.id_number : c.identity?.id_number) ?? null;
 
 export function useIdentity(partyId: string, enabled = true) {
   return useQuery({
     queryKey: ['identity', partyId],
     enabled,
-    queryFn: async () => must(await supabase.from('party_identity').select('party_id, id_number, source, updated_at').eq('party_id', partyId).maybeSingle()) as Identity | null,
+    queryFn: async () => must(await supabase.from('party_identity').select('party_id, id_number, passport_number, source, updated_at').eq('party_id', partyId).maybeSingle()) as Identity | null,
   });
 }
 
 export async function saveIdentity(partyId: string, idNumber: string | null, source: string) {
-  if (!idNumber) return must(await supabase.from('party_identity').delete().eq('party_id', partyId));
+  if (!idNumber) {
+    // The ID number goes; the row stays while it holds a passport number (decision 273).
+    must(await supabase.from('party_identity').update({ id_number: null, updated_at: new Date().toISOString() }).eq('party_id', partyId).not('passport_number', 'is', null));
+    return must(await supabase.from('party_identity').delete().eq('party_id', partyId).is('passport_number', null));
+  }
   return must(await supabase.from('party_identity').upsert({ party_id: partyId, id_number: idNumber, source, updated_at: new Date().toISOString() }));
+}
+
+// A client's passport number (decision 273).
+export async function savePassport(partyId: string, passport: string | null) {
+  const p = passport?.replace(/\s+/g, ' ').trim() || null;
+  if (p) return must(await supabase.from('party_identity').upsert({ party_id: partyId, passport_number: p, updated_at: new Date().toISOString() }, { onConflict: 'party_id' }));
+  must(await supabase.from('party_identity').update({ passport_number: null }).eq('party_id', partyId).not('id_number', 'is', null));
+  return must(await supabase.from('party_identity').delete().eq('party_id', partyId).is('id_number', null));
 }
 
 // One lease with its property, owners and tenant, for the lease card (SPEC decision 68).

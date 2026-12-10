@@ -1,5 +1,9 @@
 import { Anchor, Badge, Breadcrumbs, Button, Group, Paper, SimpleGrid, Stack, Table, Tabs, Text, Title } from '@mantine/core';
 import { Notes } from '../components/Notes';
+import { AllianceAccessForm } from '../components/AllianceAccessForm';
+
+// Alliance Palace (Batumi), the hotel that runs the Alliance apartments: its access form is made from its card (decision 273).
+const ALLIANCE_HOTEL = 'b0000000-0000-4000-8000-0000000a11a1';
 import { IconAddressBook, IconPencil, IconPlus, IconTrash, IconUserCheck } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -39,6 +43,7 @@ export function ClientCard() {
   // Any editor may change a client's details (the parties table is not per country).
   const canEdit = access.isAdmin || access.countries.some((x) => access.canEdit(x));
   const [editing, setEditing] = useState(false);
+  const [accessForm, setAccessForm] = useState(false);   // decision 273
   // The open tab, in the address (?tab=entries), so a link or a refresh keeps it.
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') ?? 'general';
@@ -73,6 +78,7 @@ export function ClientCard() {
             <Title order={2}>{c.display_name}</Title>
             {c.kind === 'company' && <Badge variant="light">חברה</Badge>}
             {isClient && isFormerClient(c) && <Badge color="gray" variant="filled">לקוח לשעבר · כל הדירות נמכרו</Badge>}
+            {c.id === ALLIANCE_HOTEL && <Button size="xs" variant="light" color="indigo" onClick={() => setAccessForm(true)}>טופס כניסה לדירה</Button>}
           </Group>
           <Group gap="xs">
             {access.isAdmin && <Button variant="subtle" color="red" leftSection={<IconTrash size={16} />} onClick={() => setDeleting(true)}>מחיקה</Button>}
@@ -84,6 +90,7 @@ export function ClientCard() {
         {isClient && <PartnerIn partyId={c.id} />}
         {memberOf && <MemberOf link={memberOf} canEdit={canEdit} />}
         {deleting && <DeleteRecord kind="client" id={c.id} name={c.display_name} onClose={() => setDeleting(false)} onDeleted={() => navigate('/clients', { replace: true })} />}
+        {accessForm && <AllianceAccessForm onClose={() => setAccessForm(false)} />}
         {editing && <ClientForm client={c} idNumber={identity.data?.id_number ?? null} opened onClose={() => setEditing(false)} />}
 
         {/* The card in tabs (decision 244): general first; documents and movements a click away. A
@@ -116,8 +123,9 @@ export function ClientCard() {
                   <div><Text size="xs" c="dimmed">תעודת זהות</Text>
                     <Group gap={6}>
                       <Text size="sm" dir="ltr">{identity.data?.id_number ?? '—'}</Text>
-                      {identity.data && !validIsraeliId(identity.data.id_number) && <Badge size="xs" color="orange" variant="light">לא מספר ישראלי תקין</Badge>}
+                      {identity.data?.id_number && !validIsraeliId(identity.data.id_number) && <Badge size="xs" color="orange" variant="light">לא מספר ישראלי תקין</Badge>}
                       {identity.data?.source?.startsWith('ocr:') && <Badge size="xs" variant="light" color="gray">זוהה ממסמך</Badge>}
+                      {identity.data?.passport_number && <Text size="xs" c="dimmed" dir="ltr">דרכון: {identity.data.passport_number}</Text>}
                     </Group>
                   </div>
                 )}

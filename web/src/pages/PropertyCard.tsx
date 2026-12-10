@@ -1,5 +1,6 @@
 import { Anchor, Badge, Breadcrumbs, Button, Group, Switch, Paper, SimpleGrid, Stack, Table, Tabs, Text, Title } from '@mantine/core';
 import { Notes } from '../components/Notes';
+import { AllianceAccessForm } from '../components/AllianceAccessForm';
 import { IconPencil, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -54,6 +55,7 @@ export function PropertyCard() {
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [accessForm, setAccessForm] = useState(false);   // decision 273
   // The open tab, in the address (?tab=entries), so a link or a refresh keeps it.
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') ?? 'general';
@@ -73,11 +75,13 @@ export function PropertyCard() {
             <Title order={2}>{propertyTitle(p)}</Title>
             <Group gap="xs">
               {isAlliance(p.building.project?.name) && <SpecialAlliance id={p.id} />}
+              {isAlliance(p.building.project?.name) && <Button size="xs" variant="light" color="indigo" onClick={() => setAccessForm(true)}>טופס כניסה לאליאנס</Button>}
               <CountryBadge code={p.country_code} /><StatusBadge status={p.status} size="md" />
               {access.isAdmin && <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={() => setDeleting(true)}>מחיקת נכס</Button>}
             </Group>
           </Group>
           {editing && <PropertyEdit p={p} onClose={() => setEditing(false)} />}
+          {accessForm && <AllianceAccessForm propertyId={p.id} onClose={() => setAccessForm(false)} />}
           {owning && <OwnershipChange propertyId={p.id} current={ownerships.filter((o) => !o.valid_to)} onClose={() => setOwning(false)} />}
           {deleting && (
             <DeleteRecord kind="property" id={p.id} name={propertyTitle(p)} onClose={() => setDeleting(false)}
