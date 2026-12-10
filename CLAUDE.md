@@ -7,7 +7,8 @@ to the office, management and clients.
 
 **Read `docs/HANDOFF.md` first** (current state, how to work here, what is pending; the user
 speaks Hebrew, answer in Hebrew), **then `docs/SPEC.md`.** SPEC is the source of truth: domain, decisions (§10) and
-open questions (§11). Record every new decision there.
+open questions (§11). Record every new decision as its own file in `docs/decisions/` (see its README; older decisions
+are the table in SPEC §10).
 
 ## Stack
 
