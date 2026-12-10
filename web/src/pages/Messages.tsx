@@ -110,7 +110,6 @@ export function Messages() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
-  const [showClosed, setShowClosed] = useState(false);
   // Filters by city (decision 210), project and property manager (decision 211): a chat has those
   // of its person's apartments now.
   type Facet = 'city' | 'project' | 'manager';
@@ -196,8 +195,8 @@ export function Messages() {
   const facetOf = (c: Conversation, k: Facet) => (c.client_party_id ? [...(partyFacets.data?.get(c.client_party_id)?.[k] ?? [])] : []);
   const options = (k: Facet) => [...new Set([...(partyFacets.data?.values() ?? [])].flatMap((x) => [...x[k]]))].sort((a, b) => a.localeCompare(b, 'he'));
   const passes = (c: Conversation, k: Facet) => !filter[k].length || facetOf(c, k).some((x) => filter[k].includes(x)) || (filter[k].includes('—') && !facetOf(c, k).length);
-  const list = conversations.filter((c) => (showClosed || c.status !== 'closed')
-    && passes(c, 'city') && passes(c, 'project') && passes(c, 'manager')
+  const list = conversations.filter((c) => passes(c, 'city')
+    && passes(c, 'project') && passes(c, 'manager')
     && (!search.trim() || `${who(c)} ${c.wa_phone}`.includes(search.trim())));
   const current = conversations.find((c) => c.id === params.get('c')) ?? null;
   const thread = useMessages(current?.id ?? null);
@@ -359,7 +358,6 @@ export function Messages() {
           visibleFrom={current ? 'sm' : undefined} w={{ base: current ? 340 : '100%', sm: 340 }}>
           <Group h={59} px="md" bg={WA.header} justify="space-between" wrap="nowrap">
             <Text fw={600} c={WA.text}>צ'אטים</Text>
-            <Tooltip label="להציג גם שיחות סגורות"><Switch size="xs" checked={showClosed} onChange={(e) => setShowClosed(e.currentTarget.checked)} /></Tooltip>
           </Group>
           <Box p={8} bg={WA.panel}>
             <TextInput size="sm" radius="md" placeholder="חיפוש או התחלת צ'אט חדש" leftSection={<IconSearch size={16} />}
