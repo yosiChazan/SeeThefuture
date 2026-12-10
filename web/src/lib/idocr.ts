@@ -3,7 +3,9 @@
 // from a public CDN the first time; the scan itself never leaves this computer.
 // Both libraries are loaded on demand, only when someone asks to read a document.
 
-import { findIdNumbers, type IdCandidate } from './idnumber';
+import { findIdNumbers, findPassportNumbers, type IdCandidate, type PassportCandidate } from './idnumber';
+
+export interface ScanFindings { ids: IdCandidate[]; passports: PassportCandidate[] }
 
 type Worker = Awaited<ReturnType<typeof import('tesseract.js')['createWorker']>>;
 
@@ -34,14 +36,14 @@ export class IdReader {
     return this.worker;
   }
 
-  // The ID numbers found in one file, best first.
-  async read(blob: Blob): Promise<IdCandidate[]> {
+  // The ID and passport numbers found in one file, best first (decisions 66, 274).
+  async read(blob: Blob): Promise<ScanFindings> {
     const worker = await this.get();
     const isPdf = blob.type === 'application/pdf' || new Uint8Array(await blob.slice(0, 4).arrayBuffer()).join(',') === '37,80,68,70';
     const images: (Blob | HTMLCanvasElement)[] = isPdf ? await pdfPages(await blob.arrayBuffer()) : [blob];
     let text = '';
     for (const img of images) text += `${(await worker.recognize(img)).data.text}\n`;
-    return findIdNumbers(text);
+    return { ids: findIdNumbers(text), passports: findPassportNumbers(text) };
   }
 
   async close() {

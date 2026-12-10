@@ -55,6 +55,7 @@
   ובעלים), והעלאת מסמכים בכרטיס הלקוח (`ClientForm`, `PropertyForm`, `ClientDocuments`).
 - **תעודת זהות (החלטות 66, 72):** `app.party_identity` (פתוח לכל העובדים מאז החלטה 72; שם פרטי/משפחה ב-`parties`). זיהוי מסריקות בדפדפן: `web/src/lib/idnumber.ts`
   (ספרת ביקורת, MRZ; עם בדיקות) ו-`web/src/lib/idocr.ts` (tesseract.js + pdf.js, נטענים רק כשצריך).
+  אותו כפתור מזהה גם מספר דרכון משורות הקוד בדרכון (החלטה 274, `findPassportNumbers`); השדה בטופס הלקוח.
   נבדק בדפדפן על דוגמאות סינתטיות; המודל יורד מ-CDN, שחסום בסביבת Claude (לבדיקה: `@tesseract.js-data/eng` מ-npm).
 - **מחיקה (החלטה 67):** נכס, חוזה או לקוח בלי היסטוריה כספית, admin בלבד, עם סיבה והקלדת "מחיקה"
   (`DeleteRecord`, `app.delete_record`, מיגרציה 21).
