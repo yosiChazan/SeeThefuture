@@ -1,19 +1,19 @@
 // Alliance Palace's access form (decision 273): the owner allows a visitor into the apartment.
 // The blank form (public/forms/alliance-access.docx) is filled here: its blanks, in order, are
-// the owner's name, passport, phone and mail, the apartment, the visitor's name, passport, phone
-// and mail; then the period of the keys, and the date. Pure, tested.
+// the owner's name, passport, phone and mail, the apartment, the visitor's name and passport (their
+// phone and mail are taken out); then the period of the keys, and the date. Pure, tested.
 
 export interface Person { name: string; passport: string; phone: string; email: string }
-export interface AccessForm { owner: Person; apartment: string; visitor: Person; period: string; date: string }
+export interface AccessForm { owner: Person; apartment: string; visitor: Pick<Person, 'name' | 'passport'>; period: string; date: string }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const textOf = (p: string) => [...p.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join('');
 
 // One paragraph's text, with its blanks filled in order (an empty value keeps its blank),
 // written into its first run; the other runs are emptied, so the paragraph keeps its look.
-function fillParagraph(p: string, values: string[]): string {
+function fillParagraph(p: string, values: string[], edit: (t: string) => string = (t) => t): string {
   let i = 0;
-  const text = textOf(p).replace(/_{2,}/g, (blank) => { const v = values[i++]; return v ? ` ${esc(v)} ` : blank; });
+  const text = edit(textOf(p)).replace(/_{2,}/g, (blank) => { const v = values[i++]; return v ? ` ${esc(v)} ` : blank; });
   let first = true;
   return p.replace(/<w:t(?:\s[^>]*)?>[^<]*<\/w:t>/g, () => {
     if (!first) return '<w:t></w:t>';
@@ -25,7 +25,9 @@ function fillParagraph(p: string, values: string[]): string {
 export function fillAccessXml(xml: string, f: AccessForm): string {
   return xml.replace(/<w:p[ >][\s\S]*?<\/w:p>/g, (p) => {
     const t = textOf(p);
-    if (t.includes('(Owner)')) return fillParagraph(p, [f.owner.name, f.owner.passport, f.owner.phone, f.owner.email, f.apartment, f.visitor.name, f.visitor.passport, f.visitor.phone, f.visitor.email]);
+    // The visitor's phone and mail are left out of the form: the office never has them (decision 273).
+    if (t.includes('(Owner)')) return fillParagraph(p, [f.owner.name, f.owner.passport, f.owner.phone, f.owner.email, f.apartment, f.visitor.name, f.visitor.passport],
+      (x) => x.replace(/(Mr\.\/Mrs\._+\s*passport\s*№_+)\s*;?\s*phone\s*№\s*_+\s*Mail:\s*_+\s*$/, '$1'));
     if (t.includes('access to the apartment keys')) return fillParagraph(p, [f.period]);
     if (/^\s*Date:\s*$/.test(t)) return p.replace(/(<w:t(?:\s[^>]*)?>)(:)(<\/w:t>)(?![\s\S]*<w:t)/, `$1: ${esc(f.date)}$3`);
     return p;

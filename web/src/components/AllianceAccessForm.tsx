@@ -92,12 +92,12 @@ export function AllianceAccessForm({ propertyId, onClose }: { propertyId?: strin
     } catch (e) { notifications.show({ color: 'red', message: (e as Error).message }); } finally { setBusy(false); }
   }
 
-  const personFields = (p: Person, set: (p: Person) => void) => (
+  const personFields = (p: Person, set: (p: Person) => void, contact = true) => (
     <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
       <TextInput size="xs" label="שם (באנגלית)" value={p.name} onChange={(e) => set({ ...p, name: e.currentTarget.value })} dir="ltr" />
       <TextInput size="xs" label="מספר דרכון" value={p.passport} onChange={(e) => set({ ...p, passport: e.currentTarget.value })} dir="ltr" />
-      <TextInput size="xs" label="טלפון" value={p.phone} onChange={(e) => set({ ...p, phone: e.currentTarget.value })} dir="ltr" />
-      <TextInput size="xs" label="מייל" value={p.email} onChange={(e) => set({ ...p, email: e.currentTarget.value })} dir="ltr" />
+      {contact && <TextInput size="xs" label="טלפון" value={p.phone} onChange={(e) => set({ ...p, phone: e.currentTarget.value })} dir="ltr" />}
+      {contact && <TextInput size="xs" label="מייל" value={p.email} onChange={(e) => set({ ...p, email: e.currentTarget.value })} dir="ltr" />}
     </SimpleGrid>
   );
   return (
@@ -123,7 +123,7 @@ export function AllianceAccessForm({ propertyId, onClose }: { propertyId?: strin
             {reading && <Text size="xs" c="dimmed" mb={4}>מחפש את שורות הקוד בתחתית הדרכון… {tryNo}</Text>}
             <Textarea size="xs" autosize minRows={1} placeholder="או להדביק כאן את הפרטים, למשל: Dina Krukovich (passport number: MC 3416811)" value={pasted}
               onChange={(e) => setPasted(e.currentTarget.value)} onBlur={() => pasted.trim() && fromText(pasted)} mb={6} dir="ltr" />
-            {personFields(visitor, setVisitor)}
+            {personFields(visitor, setVisitor, false)}
           </Paper>
           <Group gap="xs" align="flex-end">
             <DateInput size="xs" label="גישה למפתחות מתאריך" valueFormat="DD.MM.YYYY" value={from} onChange={(d) => setFrom(d ? dayjs(d).format('YYYY-MM-DD') : null)} w={160} />
