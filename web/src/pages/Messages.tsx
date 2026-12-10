@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Anchor, Avatar, Badge, Box, Button, Checkbox, Group, MultiSelect, Image, Menu, Modal, ScrollArea, Select, Stack, Switch, Text, Textarea, TextInput, Title, Tooltip, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Alert, Anchor, Avatar, Badge, Box, Button, Checkbox, Group, MultiSelect, Image, Menu, Modal, ScrollArea, Select, Stack, Text, Textarea, TextInput, Title, Tooltip, UnstyledButton } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconAlertCircle, IconArrowBackUp, IconArrowRight, IconRobot, IconBrandWhatsapp, IconCheck, IconChecks, IconDeviceMobile, IconDotsVertical, IconExternalLink, IconFileText, IconMicrophone, IconSearch, IconSend, IconTemplate, IconX } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -26,7 +26,7 @@ import { must, supabase } from '../lib/supabase';
 // The shared WhatsApp inbox (SPEC §6.5, decisions 135, 139), laid out like WhatsApp: chats on
 // one side with the last message and its time, the chat on the other with green and white
 // bubbles on WhatsApp's background (ours on the left, as WhatsApp shows them in Hebrew), and the typing bar below. Until WhatsApp is connected,
-// sending is off; "a sample" shows how it will look, with made-up names. Once connected (decision
+// sending is off. Once connected (decision
 // 180): sending through whatsapp-send (a text within 24 hours of the client's last message, an
 // approved template after them), pictures and files, delivery ticks, and what was sent from the
 // phone's app marked as such. New messages are fetched every 15 seconds.
@@ -65,27 +65,6 @@ function dayLabel(s: string) {
 }
 const initials = (name: string) => name.replace(/[^\p{L}\s]/gu, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('');
 
-// A sample, with made-up names, to see the screen before WhatsApp is connected.
-function sample(): { conversations: Conversation[]; messages: Message[]; names: Map<string, string> } {
-  const t = (minAgo: number) => new Date(Date.now() - minAgo * 60000).toISOString();
-  const conversations: Conversation[] = [
-    { id: 's1', client_party_id: 'p1', wa_phone: '+972500000001', assigned_to: null, status: 'open', last_message_at: t(4) },
-    { id: 's2', client_party_id: 'p2', wa_phone: '+972500000002', assigned_to: null, status: 'waiting', last_message_at: t(95) },
-    { id: 's3', client_party_id: null, wa_phone: '+380500000003', assigned_to: null, status: 'open', last_message_at: t(60 * 26) },
-  ];
-  const m = (id: string, c: string, direction: 'in' | 'out', body: string, minAgo: number): Message => ({ id, conversation_id: c, direction, body, media_path: null, sent_by: null, created_at: t(minAgo) });
-  const messages = [
-    m('1', 's1', 'in', 'שלום, רציתי לשאול אם התקבלה השכירות של אוקטובר בדירה באודסה?', 30),
-    m('2', 's1', 'out', 'שלום! כן, השכירות התקבלה ב-3 לחודש ונרשמה בכרטיס שלך 🙂', 22),
-    m('3', 's1', 'out', 'אפשר לראות את הפירוט בדוח החודשי שנשלח אליך במייל.', 21),
-    m('4', 's1', 'in', 'מעולה, תודה רבה!', 4),
-    m('5', 's2', 'out', 'שלום, צריך את חתימתך על ייפוי הכוח לבנק. שלחנו את המסמך במייל.', 120),
-    m('6', 's2', 'in', 'אחתום הערב ואשלח', 95),
-    m('7', 's3', 'in', 'Hello, the boiler in the apartment was fixed, invoice attached.', 60 * 26),
-  ];
-  return { conversations, messages, names: new Map([['p1', 'לקוחה לדוגמה'], ['p2', 'לקוח לדוגמה']]) };
-}
-
 function useConversations() {
   return useQuery({ queryKey: ['conversations'], refetchInterval: 15_000, queryFn: async () => must(await supabase.from('conversations').select('*').order('last_message_at', { ascending: false, nullsFirst: false })) as Conversation[] });
 }
@@ -95,7 +74,7 @@ function useRecentMessages() {
 }
 function useMessages(id: string | null) {
   return useQuery({
-    queryKey: ['messages', id], enabled: !!id && !id.startsWith('s'), refetchInterval: 15_000,
+    queryKey: ['messages', id], enabled: !!id, refetchInterval: 15_000,
     queryFn: async () => must(await supabase.from('messages').select('*').eq('conversation_id', id!).not('kind', 'in', '(edit,revoke)').order('created_at')) as Message[],
   });
 }
@@ -130,31 +109,29 @@ export function Messages() {
       return m;
     },
   });
-  const [demo, setDemo] = useState(false);
-  const demoData = useMemo(sample, []);
-  const names = useMemo(() => demo ? demoData.names : new Map([...(contacts.data ?? []), ...(clients.data ?? [])].map((c) => [c.id, c.display_name])), [clients.data, contacts.data, demo, demoData]);
+  const names = useMemo(() => new Map([...(contacts.data ?? []), ...(clients.data ?? [])].map((c) => [c.id, c.display_name])), [clients.data, contacts.data]);
   // A known chat says whether it is a client or a contact (decision 195).
   const roleOf = useMemo(() => {
     const c = new Set((clients.data ?? []).map((x) => x.id)), k = new Set((contacts.data ?? []).map((x) => x.id));
-    return (id: string | null) => (!id ? null : c.has(id) || demo ? { label: 'לקוח', color: 'teal' } : k.has(id) ? { label: 'איש קשר', color: 'grape' } : null);
-  }, [clients.data, contacts.data, demo]);
+    return (id: string | null) => (!id ? null : c.has(id) ? { label: 'לקוח', color: 'teal' } : k.has(id) ? { label: 'איש קשר', color: 'grape' } : null);
+  }, [clients.data, contacts.data]);
   const staffNames = useMemo(() => new Map((staff.data ?? []).map((s) => [s.user_id, s.display_name])), [staff.data]);
-  const conversations = demo ? demoData.conversations : (real.data ?? []);
+  const conversations = real.data ?? [];
   const lastOf = useMemo(() => {
     const out = new Map<string, Message>();
-    for (const m of demo ? [...demoData.messages].reverse() : recent.data ?? []) if (!out.has(m.conversation_id)) out.set(m.conversation_id, m);
+    for (const m of recent.data ?? []) if (!out.has(m.conversation_id)) out.set(m.conversation_id, m);
     return out;
-  }, [recent.data, demo, demoData]);
+  }, [recent.data]);
   // Client messages the office has not seen yet (decision 192): after the chat was last open on a screen.
   const unreadOf = useMemo(() => {
     const out = new Map<string, number>();
     const readAt = new Map(conversations.map((c) => [c.id, c.staff_read_at ?? '']));
-    for (const m of demo ? demoData.messages : recent.data ?? []) {
+    for (const m of recent.data ?? []) {
       if (m.direction !== 'in' || m.origin === 'history') continue;
       if (new Date(m.created_at).getTime() > new Date(readAt.get(m.conversation_id) || 0).getTime()) out.set(m.conversation_id, (out.get(m.conversation_id) ?? 0) + 1);
     }
     return out;
-  }, [recent.data, conversations, demo, demoData]);
+  }, [recent.data, conversations]);
   // What the person's card says about this number (decision 203): "נייד", "עבודה"… to tell two numbers of one person apart.
   const digitsOf = (x: string | null | undefined) => (x ?? '').replace(/\D/g, '');
   const phoneLabel = (c: Conversation) => {
@@ -191,7 +168,7 @@ export function Messages() {
     return () => { clearInterval(t); mark(); };
   }, []);
   const account = useQuery({ queryKey: ['whatsapp-account'], queryFn: async () => (must(await supabase.from('whatsapp_account').select('phone_number_id, connected_at, display_phone').eq('id', 1).maybeSingle()) as { phone_number_id: string | null; connected_at: string | null; display_phone: string | null } | null) });
-  const connected = !demo && !!account.data?.phone_number_id && !!account.data.connected_at;
+  const connected = !!account.data?.phone_number_id && !!account.data.connected_at;
   const facetOf = (c: Conversation, k: Facet) => (c.client_party_id ? [...(partyFacets.data?.get(c.client_party_id)?.[k] ?? [])] : []);
   const options = (k: Facet) => [...new Set([...(partyFacets.data?.values() ?? [])].flatMap((x) => [...x[k]]))].sort((a, b) => a.localeCompare(b, 'he'));
   const passes = (c: Conversation, k: Facet) => !filter[k].length || facetOf(c, k).some((x) => filter[k].includes(x)) || (filter[k].includes('—') && !facetOf(c, k).length);
@@ -200,7 +177,7 @@ export function Messages() {
     && (!search.trim() || `${who(c)} ${c.wa_phone}`.includes(search.trim())));
   const current = conversations.find((c) => c.id === params.get('c')) ?? null;
   const thread = useMessages(current?.id ?? null);
-  const messages = demo ? demoData.messages.filter((m) => m.conversation_id === current?.id) : thread.data ?? [];
+  const messages = thread.data ?? [];
   // Where the chat opens (decision 192): at its end, or at the first message not seen yet, under a line.
   const [opened, setOpened] = useState<{ id: string; readAt: number } | null>(null);
   if (current && opened?.id !== current.id) setOpened({ id: current.id, readAt: new Date(current.staff_read_at ?? 0).getTime() });
@@ -222,12 +199,12 @@ export function Messages() {
   // The chat on the screen is read.
   const lastInAt = [...messages].reverse().find((m) => m.direction === 'in')?.created_at;
   useEffect(() => {
-    if (demo || !current || !lastInAt) return;
+    if (!current || !lastInAt) return;
     if (current.staff_read_at && new Date(current.staff_read_at) >= new Date(lastInAt)) return;
     supabase.from('conversations').update({ staff_read_at: new Date().toISOString() }).eq('id', current.id)
       .then(() => qc.invalidateQueries({ queryKey: ['conversations'] }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.id, lastInAt, demo]);
+  }, [current?.id, lastInAt]);
   // The 24 hours start from the client's last message to the connected number (not from the history).
   const lastIn = [...messages].reverse().find((m) => m.direction === 'in' && m.origin !== 'history');
   const windowOpen = !!lastIn && Date.now() - new Date(lastIn.created_at).getTime() < WINDOW_MS;
@@ -238,7 +215,7 @@ export function Messages() {
   const [reporting, setReporting] = useState(false);   // a statement for the client (decision 208)
   // "Alliance special" (decision 197): clients of those apartments; no AI without the admin's approval.
   const access = useAccess();
-  const specialQ = useQuery({ queryKey: ['special-alliance'], enabled: !demo, queryFn: async () => new Set((must(await supabase.rpc('special_alliance_parties')) as { party_id: string }[]).map((r) => r.party_id)) });
+  const specialQ = useQuery({ queryKey: ['special-alliance'], queryFn: async () => new Set((must(await supabase.rpc('special_alliance_parties')) as { party_id: string }[]).map((r) => r.party_id)) });
   const isSpecial = (c: Conversation | null) => !!c?.client_party_id && !!specialQ.data?.has(c.client_party_id);
   const [specialOk, setSpecialOk] = useState(false);
   // Quoted replies (decision 196): the message quoted, and the one being answered with a quote.
@@ -311,7 +288,7 @@ export function Messages() {
   }
   const mediaIds = messages.filter((m) => m.media_path).map((m) => m.id);
   const saved = useQuery({
-    queryKey: ['wa-saved', current?.id, mediaIds.length], enabled: !demo && mediaIds.length > 0,
+    queryKey: ['wa-saved', current?.id, mediaIds.length], enabled: mediaIds.length > 0,
     queryFn: async () => new Set((must(await supabase.from('documents').select('source').in('source', mediaIds.map((id) => `whatsapp:${id}`))) as { source: string }[]).map((d) => d.source.slice(9))),
   });
   const [aiGuide, setAiGuide] = useState<string | null>(null);
@@ -333,7 +310,6 @@ export function Messages() {
   }
   const aiStop = (id: string) => aiCall({ action: 'stop', conversation_id: id });
   async function update(fields: Partial<Conversation>) {
-    if (demo) return;
     const r = await supabase.from('conversations').update(fields).eq('id', current!.id);
     if (r.error) notifications.show({ color: 'red', message: r.error.message });
     await qc.invalidateQueries({ queryKey: ['conversations'] });
@@ -341,15 +317,10 @@ export function Messages() {
 
   return (
     <Stack gap="sm">
-      <Group justify="space-between">
-        <Title order={2}>הודעות</Title>
-        <Group gap="sm">
-          <Switch label="תצוגה לדוגמה" checked={demo} onChange={(e) => { setDemo(e.currentTarget.checked); setParams({}); }} />
-        </Group>
-      </Group>
-      {!demo && !conversations.length && !connected && (
+      <Title order={2}>הודעות</Title>
+      {!conversations.length && !connected && (
         <Alert color="green" icon={<IconBrandWhatsapp size={18} />} title="הוואטסאפ עוד לא מחובר למערכת">
-          כשיחובר, כל הודעה מלקוח תופיע כאן ותשויך לכרטיס שלו לפי מספר הטלפון. עד אז, ליד כל טלפון בכרטיסים יש כפתור וואטסאפ. "תצוגה לדוגמה" מראה איך זה ייראה.
+          כשיחובר, כל הודעה מלקוח תופיע כאן ותשויך לכרטיס שלו לפי מספר הטלפון. עד אז, ליד כל טלפון בכרטיסים יש כפתור וואטסאפ.
         </Alert>
       )}
       <Box style={{ display: 'flex', height: 'calc(100vh - 190px)', minHeight: 480, border: `1px solid ${WA.line}`, borderRadius: 8, overflow: 'hidden', background: WA.panel }}>
@@ -362,14 +333,14 @@ export function Messages() {
           <Box p={8} bg={WA.panel}>
             <TextInput size="sm" radius="md" placeholder="חיפוש או התחלת צ'אט חדש" leftSection={<IconSearch size={16} />}
               styles={{ input: { background: WA.header, border: 'none' } }} value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
-            {!demo && <Group gap={4} mt={6} grow wrap="nowrap">
+            <Group gap={4} mt={6} grow wrap="nowrap">
               {([['city', 'כל הערים', 'בלי עיר'], ['project', 'כל הפרויקטים', 'בלי פרויקט'], ['manager', 'כל המנהלים', 'בלי מנהל']] as [Facet, string, string][]).map(([k, all, none]) => (
                 <MultiSelect key={k} size="xs" radius="md" placeholder={filter[k].length ? undefined : all} clearable value={filter[k]} onChange={(v) => setFilter((f) => ({ ...f, [k]: v }))}
                   data={[...options(k).map((c) => ({ value: c, label: c })), { value: '—', label: none }]} comboboxProps={{ width: 240 }} />
               ))}
-            </Group>}
+            </Group>
           </Box>
-          <ScrollArea style={{ flex: 1 }} h={!demo ? 'calc(100% - 150px)' : 'calc(100% - 115px)'}>
+          <ScrollArea style={{ flex: 1 }} h="calc(100% - 150px)">
             {!list.length && <Text size="sm" c={WA.muted} ta="center" p="lg">אין צ'אטים</Text>}
             {list.map((c) => {
               const last = lastOf.get(c.id);
@@ -423,7 +394,7 @@ export function Messages() {
                       {phoneLabel(current) && <Text size="sm" c={WA.muted} style={{ flexShrink: 0 }}>({phoneLabel(current)})</Text>}
                       {roleOf(current.client_party_id) && <Badge size="xs" variant="light" color={roleOf(current.client_party_id)!.color} style={{ flexShrink: 0 }}>{roleOf(current.client_party_id)!.label}</Badge>}
                       {/* The client's or contact's card, in a new tab (decision 195). */}
-                      {roleOf(current.client_party_id) && !demo && <Tooltip label={`פתיחת הכרטיס של ${roleOf(current.client_party_id)!.label === 'לקוח' ? 'הלקוח' : 'איש הקשר'} בדף חדש`}>
+                      {roleOf(current.client_party_id) && <Tooltip label={`פתיחת הכרטיס של ${roleOf(current.client_party_id)!.label === 'לקוח' ? 'הלקוח' : 'איש הקשר'} בדף חדש`}>
                         <ActionIcon size="sm" variant="subtle" color="gray" component="a" target="_blank" rel="noopener"
                           href={`/${roleOf(current.client_party_id)!.label === 'לקוח' ? 'clients' : 'contacts'}/${current.client_party_id}`} aria-label="פתיחת הכרטיס בדף חדש">
                           <IconExternalLink size={16} /></ActionIcon></Tooltip>}</Group>
@@ -443,10 +414,10 @@ export function Messages() {
                   <Menu position="bottom-end" withinPortal>
                     <Menu.Target><ActionIcon variant="subtle" color="gray" aria-label="אפשרויות"><IconDotsVertical size={20} /></ActionIcon></Menu.Target>
                     <Menu.Dropdown>
-                      {current.client_party_id && !demo && <Menu.Item component={Link} to={`/clients/${current.client_party_id}`}>לכרטיס הלקוח</Menu.Item>}
-                      {roleOf(current.client_party_id)?.label === 'לקוח' && !demo && <Menu.Item leftSection={<IconFileText size={16} />} onClick={() => setReporting(true)}>דוח ללקוח…</Menu.Item>}
+                      {current.client_party_id && <Menu.Item component={Link} to={`/clients/${current.client_party_id}`}>לכרטיס הלקוח</Menu.Item>}
+                      {roleOf(current.client_party_id)?.label === 'לקוח' && <Menu.Item leftSection={<IconFileText size={16} />} onClick={() => setReporting(true)}>דוח ללקוח…</Menu.Item>}
                       {waLink(current.wa_phone) && <Menu.Item component="a" href={waLink(current.wa_phone)!} target="_blank" rel="noopener noreferrer">פתיחה באפליקציה</Menu.Item>}
-                      {!demo && connected && (current.ai_guide_id
+                      {connected && (current.ai_guide_id
                         ? <Menu.Item color="violet" leftSection={<IconRobot size={16} />} onClick={() => aiStop(current.id)}>עצירת ה-AI</Menu.Item>
                         : <Menu.Item color="violet" leftSection={<IconRobot size={16} />} onClick={() => setAiPick(true)}>העבר ל-AI…</Menu.Item>)}
                       <Menu.Label>מצב</Menu.Label>
@@ -467,7 +438,7 @@ export function Messages() {
                   <Text size="sm" c="#fff">· בלי הודעות אוטומטיות ובלי AI ללקוח הזה, אלא באישור של מנהל המערכת.</Text>
                 </Group>
               )}
-              {!demo && connected && <ChatSummary chat={current} auto={autoSummary} />}
+              {connected && <ChatSummary chat={current} auto={autoSummary} />}
               {current.ai_guide_id ? (
                 <Group px="md" py={6} gap="xs" wrap="nowrap" justify="space-between" style={{ background: '#f3f0ff', borderBottom: '1px solid #d0bfff' }}>
                   <Group gap={6} wrap="nowrap"><IconRobot size={18} color="#7048e8" />
@@ -516,7 +487,7 @@ export function Messages() {
                                 ? <Badge size="xs" variant="light" color="teal" leftSection={<IconCheck size={10} />} style={{ cursor: 'pointer' }} onClick={() => setSaving(m as WaFile)}>נשמר במערכת</Badge>
                                 : <Button size="compact-xs" variant="light" leftSection={<IconFileText size={12} />} onClick={() => setSaving(m as WaFile)}>שמירה במערכת</Button>}
                                 {reportSource(m) && <Button size="compact-xs" variant="light" color="grape" loading={reading === m.id} onClick={() => intake(m, reportSource(m)!)}>קליטת דוח</Button>}
-                                {!demo && yarachSource(m) && <Button size="compact-xs" variant="light" color="grape" loading={reading === m.id} onClick={() => intakeYarach(m, yarachSource(m)!)}>קליטת דוח ירח</Button>}</Group>)}
+                                {yarachSource(m) && <Button size="compact-xs" variant="light" color="grape" loading={reading === m.id} onClick={() => intakeYarach(m, yarachSource(m)!)}>קליטת דוח ירח</Button>}</Group>)}
                             {m.kind === 'contacts' && m.body ? <SharedContacts body={m.body} known={(e) => partyByPhone(e)?.display_name ?? null}
                                 onChat={openChat} onAdd={(name, phone) => setAddingContact({ name, phone })} />
                               : m.deleted_at
@@ -574,8 +545,7 @@ export function Messages() {
       )}
       {yarachIntake && <YarachMonth source={yarachIntake.source} initial={{ file: yarachIntake.file, on: yarachIntake.on }} onClose={() => setYarachIntake(null)} />}
       {saving && current && <WaSaveDoc file={saving} partyId={roleOf(current.client_party_id)?.label === 'לקוח' ? current.client_party_id : null} onClose={() => setSaving(null)} />}
-      {demo && <Text size="xs" c="dimmed">תצוגה לדוגמה: שמות והודעות מומצאים, לא נשמר כלום.</Text>}
-      {!demo && conversations.length > 0 && <Anchor size="xs" c="dimmed" onClick={() => qc.invalidateQueries({ queryKey: ['conversations'] })}>רענון</Anchor>}
+      {conversations.length > 0 && <Anchor size="xs" c="dimmed" onClick={() => qc.invalidateQueries({ queryKey: ['conversations'] })}>רענון</Anchor>}
     </Stack>
   );
 }
