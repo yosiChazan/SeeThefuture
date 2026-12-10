@@ -6,13 +6,15 @@ import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { fillAccessXml, parseVisitor, type Person } from '../lib/allianceForm';
+import { mrzName } from '../lib/mrz';
+import { readPassportPhoto } from '../lib/passportOcr';
 import { isCurrentOwnership, propertyTitle } from '../lib/format';
 import { savePassport, useProperties } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 
 // Alliance Palace's access form (decision 273): choose the apartment, the owner's details come
 // from his card (name in Latin letters, passport, phone, mail), the visitor's are typed, pasted
-// or read from a picture; the form is filled and downloaded as Word, to sign and send to
+// or read from a photo of the passport (its MRZ); the form is filled and downloaded as Word, to sign and send to
 // reception@alliancepalace.ge. Nothing of the visitor is stored.
 const isAlliance = (project?: string | null) => /allian/i.test(project ?? '');
 const empty: Person = { name: '', passport: '', phone: '', email: '' };
@@ -48,24 +50,26 @@ export function AllianceAccessForm({ propertyId, onClose }: { propertyId?: strin
   const [visitor, setVisitor] = useState<Person>(empty);
   const [pasted, setPasted] = useState('');
   const [reading, setReading] = useState(false);
+  const [tryNo, setTryNo] = useState('');
   const [from, setFrom] = useState<string | null>(dayjs().format('YYYY-MM-DD'));
   const [to, setTo] = useState<string | null>(null);
   const [keepPassport, setKeepPassport] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const fromText = (t: string) => { const v = parseVisitor(t); setVisitor((x) => ({ ...x, ...v })); if (!v.name && !v.passport) notifications.show({ color: 'orange', message: 'לא זיהיתי שם או דרכון. אפשר להקליד ידנית' }); };
-  // A screenshot of the visitor's details (decision 273): read here, in the browser; it goes nowhere.
+  // A photo of the visitor's passport (decision 273): only its machine-readable zone is read, in
+  // the browser; it goes nowhere. The check digits tell a sure reading from a doubtful one.
   async function readPicture(f: File | null) {
     if (!f) return;
     setReading(true);
     try {
-      const { createWorker } = await import('tesseract.js');
-      const w = await createWorker('eng');
-      const { data } = await w.recognize(f);
-      await w.terminate();
-      setPasted(data.text.trim());
-      fromText(data.text);
-    } catch (e) { notifications.show({ color: 'red', message: (e as Error).message }); } finally { setReading(false); }
+      const m = await readPassportPhoto(f, (i, of) => setTryNo(`${i}/${of}`));
+      if (!m) { notifications.show({ color: 'orange', autoClose: 8000, message: 'לא מצאתי את שתי שורות הקוד בתחתית הדרכון. כדאי לצלם את עמוד התמונה כולו, ישר ובאור טוב, או להקליד ידנית' }); return; }
+      setVisitor((x) => ({ ...x, name: mrzName(m) || x.name, passport: m.passport || x.passport }));
+      notifications.show(m.checked
+        ? { color: 'teal', message: `נקרא מהדרכון: ${mrzName(m)}, ${m.passport}` }
+        : { color: 'orange', autoClose: 10000, message: 'קראתי את הדרכון, אבל ספרות הביקורת לא מתאימות. צריך לבדוק את השם ואת המספר מול הדרכון' });
+    } catch (e) { notifications.show({ color: 'red', message: (e as Error).message }); } finally { setReading(false); setTryNo(''); }
   }
 
   const period = from && to ? `${dayjs(from).format('DD.MM.YYYY')} - ${dayjs(to).format('DD.MM.YYYY')}` : from ? `from ${dayjs(from).format('DD.MM.YYYY')}` : '';
@@ -114,8 +118,9 @@ export function AllianceAccessForm({ propertyId, onClose }: { propertyId?: strin
           <Paper withBorder p="sm">
             <Group justify="space-between" mb={6}>
               <Title order={6}>המבקר</Title>
-              <FileButton accept="image/*" onChange={readPicture}>{(props) => <Button {...props} size="compact-xs" variant="light" leftSection={<IconPhoto size={14} />} loading={reading}>קריאה מתמונה</Button>}</FileButton>
+              <FileButton accept="image/*" onChange={readPicture}>{(props) => <Button {...props} size="compact-xs" variant="light" leftSection={<IconPhoto size={14} />} loading={reading}>קריאה מצילום דרכון</Button>}</FileButton>
             </Group>
+            {reading && <Text size="xs" c="dimmed" mb={4}>מחפש את שורות הקוד בתחתית הדרכון… {tryNo}</Text>}
             <Textarea size="xs" autosize minRows={1} placeholder="או להדביק כאן את הפרטים, למשל: Dina Krukovich (passport number: MC 3416811)" value={pasted}
               onChange={(e) => setPasted(e.currentTarget.value)} onBlur={() => pasted.trim() && fromText(pasted)} mb={6} dir="ltr" />
             {personFields(visitor, setVisitor)}
