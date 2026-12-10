@@ -24,7 +24,10 @@ export function AllianceAccessForm({ propertyId, onClose }: { propertyId?: strin
   const apt = apartments.find((p) => p.id === aptId) ?? null;
   const owners = (apt?.ownerships ?? []).filter((o) => isCurrentOwnership(o));
   const [ownerId, setOwnerId] = useState<string | null>(null);
-  useEffect(() => { setOwnerId(owners[0]?.party.id ?? null); }, [aptId]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // The first owner, once the apartments are loaded: opened from a property card, the apartment is
+  // known before the list arrives, so waiting only for aptId left the owner empty.
+  const ownerKey = owners.map((o) => o.party.id).join(',');
+  useEffect(() => { setOwnerId((cur) => (cur && owners.some((o) => o.party.id === cur) ? cur : owners[0]?.party.id ?? null)); }, [aptId, ownerKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   const ownerQ = useQuery({
     queryKey: ['alliance-owner', ownerId], enabled: !!ownerId,
     queryFn: async () => {
