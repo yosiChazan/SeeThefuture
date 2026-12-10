@@ -296,13 +296,13 @@ export function ClientDocuments({ partyId, countries = [] }: { partyId: string; 
         <Title order={4}>מסמכים</Title>
         <Group gap="xs">
           {canUpload && access.canViewSensitive && !!docs.data?.length && (
-            <Button size="xs" variant="light" leftSection={<IconId size={14} />} onClick={() => setScanning(true)}>זיהוי ת.ז. מהמסמכים</Button>
+            <Button size="xs" variant="light" leftSection={<IconId size={14} />} onClick={() => setScanning(true)}>זיהוי ת.ז. ודרכון מהמסמכים</Button>
           )}
           {canUpload && <Button size="xs" variant="light" leftSection={<IconUpload size={14} />} onClick={() => setUploading(true)}>הוספת מסמכים</Button>}
         </Group>
       </Group>
       {scanning && docs.data && (
-        <IdFromScans partyId={partyId} current={identity.data?.id_number ?? null} onClose={() => setScanning(false)}
+        <IdFromScans partyId={partyId} current={identity.data?.id_number ?? null} currentPassport={identity.data?.passport_number ?? null} onClose={() => setScanning(false)}
           primary={docs.data.filter(isPassport)} others={docs.data.filter((d) => !isPassport(d))} />
       )}
       {sheet && (

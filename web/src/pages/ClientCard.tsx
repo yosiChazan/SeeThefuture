@@ -91,7 +91,7 @@ export function ClientCard() {
         {memberOf && <MemberOf link={memberOf} canEdit={canEdit} />}
         {deleting && <DeleteRecord kind="client" id={c.id} name={c.display_name} onClose={() => setDeleting(false)} onDeleted={() => navigate('/clients', { replace: true })} />}
         {accessForm && <AllianceAccessForm onClose={() => setAccessForm(false)} />}
-        {editing && <ClientForm client={c} idNumber={identity.data?.id_number ?? null} opened onClose={() => setEditing(false)} />}
+        {editing && <ClientForm client={c} idNumber={identity.data?.id_number ?? null} passportNumber={identity.data?.passport_number ?? null} opened onClose={() => setEditing(false)} />}
 
         {/* The card in tabs (decision 244): general first; documents and movements a click away. A
             client's leases are the apartments' (on the apartment's card), not shown here. */}
@@ -125,10 +125,10 @@ export function ClientCard() {
                       <Text size="sm" dir="ltr">{identity.data?.id_number ?? '—'}</Text>
                       {identity.data?.id_number && !validIsraeliId(identity.data.id_number) && <Badge size="xs" color="orange" variant="light">לא מספר ישראלי תקין</Badge>}
                       {identity.data?.source?.startsWith('ocr:') && <Badge size="xs" variant="light" color="gray">זוהה ממסמך</Badge>}
-                      {identity.data?.passport_number && <Text size="xs" c="dimmed" dir="ltr">דרכון: {identity.data.passport_number}</Text>}
                     </Group>
                   </div>
                 )}
+                <div><Text size="xs" c="dimmed">מספר דרכון</Text><Text size="sm" dir="ltr" ta="right">{identity.data?.passport_number ?? '—'}</Text></div>
                 <div><Text size="xs" c="dimmed">מספר מס</Text><Text size="sm">{c.tax_id ?? '—'}</Text></div>
                 <div><Text size="xs" c="dimmed">כתובת</Text><Text size="sm">{c.address ?? '—'}</Text></div>
                 <div><Text size="xs" c="dimmed">הגיע דרך</Text><Text size="sm">{c.referred_by?.display_name ?? '—'}</Text></div>

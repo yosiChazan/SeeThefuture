@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAccess } from '../lib/access';
 import { validIsraeliId } from '../lib/idnumber';
 import { fullName, suggestSplit } from '../lib/names';
-import { saveIdentity, type ClientRow } from '../lib/queries';
+import { savePassport, saveIdentity, type ClientRow } from '../lib/queries';
 import { supabase } from '../lib/supabase';
 
 // Adds a client, or edits one (SPEC decisions 62, 65). Managers' reports name owners in
@@ -21,7 +21,7 @@ const CONTACT_ROLES = [
 ];
 // `initial`: a new person's name and number to start from (a contact card sent in WhatsApp, decision 203);
 // `onAdded`: called with the new id instead of going to its card.
-export function ClientForm({ client, idNumber = null, opened, onClose, contact = false, initial, onAdded }: { client?: ClientRow; idNumber?: string | null; opened: boolean; onClose: () => void; contact?: boolean;
+export function ClientForm({ client, idNumber = null, passportNumber = null, opened, onClose, contact = false, initial, onAdded }: { client?: ClientRow; idNumber?: string | null; passportNumber?: string | null; opened: boolean; onClose: () => void; contact?: boolean;
   initial?: { first_name?: string; last_name?: string; phone?: string; phone_label?: string }; onAdded?: (id: string) => void }) {
   const [role, setRole] = useState('contact');
   useAccess();
@@ -30,6 +30,10 @@ export function ClientForm({ client, idNumber = null, opened, onClose, contact =
   // A person's name in two parts; a name not split yet starts from the suggested split.
   const split = client && !client.first_name && !client.last_name && client.kind === 'person' ? suggestSplit(client.display_name) : null;
   const [idNo, setIdNo] = useState(idNumber ?? '');
+  // The passport number, kept with the ID number (decision 273); one of them may be blank.
+  const [passport, setPassport] = useState(passportNumber ?? '');
+  const passportClean = passport.replace(/\s+/g, ' ').trim().toUpperCase();
+  const passportBad = !!passportClean && !/^[A-Z0-9][A-Z0-9 -]{2,18}[A-Z0-9]$/.test(passportClean);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [v, setV] = useState({
@@ -54,8 +58,13 @@ export function ClientForm({ client, idNumber = null, opened, onClose, contact =
       extra_phones: extra.filter((x) => x.phone.trim()).map((x) => ({ phone: x.phone.trim(), label: x.label.trim() || null })), email: blank(v.email), tax_id: blank(v.tax_id), address: blank(v.address), notes: blank(v.notes),
     };
     const idClean = idNo.replace(/\s/g, '');
+    // Both numbers live in one row that must keep at least one of them: what is set is saved
+    // first, what is cleared last (decision 274).
     const saveId = async (partyId: string) => {
-      if (canId && idClean !== (idNumber ?? '')) await saveIdentity(partyId, idClean || null, 'manual');
+      const steps: [boolean, () => Promise<unknown>][] = [];
+      if (canId && idClean !== (idNumber ?? '')) steps.push([!!idClean, () => saveIdentity(partyId, idClean || null, 'manual')]);
+      if (canId && passportClean !== (passportNumber ?? '')) steps.push([!!passportClean, () => savePassport(partyId, passportClean || null)]);
+      for (const [, run] of [...steps.filter(([set]) => set), ...steps.filter(([set]) => !set)]) await run();
     };
     if (client) {
       const { error } = await supabase.from('parties').update(fields).eq('id', client.id);
@@ -73,7 +82,7 @@ export function ClientForm({ client, idNumber = null, opened, onClose, contact =
     const add = await supabase.from('parties').insert({ id, ...fields });
     const who = contact ? 'איש הקשר' : 'הלקוח';
     const added = add.error ? add : await supabase.from('party_roles').insert({ party_id: id, role: contact ? role : 'client' });
-    if (!added.error) try { await saveId(id); } catch (e) { notifications.show({ color: 'orange', title: `${who} נוסף, מספר הזהות לא נשמר`, message: (e as Error).message }); }
+    if (!added.error) try { await saveId(id); } catch (e) { notifications.show({ color: 'orange', title: `${who} נוסף, מספר הזהות או הדרכון לא נשמר`, message: (e as Error).message }); }
     setBusy(false);
     if (added.error) { notifications.show({ color: 'red', title: `${who} לא נוסף`, message: added.error.message }); return; }
     notifications.show({ color: 'teal', message: `${who} נוסף` });
@@ -116,6 +125,10 @@ export function ClientForm({ client, idNumber = null, opened, onClose, contact =
             error={idNo.trim() && /^\d+$/.test(idNo.trim()) && !validIsraeliId(idNo) ? 'ספרת הביקורת לא מתאימה למספר זהות ישראלי' : undefined}
             />
         )}
+        {canId && (
+          <TextInput label="מספר דרכון" dir="ltr" value={passport} onChange={(e) => setPassport(e.currentTarget.value)}
+            error={passportBad ? 'אותיות לטיניות וספרות, 4 עד 20 תווים' : undefined} />
+        )}
         <TextInput label="מספר מס" value={v.tax_id} onChange={(e) => set('tax_id', e.currentTarget.value)} />
         <TextInput label="כתובת" value={v.address} onChange={(e) => set('address', e.currentTarget.value)} />
       </SimpleGrid>
@@ -123,7 +136,7 @@ export function ClientForm({ client, idNumber = null, opened, onClose, contact =
       {keepOld && <Text size="xs" c="dimmed" mt="xs">השם הקודם, "{client!.display_name}", יישמר כשם בדוחות, כדי שהדוחות ימשיכו לזהות את הלקוח.</Text>}
       <Group justify="flex-end" mt="md">
         <Button variant="default" onClick={onClose}>ביטול</Button>
-        <Button onClick={save} loading={busy} disabled={!name || (person && !v.last_name.trim()) || (!!idNo.trim() && !/^[0-9A-Za-z-]{5,20}$/.test(idNo.replace(/\s/g, '')))}>{client ? 'שמירה' : contact ? 'הוספת איש קשר' : 'הוספת לקוח'}</Button>
+        <Button onClick={save} loading={busy} disabled={!name || (person && !v.last_name.trim()) || (!!idNo.trim() && !/^[0-9A-Za-z-]{5,20}$/.test(idNo.replace(/\s/g, ''))) || passportBad}>{client ? 'שמירה' : contact ? 'הוספת איש קשר' : 'הוספת לקוח'}</Button>
       </Group>
     </Modal>
   );
