@@ -5,7 +5,7 @@ import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useState } from 'react';
-import { STATUS_HE, ROOMS_OPTIONS } from '../lib/format';
+import { statusOptions, ROOMS_OPTIONS } from '../lib/format';
 import { useClients } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 import type { PropertyStatus } from '../lib/types';
@@ -86,7 +86,7 @@ export function PropertyEdit({ p, onClose }: { p: Editable; onClose: () => void 
           <NumberInput label='שטח (מ"ר)' min={0} value={v.sqm} onChange={(x) => setV({ ...v, sqm: x === '' ? '' : Number(x) })} />
           {p.country_code === 'GE' && <Select label="חדרים" clearable placeholder="לא ידוע" data={ROOMS_OPTIONS} value={v.rooms} onChange={(x) => setV({ ...v, rooms: x })} />}
           <Select label="סטטוס" allowDeselect={false} value={v.status} onChange={(x) => x && setV({ ...v, status: x as PropertyStatus })}
-            data={Object.entries(STATUS_HE).map(([value, label]) => ({ value, label }))} />
+            data={statusOptions()} />
         </SimpleGrid>
         <Textarea label="הערות" autosize minRows={2} maxRows={12} value={v.notes} onChange={(e) => setV({ ...v, notes: e.currentTarget.value })} />
         <Text size="xs" c="dimmed">כל שינוי נשמר ביומן הפעילות. הבעלים משתנים בכפתור "שינוי בעלות" בטבלת הבעלים.</Text>

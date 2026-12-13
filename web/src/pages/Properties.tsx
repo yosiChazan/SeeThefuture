@@ -5,7 +5,7 @@ import { PropertyForm } from '../components/PropertyForm';
 import { useAccess } from '../lib/access';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CountryBadge, CountryFilter, QueryState, SortHeader, StatusBadge } from '../components/common';
-import { buildingLabel, COUNTRY_HE, currentLease, currentManager, money, owners, projectOf, STATUS_HE, roomsLabel } from '../lib/format';
+import { buildingLabel, COUNTRY_HE, currentLease, currentManager, money, owners, projectOf, statusLabel, statusOptions, roomsLabel } from '../lib/format';
 import type { Property } from '../lib/types';
 import { useProperties } from '../lib/queries';
 import { ExportButtons } from '../components/ExportButtons';
@@ -28,7 +28,7 @@ const SORT_VALUE: Record<SortKey, (p: Property) => string | [string, number] | n
   unit: (p) => p.unit_no || null,
   rooms: (p) => (p.rooms ? ['', p.rooms === 'studio' ? 0 : Number(p.rooms)] : null),
   owners: (p) => owners(p) || null,
-  status: (p) => STATUS_HE[p.status],
+  status: (p) => statusLabel(p.status),
   rent: (p) => { const l = currentLease(p); return l && l.rent_amount !== null ? [l.rent_currency ?? '', Number(l.rent_amount)] : null; },
 };
 function by(key: SortKey, desc: boolean, a: Property, b: Property) {
@@ -104,7 +104,7 @@ export function Properties() {
         <Select placeholder="עיר" data={cities} value={city} onChange={(v) => update({ city: v, project: null })} clearable w={150} />
         <Select placeholder="פרויקט" data={[...projects, { value: '-', label: 'בלי פרויקט' }]} value={project} onChange={(v) => update({ project: v })} clearable searchable w={170} />
         <Select placeholder="מנהל נכס" data={[...managers.map(([value, label]) => ({ value, label })), { value: '-', label: 'בלי מנהל' }]} value={manager} onChange={(v) => update({ manager: v })} clearable searchable w={170} />
-        <Select placeholder="סטטוס" data={Object.entries(STATUS_HE).map(([value, label]) => ({ value, label }))} value={status} onChange={(v) => update({ status: v })} clearable w={170} />
+        <Select placeholder="סטטוס" data={statusOptions()} value={status} onChange={(v) => update({ status: v })} clearable w={170} />
         <TextInput placeholder="חיפוש בניין, דירה או בעלים" leftSection={<IconSearch size={16} />} value={search} onChange={(e) => update({ q: e.currentTarget.value })} w={260} />
       </Group>
       <QueryState q={q}>{() => (
@@ -113,10 +113,10 @@ export function Properties() {
             <Text size="sm" c="dimmed">{rows.length} נכסים</Text>
             {/* The list as filtered and sorted (decision 215). */}
             <ExportButtons title="נכסים" subtitle={[country !== 'all' ? COUNTRY_HE[country as keyof typeof COUNTRY_HE] : 'כל המדינות', city, project && (project === '-' ? 'בלי פרויקט' : project),
-                manager && (manager === '-' ? 'בלי מנהל' : managers.find(([id]) => id === manager)?.[1]), status && STATUS_HE[status as keyof typeof STATUS_HE], search.trim() && `חיפוש: ${search.trim()}`].filter(Boolean).join(' · ')}
+                manager && (manager === '-' ? 'בלי מנהל' : managers.find(([id]) => id === manager)?.[1]), status && statusLabel(status), search.trim() && `חיפוש: ${search.trim()}`].filter(Boolean).join(' · ')}
               headers={['מדינה', 'עיר', 'פרויקט', 'בניין', 'דירה', ...(georgia ? ['חדרים'] : []), 'בעלים', 'מנהל נכס', 'סטטוס', 'שכירות נוכחית']}
               rows={() => rows.map((p) => { const l = currentLease(p); return [COUNTRY_HE[p.country_code], p.building.city.name_he, projectOf(p) ?? '', buildingLabel(p.building), p.unit_no, ...(georgia ? [roomsLabel(p.rooms) ?? ''] : []),
-                owners(p), currentManager(p)?.display_name ?? '', STATUS_HE[p.status], l ? money(l.rent_amount, l.rent_currency) : '']; })} />
+                owners(p), currentManager(p)?.display_name ?? '', statusLabel(p.status), l ? money(l.rent_amount, l.rent_currency) : '']; })} />
           </Group>
           <Table.ScrollContainer minWidth={1000}>
             <Table striped highlightOnHover verticalSpacing="xs">

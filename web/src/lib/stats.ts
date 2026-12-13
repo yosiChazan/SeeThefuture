@@ -5,6 +5,8 @@
 // balance is money moving, not income or expense. Sums stay per currency: money is never
 // converted (CLAUDE.md), so every figure is shown in its own currency.
 
+import { isInactiveStatus } from './propertyStatuses.ts';
+
 export type Flow = 'income' | 'expense';
 const INCOME = new Set(['rent', 'hotel_share']);
 const NOT_COUNTED = new Set(['transfer', 'fx', 'deposit', 'opening_balance', 'purchase_installment', 'deal_fee']);
@@ -75,7 +77,7 @@ export function occupancy(props: { city: string; status: string }[]): OccupancyR
     else if (status === 'owner_use') r.ownerUse++;
     else { r.rentable++; if (status === 'rented' || status === 'short_term') r.rented++; else r.notRented++; }
   };
-  for (const p of props) if (p.status !== 'sold') add(p.city, p.status);
+  for (const p of props) if (!isInactiveStatus(p.status)) add(p.city, p.status);   // sold, cancelled... (decision 276)
   return [...m.values()].map((r) => ({ ...r, notRentedPct: r.rentable ? Math.round((r.notRented / r.rentable) * 1000) / 10 : 0 }))
     .sort((a, b) => b.total - a.total);
 }

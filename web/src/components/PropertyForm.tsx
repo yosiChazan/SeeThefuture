@@ -7,7 +7,7 @@ import dayjs from 'dayjs';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAccess } from '../lib/access';
-import { COUNTRY_HE, STATUS_HE, ROOMS_OPTIONS } from '../lib/format';
+import { COUNTRY_HE, statusOptions, ROOMS_OPTIONS } from '../lib/format';
 import { useClients } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 import type { Country, PropertyStatus } from '../lib/types';
@@ -108,7 +108,7 @@ export function PropertyForm({ ownerId, onClose }: { ownerId?: string; onClose: 
           <NumberInput label='שטח (מ"ר)' min={0} value={v.sqm} onChange={(x) => setV({ ...v, sqm: x === '' ? '' : Number(x) })} />
           {country === 'GE' && <Select label="חדרים" clearable placeholder="לא ידוע" data={ROOMS_OPTIONS} value={v.rooms} onChange={(x) => setV({ ...v, rooms: x })} />}
           <Select label="סטטוס" allowDeselect={false} value={v.status} onChange={(x) => x && setV({ ...v, status: x as PropertyStatus })}
-            data={Object.entries(STATUS_HE).map(([value, label]) => ({ value, label }))} />
+            data={statusOptions()} />
         </SimpleGrid>
 
         <Stack gap={6}>

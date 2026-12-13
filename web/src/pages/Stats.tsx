@@ -5,7 +5,8 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CountryFilter } from '../components/common';
 import { CashOverview } from './CashBoxes';
-import { CATEGORY_HE, COUNTRY_HE, money, propertyTitle, STATUS_HE } from '../lib/format';
+import { CATEGORY_HE, COUNTRY_HE, money, propertyTitle, statusLabel } from '../lib/format';
+import { isInactiveStatus } from '../lib/propertyStatuses';
 import { useClients, useProperties } from '../lib/queries';
 import { byCity, change, contractRent, expensesByCategory, occupancy, monthly, quiet, trend, yearBefore, type StatEntry } from '../lib/stats';
 import { must, supabase } from '../lib/supabase';
@@ -141,7 +142,7 @@ export function Stats() {
   const ledger = useLedger(loadFrom);
 
   const inCountry = useMemo(() => (props.data ?? []).filter((p) => !country || p.country_code === country), [props.data, country]);
-  const active = inCountry.filter((p) => p.status !== 'sold');
+  const active = inCountry.filter((p) => !isInactiveStatus(p.status));
   const today = dayjs().format('YYYY-MM-DD');
   const ownersNow = new Set(active.flatMap((p) => p.ownerships.filter((o) => o.valid_from <= today && (!o.valid_to || o.valid_to >= today)).map((o) => o.party.id)));
   const occ = useMemo(() => occupancy(inCountry.map((p) => ({ city: p.building.city.name_he, status: p.status }))), [inCountry]);
@@ -163,7 +164,7 @@ export function Stats() {
   const quietRows = useMemo(() => quiet(all.filter((e) => e.period < dayjs().format('YYYY-MM-01')), active.map((p) => ({ id: p.id, country: p.country_code, expected: p.status === 'rented' || p.status === 'short_term' })), Number(quietN)), [all, active, quietN]);
   const openCharges = (open.data?.charges ?? []).filter((c) => !country || titleOf.get(c.property_id)?.country_code === country);
   const cities = useMemo(() => byCity(entries, cityOf, unitsIn, rentedIds), [entries, cityOf, unitsIn, rentedIds]);
-  const byCountry = (['UA', 'RO', 'GE', 'GR'] as Country[]).map((c) => [c, (props.data ?? []).filter((p) => p.country_code === c && p.status !== 'sold').length] as const);
+  const byCountry = (['UA', 'RO', 'GE', 'GR'] as Country[]).map((c) => [c, (props.data ?? []).filter((p) => p.country_code === c && !isInactiveStatus(p.status)).length] as const);
 
   return (
     <Stack>
@@ -308,7 +309,7 @@ export function Stats() {
                     const p = titleOf.get(q.id)!;
                     return (
                       <Table.Tr key={q.id}><Table.Td><Anchor component={Link} to={`/properties/${q.id}`} size="sm">{propertyTitle(p)}</Anchor></Table.Td>
-                        <Table.Td>{STATUS_HE[p.status]}</Table.Td><Table.Td>{q.lastIncome ? dayjs(q.lastIncome).format('MM.YYYY') : `אין ב-${Number(months) + 12} החודשים האחרונים`}</Table.Td></Table.Tr>
+                        <Table.Td>{statusLabel(p.status)}</Table.Td><Table.Td>{q.lastIncome ? dayjs(q.lastIncome).format('MM.YYYY') : `אין ב-${Number(months) + 12} החודשים האחרונים`}</Table.Td></Table.Tr>
                     );
                   })}</Table.Tbody>
                 </Table>

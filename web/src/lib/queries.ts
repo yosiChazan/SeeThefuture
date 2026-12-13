@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { isInactiveStatus } from './propertyStatuses';
 import { must, supabase } from './supabase';
 import type { Account, Country, Currency, Lease, Property } from './types';
 import type { PurchasePayment } from './purchase';
@@ -72,7 +73,7 @@ const CLIENT_COLS = `id, display_name, first_name, last_name, legal_name, kind, 
 // A client who no longer has an apartment with us (decision 272): they owned one, and every
 // apartment they own now is sold, or they own none any more.
 export const isFormerClient = (c: Pick<ClientRow, 'ownerships'>) =>
-  c.ownerships.length > 0 && !c.ownerships.some((o) => !o.valid_to && o.property && o.property.status !== 'sold');
+  c.ownerships.length > 0 && !c.ownerships.some((o) => !o.valid_to && o.property && !isInactiveStatus(o.property.status));   // sold, cancelled... (decision 276)
 
 export function useClients() {
   return useQuery({

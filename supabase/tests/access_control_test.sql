@@ -1362,6 +1362,52 @@ select pg_temp.check((select count(*) from app.transaction_sources(array(select 
   'an admin sees every source');
 reset role;
 
+-- Property statuses (decision 276) -------------------------------------
+
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d', 'aal1');
+select pg_temp.check((select count(*) from app.property_statuses) = 8, 'a client reads the property statuses');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+do $$ begin
+  insert into app.property_statuses (label) values ('ניסיון');
+  raise exception 'FAILED: an editor added a property status';
+exception when insufficient_privilege then raise notice 'ok - only an admin adds a property status';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+insert into app.property_statuses (label, color, position, inactive) values ('בהקפאה', 'cyan', 90, false);
+select pg_temp.check((select code like 'c\_%' from app.property_statuses where label = 'בהקפאה'), 'a new status gets a generated code');
+update app.properties set status = (select code from app.property_statuses where label = 'בהקפאה') where id = '30000000-0000-0000-0000-000000000001';
+update app.property_statuses set label = 'מוקפא', color = 'violet' where label = 'בהקפאה';
+select pg_temp.check((select s.label from app.properties p join app.property_statuses s on s.code = p.status where p.id = '30000000-0000-0000-0000-000000000001') = 'מוקפא',
+  'renaming a status keeps it on its properties');
+do $$ begin
+  delete from app.property_statuses where label = 'מוקפא';
+  raise exception 'FAILED: a status in use was deleted';
+exception when foreign_key_violation then raise notice 'ok - a status in use is not deleted';
+end $$;
+do $$ begin
+  delete from app.property_statuses where code = 'vacant';
+  raise exception 'FAILED: a builtin status was deleted';
+exception when raise_exception then raise notice 'ok - a builtin status is not deleted';
+end $$;
+do $$ begin
+  update app.property_statuses set inactive = true where code = 'rented';
+  raise exception 'FAILED: a builtin status changed its meaning';
+exception when raise_exception then raise notice 'ok - a builtin status keeps its meaning';
+end $$;
+do $$ begin
+  update app.properties set status = 'no_such' where id = '30000000-0000-0000-0000-000000000001';
+  raise exception 'FAILED: a property got an unknown status';
+exception when foreign_key_violation then raise notice 'ok - a property takes only a listed status';
+end $$;
+update app.properties set status = 'cancelled' where id = '30000000-0000-0000-0000-000000000001';
+select pg_temp.check((select inactive from app.property_statuses where code = 'cancelled'), '"cancelled before engagement" is outside the active portfolio');
+update app.properties set status = 'rented' where id = '30000000-0000-0000-0000-000000000001';
+delete from app.property_statuses where label = 'מוקפא';
+select pg_temp.check(not exists (select 1 from app.property_statuses where label = 'מוקפא'), 'an unused added status is deleted');
+reset role;
+
 -- Audit -----------------------------------------------------------------
 
 select pg_temp.check(
