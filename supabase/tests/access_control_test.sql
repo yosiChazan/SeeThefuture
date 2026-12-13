@@ -692,6 +692,14 @@ do $$ begin
   raise exception 'FAILED: an assignment to two places at once';
 exception when check_violation then raise notice 'ok - an assignment names exactly one place';
 end $$;
+insert into app.contact_assignments (party_id, project_id, role) values ('10000000-0000-0000-0000-000000000002', '21000000-0000-0000-0000-000000000001', 'נציג היזם');
+select pg_temp.check((select count(*) from app.contact_assignments where project_id is not null) = 1, 'an editor assigns a contact to a project');
+do $$ begin
+  insert into app.contact_assignments (party_id, project_id, building_id) values ('10000000-0000-0000-0000-000000000002', '21000000-0000-0000-0000-000000000001', '22000000-0000-0000-0000-000000000001');
+  raise exception 'FAILED: an assignment to a project and a building at once';
+exception when check_violation then raise notice 'ok - a project assignment names only the project';
+end $$;
+delete from app.contact_assignments where project_id is not null;
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
 do $$ begin
