@@ -8,6 +8,7 @@ import { QueryState } from '../components/common';
 import { ResetItai } from '../components/ResetItai';
 import { FileCategoriesSettings } from '../components/FileCategoriesSettings';
 import { FeeRatesSettings } from '../components/FeeRatesSettings';
+import { ManagersSettings } from '../components/ManagersSettings';
 import { TaskCategoriesSettings } from '../components/TaskCategoriesSettings';
 import { SplitNames } from '../components/SplitNames';
 import { WhatsAppSettings } from '../components/WhatsAppSettings';
@@ -72,6 +73,7 @@ export function Settings() {
           </Stack>
         </Paper>
       )}</QueryState>
+      <ManagersSettings />
       <FeeRatesSettings />
       <FileCategoriesSettings />
       <FileCategoriesSettings appliesTo="party" />

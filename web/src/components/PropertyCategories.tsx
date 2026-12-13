@@ -81,7 +81,7 @@ function Edit({ p, onClose, onSaved }: { p: Property; onClose: () => void; onSav
         {project === 'new' && <TextInput label="שם הפרויקט החדש" value={newProject} onChange={(e) => setNewProject(e.currentTarget.value)} />}
         {b && b.units > 1 && projectId !== b.project_id && <Alert color="orange">הפרויקט שייך לבניין: השינוי יחול על כל {b.units} הדירות בבניין {p.building.name}.</Alert>}
         <Select label="מנהל נכס" value={manager} onChange={setManager} clearable searchable placeholder="בלי מנהל"
-          data={(managers.data ?? []).map((m) => ({ value: m.id, label: m.display_name }))} description="רשימת מנהלי הנכסים: אנשי קשר בתפקיד מנהל נכסים" />
+          data={(managers.data ?? []).map((m) => ({ value: m.id, label: m.display_name }))} description="מוסיפים מנהל לרשימה בהגדרות → מנהלי נכסים" />
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>ביטול</Button>
           <Button onClick={save} loading={busy} disabled={!b || (project === 'new' && !newProject.trim())}>שמירה</Button>
