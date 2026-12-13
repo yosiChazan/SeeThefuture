@@ -1,21 +1,10 @@
 import dayjs from 'dayjs';
-import type { Country, Currency, Lease, Ownership, Property, PropertyStatus } from './types';
+import type { Country, Currency, Lease, Ownership, Property } from './types';
 
 export const COUNTRY_HE: Record<Country, string> = { UA: 'אוקראינה', RO: 'רומניה', GE: 'גאורגיה', GR: 'יוון' };
 export const COUNTRIES: Country[] = ['UA', 'RO', 'GE', 'GR'];
 
-export const STATUS_HE: Record<PropertyStatus, string> = {
-  under_construction: 'בבנייה',
-  renovation: 'בתהליך שיפוץ וחיזוק',
-  vacant: 'פנוי',
-  rented: 'מושכר',
-  short_term: 'השכרה קצרה',
-  owner_use: 'בשימוש הבעלים',
-  sold: 'נמכר',
-};
-export const STATUS_COLOR: Record<PropertyStatus, string> = {
-  under_construction: 'orange', renovation: 'yellow', vacant: 'gray', rented: 'teal', short_term: 'blue', owner_use: 'grape', sold: 'dark',
-};
+export { STATUS_COLOR, STATUS_HE, statusLabel, statusOptions } from './propertyStatuses';   // decision 276
 
 // Every currency is shown on its own (SPEC §6.2); amounts are never converted.
 export const CURRENCY_SIGN: Record<Currency, string> = { ILS: '₪', USD: '$', EUR: '€', UAH: '₴', RON: 'lei', GEL: '₾' };

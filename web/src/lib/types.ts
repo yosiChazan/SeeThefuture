@@ -1,6 +1,7 @@
 export type Country = 'UA' | 'RO' | 'GE' | 'GR';
 export type Currency = 'ILS' | 'USD' | 'EUR' | 'UAH' | 'RON' | 'GEL';
-export type PropertyStatus = 'under_construction' | 'renovation' | 'vacant' | 'rented' | 'short_term' | 'owner_use' | 'sold';
+// A code from app.property_statuses (decision 276); the office adds its own in Settings.
+export type PropertyStatus = string;
 
 export interface PartyRef { id: string; display_name: string }
 

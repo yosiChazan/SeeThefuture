@@ -1,4 +1,4 @@
-import { AppShell, Badge, Burger, Button, Group, Image, NavLink, ScrollArea, Stack, Text, Tooltip } from '@mantine/core';
+import { AppShell, Badge, Burger, Button, Center, Group, Loader, Image, NavLink, ScrollArea, Stack, Text, Tooltip } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
   IconAddressBook, IconBuildingCommunity, IconChecklist, IconFileImport, IconFileText, IconHome, IconLogout, IconMessages, IconSettings, IconSignature, IconUserShield, IconUsers, IconChartBar, IconCash, IconListCheck, IconInbox } from '@tabler/icons-react';
@@ -8,6 +8,7 @@ import { useAccess } from '../lib/access';
 import { COUNTRY_HE } from '../lib/format';
 import { WhatsAppHeartbeat } from './WhatsAppHeartbeat';
 import { supabase } from '../lib/supabase';
+import { usePropertyStatuses } from '../lib/usePropertyStatuses';
 
 const NAV = [
   { to: '/', label: 'לוח ראשי', icon: IconHome },
@@ -39,6 +40,8 @@ export function Layout() {
   const access = useAccess();
   const { pathname } = useLocation();
   const [view, setView] = useState<'stats' | 'full'>(readView);
+  // The office's property statuses (decision 276); every screen reads their labels. On an error the defaults stay.
+  const statuses = usePropertyStatuses();
   const statsOnly = access.isManagement && !access.isAdmin && view === 'stats';
   const switchView = (v: 'stats' | 'full') => { setView(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ } };
   if (statsOnly && pathname !== '/stats' && pathname !== '/tasks') return <Navigate to="/stats" replace />;
@@ -93,7 +96,7 @@ export function Layout() {
       </AppShell.Navbar>
       <AppShell.Main bg="gray.0">
         <WhatsAppHeartbeat />
-        <Outlet />
+        {statuses.isLoading ? <Center p="xl"><Loader /></Center> : <Outlet />}
       </AppShell.Main>
     </AppShell>
   );
