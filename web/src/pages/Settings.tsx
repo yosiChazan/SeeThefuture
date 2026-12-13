@@ -10,6 +10,7 @@ import { FileCategoriesSettings } from '../components/FileCategoriesSettings';
 import { FeeRatesSettings } from '../components/FeeRatesSettings';
 import { ManagersSettings } from '../components/ManagersSettings';
 import { TaskCategoriesSettings } from '../components/TaskCategoriesSettings';
+import { PropertyStatusesSettings } from '../components/PropertyStatusesSettings';
 import { SplitNames } from '../components/SplitNames';
 import { WhatsAppSettings } from '../components/WhatsAppSettings';
 import { AiGuidesSettings } from '../components/AiGuidesSettings';
@@ -79,6 +80,7 @@ export function Settings() {
       <FileCategoriesSettings appliesTo="party" />
       <TaskCategoriesSettings />
       <TaskCategoriesSettings table="task_triggers" />
+      <PropertyStatusesSettings />
       <SplitNames />
       <ResetItai />
     </Stack>

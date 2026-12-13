@@ -2,6 +2,8 @@
 // leases, money and documents, each item with the information the system already has
 // that helps fill it in. Pure: the page loads the data, this decides what to show.
 
+import { isInactiveStatus, statusLabel } from './propertyStatuses.ts';
+
 export type Group = 'clients' | 'properties' | 'leases' | 'money' | 'documents';
 export const GROUP_HE: Record<Group, string> = { clients: 'לקוחות', properties: 'נכסים', leases: 'חוזים', money: 'כסף וקליטה', documents: 'מסמכים' };
 
@@ -128,8 +130,8 @@ export function findItems(d: Data): Item[] {
     const pdocs = docsOf('property', p.id);
     const owners = p.ownerships.filter((o) => !o.valid_to || o.valid_to >= d.today);
     const leaseLine = (l: Lease) => `${l.tenant?.display_name ?? 'ללא שוכר'} · ${fmt(l.start_date)}–${fmt(l.end_date)} · ${money(l.rent_amount, l.rent_currency)}`;
-    if (p.status === 'sold') {
-      if (now.length) add({ ...base, key: 'property_sold_active_lease', label: 'מסומן "נמכר" ויש חוזה פעיל', priority: 20,
+    if (isInactiveStatus(p.status)) {   // sold, cancelled before engagement... (decision 276)
+      if (now.length) add({ ...base, key: 'property_sold_active_lease', label: `מסומן "${statusLabel(p.status)}" ויש חוזה פעיל`, priority: 20,
         context: [{ label: 'חוזה', text: leaseLine(now[0]), to: `/leases/${now[0].id}`, toText: 'לחוזה' }, { label: 'שכירות אחרונה', text: rentBy.get(p.id) ? `${fmt(rentBy.get(p.id)!.occurred_on)} · ${money(rentBy.get(p.id)!.amount, rentBy.get(p.id)!.currency)}` : '—' }], fixes: [] });
       continue;
     }

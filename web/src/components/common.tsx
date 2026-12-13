@@ -13,7 +13,7 @@ export function QueryState<T>({ q, children }: { q: UseQueryResult<T>; children:
 }
 
 export function StatusBadge({ status, size = 'sm' }: { status: PropertyStatus; size?: MantineSize }) {
-  return <Badge color={STATUS_COLOR[status]} variant="light" size={size}>{STATUS_HE[status]}</Badge>;
+  return <Badge color={STATUS_COLOR[status] ?? 'gray'} variant="light" size={size}>{STATUS_HE[status] ?? status}</Badge>;
 }
 
 export function CountryBadge({ code }: { code: Country }) {

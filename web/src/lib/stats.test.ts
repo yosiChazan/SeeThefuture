@@ -77,6 +77,7 @@ test('occupancy: not rented out of the apartments that can be rented', () => {
   const r = occupancy([
     { city: 'X', status: 'rented' }, { city: 'X', status: 'short_term' }, { city: 'X', status: 'vacant' },
     { city: 'X', status: 'under_construction' }, { city: 'X', status: 'owner_use' }, { city: 'X', status: 'sold' },
+    { city: 'X', status: 'cancelled' },   // cancelled before engagement: out, like sold (decision 276)
   ]);
   assert.deepEqual(r, [{ city: 'X', total: 5, construction: 1, ownerUse: 1, rentable: 3, rented: 2, notRented: 1, notRentedPct: 33.3 }]);
 });
