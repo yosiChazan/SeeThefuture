@@ -26,6 +26,7 @@ import { ACCOUNT_KIND_HE, COUNTRY_HE, amountLabel, currentLease, date, isCurrent
 import { setClientRole, useAccountEntries, useClient, useClientAccounts, useClientProperties, useIdentity, usePartyLinks, isFormerClient } from '../lib/queries';
 import { validIsraeliId } from '../lib/idnumber';
 import { Phones } from '../components/Phone';
+import { PropertyAnchor } from '../components/PropertyAnchor';
 
 export function ClientCard() {
   const { id } = useParams();
@@ -164,7 +165,7 @@ export function ClientCard() {
                         return (
                           <Table.Tr key={p.id} c={past ? 'dimmed' : undefined}>
                             <Table.Td><CountryBadge code={p.country_code} /></Table.Td>
-                            <Table.Td><Anchor component={Link} to={`/properties/${p.id}`} size="sm">{propertyTitle(p)}</Anchor>
+                            <Table.Td><PropertyAnchor id={p.id} size="sm">{propertyTitle(p)}</PropertyAnchor>
                               <Text size="xs" c="dimmed">{p.building.city.name_he}</Text></Table.Td>
                             <Table.Td>{own ? `${Number(own.share_pct)}%` : '—'}{past && <Text size="xs">עד {date(own!.valid_to)}</Text>}
                               {members.length > 0 && own && <Text size="xs" c="dimmed">{own.party.display_name}</Text>}</Table.Td>

@@ -9,6 +9,7 @@ import { COUNTRY_HE, propertyTitle } from '../lib/format';
 import { useClients, useProperties } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 import type { Country } from '../lib/types';
+import { PropertyAnchor } from './PropertyAnchor';
 
 const useCanEdit = () => { const a = useAccess(); return a.isAdmin || a.countries.some((c) => a.canEdit(c)); };
 
@@ -26,7 +27,7 @@ interface Assignment {
 const ASSIGNMENT_COLS = `id, role, country_code, property:properties(id, unit_no, building:buildings(name, project:projects(name))),
   building:buildings(id, name, city:cities(name_he)), city:cities(id, name_he, country_code)`;
 const scopeOf = (a: Assignment): Scope => (a.property ? 'property' : a.building ? 'building' : a.city ? 'city' : 'country');
-const placeOf = (a: Assignment) => a.property ? <Anchor component={Link} to={`/properties/${a.property.id}`} size="sm">{propertyTitle(a.property)}</Anchor>
+const placeOf = (a: Assignment) => a.property ? <PropertyAnchor id={a.property.id} size="sm">{propertyTitle(a.property)}</PropertyAnchor>
   : a.building ? `${a.building.name}, ${a.building.city.name_he}` : a.city ? `${a.city.name_he}, ${COUNTRY_HE[a.city.country_code]}` : COUNTRY_HE[a.country_code!];
 
 function useGeo() {

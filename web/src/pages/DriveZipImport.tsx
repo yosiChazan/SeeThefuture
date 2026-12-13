@@ -1,8 +1,7 @@
-import { Alert, Anchor, Badge, Button, FileInput, Group, Loader, Paper, Progress, Select, Stack, Switch, Table, Text, Title } from '@mantine/core';
+import { Alert, Badge, Button, FileInput, Group, Loader, Paper, Progress, Select, Stack, Switch, Table, Text, Title } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { unzip, type Unzipped } from 'fflate';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useAccess } from '../lib/access';
 import { isSensitive, typeInGroup, typeLabel, type FileGroup } from '../lib/fileGroups';
 import { useFileGroups } from '../lib/fileCategories';
@@ -10,6 +9,7 @@ import { docTypeFor, groupByFolder, matchFolder, pathKey, skipReason, type ZipFi
 import { isCurrentOwnership, propertyTitle } from '../lib/format';
 import { useProperties } from '../lib/queries';
 import { supabase } from '../lib/supabase';
+import { PropertyAnchor } from '../components/PropertyAnchor';
 
 // Documents from a Drive folder downloaded as ZIP (SPEC decision 100). Each apartment
 // folder is matched to an apartment (checked by a person), then its files are uploaded as
@@ -150,7 +150,7 @@ export function DriveZipImport() {
                       <Select size="xs" w={300} searchable clearable placeholder="בחירת דירה" data={options} value={f.target}
                         onChange={(v) => set(i, { target: v, sure: false, include: !!v })} nothingFoundMessage="לא נמצא" />
                       {f.target && (f.sure ? <Badge color="teal" variant="light">שם הבעלים תואם</Badge> : <Badge color="yellow" variant="light">לבדוק</Badge>)}
-                      {f.target && <Anchor component={Link} to={`/properties/${f.target}`} target="_blank" size="xs">פתיחה</Anchor>}
+                      {f.target && <PropertyAnchor id={f.target} target="_blank" size="xs">פתיחה</PropertyAnchor>}
                     </Group>
                   </Table.Td>
                   <Table.Td><Select size="xs" w={190} data={DEST} value={f.dest} allowDeselect={false} onChange={(v) => v && set(i, { dest: v as Dest, perFile: {} })} /></Table.Td>

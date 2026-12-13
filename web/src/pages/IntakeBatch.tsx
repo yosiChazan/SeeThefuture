@@ -15,6 +15,7 @@ import type { Currency } from '../lib/types';
 import dayjs from 'dayjs';
 import { DateInput } from '@mantine/dates';
 import { batchStatus, monthLabel } from './Intake';
+import { PropertyAnchor } from '../components/PropertyAnchor';
 
 const ROW_STATUS: Record<RowStatus, { label: string; color: string }> = {
   matched: { label: 'יירשם', color: 'teal' },
@@ -365,7 +366,7 @@ export function IntakeBatch() {
                       <Select w={380} maw="100%" searchable clearable placeholder="בחרו נכס" value={first.property_id}
                         data={options(first.raw.candidates)} onChange={(v) => setProperty(ref, v)} error={!first.property_id} />
                     ) : prop ? (
-                      <Anchor component={Link} to={`/properties/${prop.id}`} size="sm">{propertyTitle(prop)} · {owners(prop)}</Anchor>
+                      <PropertyAnchor id={prop.id} size="sm">{propertyTitle(prop)} · {owners(prop)}</PropertyAnchor>
                     ) : null}
                   </Group>
                 </Group>

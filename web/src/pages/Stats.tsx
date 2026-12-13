@@ -1,8 +1,7 @@
-import { Alert, Anchor, Badge, Group, Loader, Paper, SegmentedControl, SimpleGrid, Stack, Table, Text, Title, Tooltip } from '@mantine/core';
+import { Alert, Badge, Group, Loader, Paper, SegmentedControl, SimpleGrid, Stack, Table, Text, Title, Tooltip } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { CountryFilter } from '../components/common';
 import { CashOverview } from './CashBoxes';
 import { CATEGORY_HE, COUNTRY_HE, money, propertyTitle, statusLabel } from '../lib/format';
@@ -11,6 +10,7 @@ import { useClients, useProperties } from '../lib/queries';
 import { byCity, change, contractRent, expensesByCategory, occupancy, monthly, quiet, trend, yearBefore, type StatEntry } from '../lib/stats';
 import { must, supabase } from '../lib/supabase';
 import type { Country, Currency } from '../lib/types';
+import { PropertyAnchor } from '../components/PropertyAnchor';
 
 // Management statistics (SPEC decision 96): clients and apartments, money in and out per
 // month, per city, and per apartment. Every sum stays in its own currency.
@@ -308,7 +308,7 @@ export function Stats() {
                   <Table.Tbody>{quietRows.rows.map((q) => {
                     const p = titleOf.get(q.id)!;
                     return (
-                      <Table.Tr key={q.id}><Table.Td><Anchor component={Link} to={`/properties/${q.id}`} size="sm">{propertyTitle(p)}</Anchor></Table.Td>
+                      <Table.Tr key={q.id}><Table.Td><PropertyAnchor id={q.id} size="sm">{propertyTitle(p)}</PropertyAnchor></Table.Td>
                         <Table.Td>{statusLabel(p.status)}</Table.Td><Table.Td>{q.lastIncome ? dayjs(q.lastIncome).format('MM.YYYY') : `אין ב-${Number(months) + 12} החודשים האחרונים`}</Table.Td></Table.Tr>
                     );
                   })}</Table.Tbody>
@@ -334,7 +334,7 @@ export function Stats() {
                       <Table.Tbody>{openCharges.map((c) => {
                         const p = titleOf.get(c.property_id);
                         return (
-                          <Table.Tr key={c.id}><Table.Td>{p ? <Anchor component={Link} to={`/properties/${c.property_id}`} size="sm">{propertyTitle(p)}</Anchor> : '—'}</Table.Td>
+                          <Table.Tr key={c.id}><Table.Td>{p ? <PropertyAnchor id={c.property_id} size="sm">{propertyTitle(p)}</PropertyAnchor> : '—'}</Table.Td>
                             <Table.Td>{dayjs(c.period).format('MM.YYYY')}</Table.Td><Table.Td>{money(Number(c.amount), c.currency as Currency)}</Table.Td></Table.Tr>
                         );
                       })}</Table.Tbody>
