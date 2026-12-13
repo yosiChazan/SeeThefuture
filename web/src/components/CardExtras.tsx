@@ -15,20 +15,21 @@ const useCanEdit = () => { const a = useAccess(); return a.isAdmin || a.countrie
 
 // ---- What a contact is responsible for (SPEC decision 79) -------------------------------
 
-type Scope = 'property' | 'building' | 'city' | 'country';
-const SCOPE_HE: Record<Scope, string> = { property: 'נכס', building: 'בניין', city: 'עיר', country: 'מדינה' };
+type Scope = 'property' | 'building' | 'project' | 'city' | 'country';
+const SCOPE_HE: Record<Scope, string> = { property: 'נכס', building: 'בניין', project: 'פרויקט', city: 'עיר', country: 'מדינה' };
 interface Assignment {
   id: string; role: string | null; country_code: Country | null;
   property: { id: string; unit_no: string; building: { name: string; project: { name: string } | null } } | null;
   building: { id: string; name: string; city: { name_he: string } } | null;
+  project: { id: string; name: string; city: { name_he: string } } | null;
   city: { id: string; name_he: string; country_code: Country } | null;
   party?: { id: string; display_name: string; phone: string | null };
 }
 const ASSIGNMENT_COLS = `id, role, country_code, property:properties(id, unit_no, building:buildings(name, project:projects(name))),
-  building:buildings(id, name, city:cities(name_he)), city:cities(id, name_he, country_code)`;
-const scopeOf = (a: Assignment): Scope => (a.property ? 'property' : a.building ? 'building' : a.city ? 'city' : 'country');
+  building:buildings(id, name, city:cities(name_he)), project:projects(id, name, city:cities(name_he)), city:cities(id, name_he, country_code)`;
+const scopeOf = (a: Assignment): Scope => (a.property ? 'property' : a.building ? 'building' : a.project ? 'project' : a.city ? 'city' : 'country');
 const placeOf = (a: Assignment) => a.property ? <PropertyAnchor id={a.property.id} size="sm">{propertyTitle(a.property)}</PropertyAnchor>
-  : a.building ? `${a.building.name}, ${a.building.city.name_he}` : a.city ? `${a.city.name_he}, ${COUNTRY_HE[a.city.country_code]}` : COUNTRY_HE[a.country_code!];
+  : a.building ? `${a.building.name}, ${a.building.city.name_he}` : a.project ? `${a.project.name}, ${a.project.city.name_he}` : a.city ? `${a.city.name_he}, ${COUNTRY_HE[a.city.country_code]}` : COUNTRY_HE[a.country_code!];
 
 function useGeo() {
   return useQuery({
@@ -37,6 +38,7 @@ function useGeo() {
       cities: must(await supabase.from('cities').select('id, country_code, name_he').order('name_he')) as { id: string; country_code: Country; name_he: string }[],
       buildings: must(await supabase.from('buildings').select('id, city_id, name, address, project:projects(name)').order('name')) as unknown as
         { id: string; city_id: string; name: string; address: string | null; project: { name: string } | null }[],
+      projects: must(await supabase.from('projects').select('id, city_id, name').order('name')) as { id: string; city_id: string; name: string }[],
     }),
   });
 }
@@ -59,7 +61,7 @@ export function ContactAssignments({ partyId }: { partyId: string }) {
         <Title order={4}>אחראי על</Title>
         {canEdit && <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setAdding(true)}>שיוך</Button>}
       </Group>
-      <Text size="xs" c="dimmed" mb="xs">נכסים, בניינים, ערים או מדינות שאיש הקשר מטפל בהם. הבעלים של הנכסים לא משתנים.</Text>
+      <Text size="xs" c="dimmed" mb="xs">נכסים, בניינים, פרויקטים, ערים או מדינות שאיש הקשר מטפל בהם. הבעלים של הנכסים לא משתנים.</Text>
       {q.data?.length ? (
         <Table verticalSpacing={4}>
           <Table.Tbody>
@@ -90,20 +92,21 @@ function AddAssignment({ partyId, current, onClose }: { partyId: string; current
   const geo = useGeo();
   const properties = useProperties();
   const [scope, setScope] = useState<Scope>(current ? scopeOf(current) : 'property');
-  const [target, setTarget] = useState<string | null>(current ? (current.property?.id ?? current.building?.id ?? current.city?.id ?? current.country_code) : null);
+  const [target, setTarget] = useState<string | null>(current ? (current.property?.id ?? current.building?.id ?? current.project?.id ?? current.city?.id ?? current.country_code) : null);
   const [role, setRole] = useState(current?.role ?? '');
   const [busy, setBusy] = useState(false);
   const countries = (['UA', 'RO', 'GE', 'GR'] as Country[]).filter((c) => access.canRead(c));
   const cityName = new Map((geo.data?.cities ?? []).map((c) => [c.id, c.name_he]));
   const data = scope === 'property' ? (properties.data ?? []).map((p) => ({ value: p.id, label: `${propertyTitle(p)} · ${p.building.city.name_he}` }))
     : scope === 'building' ? (geo.data?.buildings ?? []).map((b) => ({ value: b.id, label: `${b.project ? `${b.name} (${b.project.name})` : b.name} · ${cityName.get(b.city_id) ?? ''}` }))
+    : scope === 'project' ? (geo.data?.projects ?? []).map((p) => ({ value: p.id, label: `${p.name} · ${cityName.get(p.city_id) ?? ''}` }))
     : scope === 'city' ? (geo.data?.cities ?? []).map((c) => ({ value: c.id, label: `${c.name_he} · ${COUNTRY_HE[c.country_code]}` }))
     : countries.map((c) => ({ value: c, label: COUNTRY_HE[c] }));
   async function save() {
     if (!target) return;
     setBusy(true);
-    const col = { property: 'property_id', building: 'building_id', city: 'city_id', country: 'country_code' }[scope];
-    const row = { property_id: null, building_id: null, city_id: null, country_code: null, [col]: target, role: role.trim() || null };
+    const col = { property: 'property_id', building: 'building_id', project: 'project_id', city: 'city_id', country: 'country_code' }[scope];
+    const row = { property_id: null, building_id: null, project_id: null, city_id: null, country_code: null, [col]: target, role: role.trim() || null };
     const { error } = current ? await supabase.from('contact_assignments').update(row).eq('id', current.id)
       : await supabase.from('contact_assignments').insert({ party_id: partyId, ...row });
     setBusy(false);
@@ -123,18 +126,19 @@ function AddAssignment({ partyId, current, onClose }: { partyId: string; current
   );
 }
 
-// On the property card: the contacts responsible for it, its building, city or country.
+// On the property card: the contacts responsible for it, its building, project, city or country.
 export function PropertyContacts({ propertyId, buildingId, countryCode }: { propertyId: string; buildingId: string; countryCode: Country }) {
   const q = useQuery({
     queryKey: ['property-contacts', propertyId],
     queryFn: async () => {
-      const b = must(await supabase.from('buildings').select('city_id').eq('id', buildingId).single()) as { city_id: string };
+      const b = must(await supabase.from('buildings').select('city_id, project_id').eq('id', buildingId).single()) as { city_id: string; project_id: string | null };
+      const project = b.project_id ? `,project_id.eq.${b.project_id}` : '';
       return must(await supabase.from('contact_assignments').select(`${ASSIGNMENT_COLS}, party:parties(id, display_name, phone)`)
-        .or(`property_id.eq.${propertyId},building_id.eq.${buildingId},city_id.eq.${b.city_id},country_code.eq.${countryCode}`)) as unknown as Assignment[];
+        .or(`property_id.eq.${propertyId},building_id.eq.${buildingId}${project},city_id.eq.${b.city_id},country_code.eq.${countryCode}`)) as unknown as Assignment[];
     },
   });
   if (!q.data?.length) return null;
-  const order: Scope[] = ['property', 'building', 'city', 'country'];
+  const order: Scope[] = ['property', 'building', 'project', 'city', 'country'];
   return (
     <Paper withBorder p="md">
       <Title order={4} mb="sm">אנשי קשר אחראים</Title>
