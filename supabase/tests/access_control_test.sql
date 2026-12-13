@@ -672,6 +672,20 @@ do $$ begin
 end $$;
 reset role;
 select pg_temp.check(exists (select 1 from app.audit_log where table_name = 'party_links'), 'linking partners is audited');
+update app.party_links set relation = 'other', relation_label = 'דוד' where member_party_id = '10000000-0000-0000-0000-000000000002';
+select pg_temp.check((select relation_label from app.party_links) = 'דוד', 'a link can have a free-text relation (decision 278)');
+do $$ begin
+  begin
+    update app.party_links set relation_label = ' ';
+    raise exception 'FAILED: "other" relation saved without words';
+  exception when check_violation then raise notice 'ok - "other" relation needs words';
+  end;
+  begin
+    update app.party_links set relation = 'spouse';
+    raise exception 'FAILED: spouse saved with free-text words';
+  exception when check_violation then raise notice 'ok - free-text words only with "other"';
+  end;
+end $$;
 insert into app.party_roles (party_id, role) values ('10000000-0000-0000-0000-000000000002', 'contact');
 select pg_temp.check(exists (select 1 from app.party_roles where role = 'contact'), 'a party can be a contact');
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
