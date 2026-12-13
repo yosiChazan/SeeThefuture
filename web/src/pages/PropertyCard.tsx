@@ -1,7 +1,7 @@
 import { Anchor, Badge, Breadcrumbs, Button, Group, Switch, Paper, SimpleGrid, Stack, Table, Tabs, Text, Title } from '@mantine/core';
 import { Notes } from '../components/Notes';
 import { AllianceAccessForm } from '../components/AllianceAccessForm';
-import { IconPencil, IconTrash } from '@tabler/icons-react';
+import { IconPencil, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { notifications } from '@mantine/notifications';
@@ -16,6 +16,7 @@ import { PropertyContacts } from '../components/CardExtras';
 import { PropertyCharges, PropertyServices } from '../components/PropertyServices';
 import { useAccess } from '../lib/access';
 import { CountryBadge, QueryState, StatusBadge } from '../components/common';
+import { LeaseForm } from '../components/LeaseForm';
 import { LeaseTable } from '../components/LeaseTable';
 import { COUNTRY_HE, date, isCurrentOwnership, propertyTitle, roomsLabel } from '../lib/format';
 import { usePropertyEntries, useProperty } from '../lib/queries';
@@ -61,6 +62,7 @@ export function PropertyCard() {
   const tab = params.get('tab') ?? 'general';
   const setTab = (v: string) => setParams((ps) => { const n = new URLSearchParams(ps); if (v === 'general') n.delete('tab'); else n.set('tab', v); return n; }, { replace: true });
   const [owning, setOwning] = useState(false);
+  const [addingLease, setAddingLease] = useState(false);
   return (
     <QueryState q={q}>{(p) => {
       const leases = [...p.leases].sort((a, b) => (b.start_date ?? '9999').localeCompare(a.start_date ?? '9999'));
@@ -147,8 +149,12 @@ export function PropertyCard() {
             </Stack></Tabs.Panel>
             <Tabs.Panel value="rent"><Stack>
               <Paper withBorder p="md">
-                <Title order={4} mb="sm">חוזי שכירות</Title>
+                <Group justify="space-between" mb="sm">
+                  <Title order={4}>חוזי שכירות</Title>
+                  {access.canEdit(p.country_code) && <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setAddingLease(true)}>חוזה חדש</Button>}
+                </Group>
                 <LeaseTable leases={leases} country={p.country_code} />
+                {addingLease && <LeaseForm propertyId={p.id} opened onClose={() => setAddingLease(false)} />}
               </Paper>
 
               <PropertyServices propertyId={p.id} />

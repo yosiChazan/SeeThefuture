@@ -21,9 +21,9 @@ const CONTACT_ROLES = [
 ];
 // `initial`: a new person's name and number to start from (a contact card sent in WhatsApp, decision 203);
 // `onAdded`: called with the new id instead of going to its card.
-export function ClientForm({ client, idNumber = null, passportNumber = null, opened, onClose, contact = false, initial, onAdded }: { client?: ClientRow; idNumber?: string | null; passportNumber?: string | null; opened: boolean; onClose: () => void; contact?: boolean;
-  initial?: { first_name?: string; last_name?: string; phone?: string; phone_label?: string }; onAdded?: (id: string) => void }) {
-  const [role, setRole] = useState('contact');
+export function ClientForm({ client, idNumber = null, passportNumber = null, opened, onClose, contact = false, initial, onAdded, initialRole = 'contact' }: { client?: ClientRow; idNumber?: string | null; passportNumber?: string | null; opened: boolean; onClose: () => void; contact?: boolean;
+  initial?: { first_name?: string; last_name?: string; phone?: string; phone_label?: string }; onAdded?: (id: string) => void; initialRole?: string }) {
+  const [role, setRole] = useState(initialRole);
   useAccess();
   // The ID number is a regular detail, open to all staff (SPEC decision 72).
   const canId = true;

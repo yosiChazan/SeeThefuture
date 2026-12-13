@@ -1,10 +1,12 @@
-import { Group, Paper, SegmentedControl, Stack, Text, TextInput, Title } from '@mantine/core';
-import { IconSearch } from '@tabler/icons-react';
+import { Button, Group, Paper, SegmentedControl, Stack, Text, TextInput, Title } from '@mantine/core';
+import { IconPlus, IconSearch } from '@tabler/icons-react';
 import dayjs from 'dayjs';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CountryFilter, QueryState } from '../components/common';
+import { LeaseForm } from '../components/LeaseForm';
 import { LeaseTable } from '../components/LeaseTable';
+import { useAccess } from '../lib/access';
 import { isActiveLease, isIncompleteLease, today } from '../lib/format';
 import { useLeases, type LeaseRow } from '../lib/queries';
 
@@ -32,6 +34,8 @@ export function Leases() {
   const country = params.get('country') ?? 'all';
   const search = params.get('q') ?? '';
   const q = useLeases();
+  const access = useAccess();
+  const [adding, setAdding] = useState(false);
   const update = (k: string, v: string) => setParams((p) => { p.set(k, v); return p; }, { replace: true });
 
   const rows = useMemo(() => {
@@ -44,7 +48,11 @@ export function Leases() {
 
   return (
     <Stack>
-      <Title order={2}>חוזי שכירות</Title>
+      <Group justify="space-between">
+        <Title order={2}>חוזי שכירות</Title>
+        {access.countries.some(access.canEdit) && <Button leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>חוזה חדש</Button>}
+      </Group>
+      {adding && <LeaseForm opened onClose={() => setAdding(false)} />}
       <Group>
         <SegmentedControl data={VIEWS} value={view} onChange={(v) => update('view', v)} />
         <CountryFilter value={country} onChange={(v) => update('country', v)} />
