@@ -9,6 +9,7 @@ import type { LeaseRow } from '../lib/queries';
 import type { Country, Lease } from '../lib/types';
 import { DeleteRecord } from './DeleteRecord';
 import { LeaseForm } from './LeaseForm';
+import { PropertyAnchor } from './PropertyAnchor';
 
 export function LeaseState({ lease }: { lease: Lease }) {
   if (isIncompleteLease(lease)) return <Badge color="red" variant="light" size="sm">חסרים פרטים</Badge>;
@@ -50,7 +51,7 @@ export function LeaseTable({ leases, country, showProperty }: { leases: (Lease |
                 <Table.Tr key={l.id}>
                   {showProperty && p && (
                     <Table.Td>
-                      <Anchor component={Link} to={`/properties/${p.id}`} size="sm">{propertyTitle(p)}</Anchor>
+                      <PropertyAnchor id={p.id} size="sm">{propertyTitle(p)}</PropertyAnchor>
                       <Text size="xs" c="dimmed">{p.building.city.name_he}</Text>
                     </Table.Td>
                   )}

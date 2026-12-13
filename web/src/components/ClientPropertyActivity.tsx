@@ -1,11 +1,11 @@
-import { Anchor, Badge, Group, Paper, Stack, Text, Title } from '@mantine/core';
-import { Link } from 'react-router-dom';
+import { Badge, Group, Paper, Stack, Text, Title } from '@mantine/core';
 import { date, propertyTitle } from '../lib/format';
 import { useClientPropertyActivity } from '../lib/queries';
 import { DEAL_STATUS } from './PropertyDeals';
 import { PurchaseOverview } from './PurchasePayments';
 import type { Property } from '../lib/types';
 import { ChargesTable } from './PropertyServices';
+import { PropertyAnchor } from './PropertyAnchor';
 
 
 // What happened on the client's properties outside the ledger: purchases and bills
@@ -27,7 +27,7 @@ export function ClientPropertyActivity({ partyIds, properties }: { partyIds: str
               return (
                 <Stack key={d.id} gap={6}>
                   <Group gap="sm">
-                    <Anchor component={Link} to={`/properties/${d.property_id}`} fw={600}>{title.get(d.property_id) ?? 'נכס'}</Anchor>
+                    <PropertyAnchor id={d.property_id} fw={600}>{title.get(d.property_id) ?? 'נכס'}</PropertyAnchor>
                     <Badge size="sm" variant="light" color={DEAL_STATUS[d.status].color}>{DEAL_STATUS[d.status].label}</Badge>
                     {d.signed_on && <Text size="sm" c="dimmed">נרכש ב-{date(d.signed_on)}</Text>}
                     {sh !== undefined && sh < 100 && <Text size="xs" c="dimmed">החלק שלך: {sh}%</Text>}

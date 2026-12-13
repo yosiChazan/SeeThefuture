@@ -1,13 +1,13 @@
-import { ActionIcon, Anchor, Badge, Group, Paper, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core';
+import { ActionIcon, Badge, Group, Paper, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconReceipt } from '@tabler/icons-react';
-import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { documentLink } from '../lib/viewer';
 import { useMemo, useState } from 'react';
 import { date, money } from '../lib/format';
 import { usePropertyCharges, usePropertyServices, type ChargeRow } from '../lib/queries';
 import { QueryState } from './common';
+import { PropertyAnchor } from './PropertyAnchor';
 
 export const SERVICE_HE: Record<string, string> = {
   electricity: 'חשמל', gas: 'גז', water: 'מים', internet: 'אינטרנט', building_assoc: 'ועד בית', rent: 'שכירות', other: 'אחר',
@@ -84,7 +84,7 @@ export function ChargesTable({ rows: data, title = 'חיובים', note }: { row
               {rows.map((c) => (
                 <Table.Tr key={c.id}>
                   <Table.Td style={{ whiteSpace: 'nowrap' }}>{c.period.slice(5, 7)}.{c.period.slice(0, 4)}</Table.Td>
-                  {showProperty && <Table.Td><Anchor component={Link} to={`/properties/${c.propertyId}`} size="xs">{c.propertyTitle}</Anchor></Table.Td>}
+                  {showProperty && <Table.Td><PropertyAnchor id={c.propertyId!} size="xs">{c.propertyTitle}</PropertyAnchor></Table.Td>}
                   <Table.Td>{SERVICE_HE[c.kind] ?? c.kind}</Table.Td>
                   <Table.Td style={{ whiteSpace: 'nowrap' }}>{money(c.amount, c.currency)}</Table.Td>
                   <Table.Td>{c.payer === 'owner' ? 'בעלים' : 'שוכר'}</Table.Td>

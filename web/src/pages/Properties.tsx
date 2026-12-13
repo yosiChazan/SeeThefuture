@@ -1,4 +1,4 @@
-import { Anchor, Button, Group, Paper, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core';
+import { Button, Group, Paper, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core';
 import { IconPlus, IconSearch } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { PropertyForm } from '../components/PropertyForm';
@@ -9,6 +9,7 @@ import { buildingLabel, COUNTRY_HE, currentLease, currentManager, money, owners,
 import type { Property } from '../lib/types';
 import { useProperties } from '../lib/queries';
 import { ExportButtons } from '../components/ExportButtons';
+import { PropertyAnchor } from '../components/PropertyAnchor';
 
 // Sorting by a column (like the clients list, SPEC decision 73): a click sorts A–Z / 1–∞,
 // a second click reverses. Empty values stay at the bottom either way. Rent is sorted by
@@ -134,7 +135,7 @@ export function Properties() {
                       <Table.Td>{p.building.city.name_he}</Table.Td>
                       <Table.Td>{projectOf(p) ?? '—'}</Table.Td>
                       <Table.Td>{buildingLabel(p.building)}</Table.Td>
-                      <Table.Td><Anchor component={Link} to={`/properties/${p.id}`} fw={500}>{p.unit_no}</Anchor></Table.Td>
+                      <Table.Td><PropertyAnchor id={p.id} fw={500}>{p.unit_no}</PropertyAnchor></Table.Td>
                       {georgia && <Table.Td c={p.rooms ? undefined : 'dimmed'}>{roomsLabel(p.rooms) ?? '—'}</Table.Td>}
                       <Table.Td><Text size="sm" lineClamp={2}>{owners(p) || '—'}</Text></Table.Td>
                       <Table.Td>{currentManager(p)?.display_name ?? '—'}</Table.Td>

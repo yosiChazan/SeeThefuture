@@ -10,6 +10,7 @@ import { LeaseState } from '../components/LeaseTable';
 import { useAccess } from '../lib/access';
 import { COUNTRY_HE, date, money, propertyTitle, today } from '../lib/format';
 import { useLease } from '../lib/queries';
+import { PropertyAnchor } from '../components/PropertyAnchor';
 
 // Kinds of lease documents (SPEC decision 68).
 const LEASE_DOC_TYPES: DocType[] = [
@@ -55,7 +56,7 @@ export function LeaseCard() {
 
           <Paper withBorder p="md">
             <SimpleGrid cols={{ base: 2, sm: 4 }}>
-              <Field label="נכס"><Anchor component={Link} to={`/properties/${p.id}`} size="sm">{propertyTitle(p)}</Anchor></Field>
+              <Field label="נכס"><PropertyAnchor id={p.id} size="sm">{propertyTitle(p)}</PropertyAnchor></Field>
               <Field label="עיר">{p.building.city.name_he}, {COUNTRY_HE[p.country_code]}</Field>
               <Field label="כתובת">{p.building.address}</Field>
               <Field label="בעלים">{owners.map((o, i) => (

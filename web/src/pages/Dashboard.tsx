@@ -9,6 +9,7 @@ import { useLeases, useProperties } from '../lib/queries';
 import { supabase } from '../lib/supabase';
 import { filterLeases } from './Leases';
 import { TransferConfirmations } from '../components/TransferConfirmations';
+import { PropertyAnchor } from '../components/PropertyAnchor';
 
 // Counts for modules whose data arrives in later stages (intake, WhatsApp).
 function useCount(table: string, column: string, values: string[]) {
@@ -120,7 +121,7 @@ export function Dashboard() {
             <Table.Tbody>
               {ending.slice(0, 10).map((l) => (
                 <Table.Tr key={l.id}>
-                  <Table.Td><Anchor component={Link} to={`/properties/${l.property.id}`} size="sm">{propertyTitle(l.property)}</Anchor></Table.Td>
+                  <Table.Td><PropertyAnchor id={l.property.id} size="sm">{propertyTitle(l.property)}</PropertyAnchor></Table.Td>
                   <Table.Td>{l.tenant?.display_name ?? '—'}</Table.Td>
                   <Table.Td>{date(l.end_date)}</Table.Td>
                   <Table.Td style={{ whiteSpace: 'nowrap' }}>{money(l.rent_amount, l.rent_currency)}</Table.Td>
