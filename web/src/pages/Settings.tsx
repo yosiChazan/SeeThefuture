@@ -15,6 +15,7 @@ import { SplitNames } from '../components/SplitNames';
 import { WhatsAppSettings } from '../components/WhatsAppSettings';
 import { AiGuidesSettings } from '../components/AiGuidesSettings';
 import { AiUsage } from '../components/AiUsage';
+import { GmailSettings } from '../components/GmailSettings';
 import { useAccess } from '../lib/access';
 import { listSharedFiles, loadDropbox, saveSettings, startConnect } from '../lib/dropbox';
 
@@ -53,6 +54,7 @@ export function Settings() {
     <Stack>
       <Title order={2}>הגדרות</Title>
       <WhatsAppSettings />
+      <GmailSettings />
       <AiGuidesSettings />
       <AiUsage />
       <QueryState q={q}>{(d) => (
