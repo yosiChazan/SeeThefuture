@@ -75,7 +75,11 @@ export function YarachMonth({ source, onClose, initial }: { source: Source; onCl
     } catch { notifications.show({ color: 'orange', message: 'הדפדפן לא נתן לקרוא את ההעתקה. לוחצים על השורה ומקישים Ctrl+V' }); }
   }
 
+  // With "last payment" ticked the button also works with no new rows: the month's transfers are
+  // already recorded, so it goes straight on to the division.
+  const onlyDivide = last && !filled.length;
   async function save() {
+    if (onlyDivide) { setDividing(true); return; }
     setBusy(true); setError(null);
     try {
       const box = (await supabase.from('cash_boxes').select('id').eq('holder_party_id', gershon.data!).limit(1)).data?.[0] as { id: string } | undefined;
@@ -145,7 +149,7 @@ export function YarachMonth({ source, onClose, initial }: { source: Source; onCl
         {error && <Alert color="red">{error}</Alert>}
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>סגירה</Button>
-          <Button onClick={save} loading={busy} disabled={!filled.length || bad || !gershon.data}>רישום ההעברות</Button>
+          <Button onClick={save} loading={busy} disabled={onlyDivide ? !open.length || !gershon.data : !filled.length || bad || !gershon.data}>{onlyDivide ? 'מעבר לחלוקה' : 'רישום ההעברות'}</Button>
         </Group>
       </Stack>
       {dividing && cfg && <Divide source={source} month={month} transfers={open} gershon={gershon.data!} onClose={() => setDividing(false)} />}
