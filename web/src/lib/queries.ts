@@ -324,12 +324,14 @@ export async function setClientRole(partyId: string, asClient: boolean) {
 
 // Partners shown as one client (SPEC decision 77): the member's card points to the main
 // client, and the main client's card shows the member's properties and accounts too.
-export interface PartyLink { member_party_id: string; main_party_id: string; relation: 'spouse' | 'partner' | 'authorized'; member: { id: string; display_name: string; phone: string | null; email: string | null }; main: { id: string; display_name: string } }
+export interface PartyLink { member_party_id: string; main_party_id: string; relation: 'spouse' | 'partner' | 'authorized' | 'other'; relation_label: string | null; member: { id: string; display_name: string; phone: string | null; email: string | null }; main: { id: string; display_name: string } }
 export function usePartyLinks() {
   return useQuery({
     queryKey: ['party-links'],
-    queryFn: async () => must(await supabase.from('party_links').select(`member_party_id, main_party_id, relation,
+    queryFn: async () => must(await supabase.from('party_links').select(`member_party_id, main_party_id, relation, relation_label,
       member:parties!party_links_member_party_id_fkey(id, display_name, phone, email), main:parties!party_links_main_party_id_fkey(id, display_name)`)) as unknown as PartyLink[],
   });
 }
-export const RELATION_HE: Record<PartyLink['relation'], string> = { spouse: 'בן/בת זוג', partner: 'שותף', authorized: 'מורשה' };
+export const RELATION_HE: Record<PartyLink['relation'], string> = { spouse: 'בן/בת זוג', partner: 'שותף', authorized: 'מורשה', other: 'אחר' };
+// What the card shows: for "other" only the words that were typed ("דוד", not "אחר (דוד)"), SPEC decision 278.
+export const relationText = (l: Pick<PartyLink, 'relation' | 'relation_label'>) => (l.relation === 'other' && l.relation_label) || RELATION_HE[l.relation];
