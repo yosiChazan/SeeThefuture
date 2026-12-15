@@ -21,6 +21,7 @@ import { COUNTRY_HE, isCurrentOwnership, propertyTitle } from '../lib/format';
 import { useClients, useProperties } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 import { documentLink } from '../lib/viewer';
+import { PROJECT_DOC_TYPES } from './ProjectCard';
 import type { Country } from '../lib/types';
 
 // The documents inbox (SPEC decision 218): a country's Drive as it was uploaded, folders and all.
@@ -33,8 +34,8 @@ import type { Country } from '../lib/types';
 type InboxDoc = Doc & { content_md5: string | null };
 const dirOf = (d: InboxDoc) => (d.source?.startsWith('folder:') ? d.source.slice(7).split('/').slice(0, -1).join('/') : '');
 const pathOf = (d: InboxDoc) => (d.source?.startsWith('folder:') ? d.source.slice(7) : d.file_name ?? '');
-const key = (t: Target) => `${t.kind === 'property' ? 'p' : 'c'}:${t.id}`;
-const fromKey = (k: string): Target => (k.startsWith('p:') ? { kind: 'property', id: k.slice(2) } : { kind: 'party', id: k.slice(2) });
+const key = (t: Target) => `${t.kind === 'property' ? 'p' : t.kind === 'project' ? 'j' : 'c'}:${t.id}`;
+const fromKey = (k: string): Target => ({ kind: k.startsWith('p:') ? 'property' : k.startsWith('j:') ? 'project' : 'party', id: k.slice(2) });
 const under = (dir: string, folder: string) => !folder || dir === folder || dir.startsWith(`${folder}/`);
 
 export function DocInbox() {
@@ -77,6 +78,11 @@ export function DocInbox() {
   const clients = useClients();
   const properties = useProperties();
   const props = useMemo(() => (properties.data ?? []).filter((p) => p.country_code === country), [properties.data, country]);
+  // The country's projects: a file, a folder or a picked set can go to a project's card too (decision 288).
+  const projects = useQuery({
+    queryKey: ['inbox-projects', country], enabled: !!country,
+    queryFn: async () => must(await supabase.from('projects').select('id, name, city:cities!inner(name_he, country_code)').eq('city.country_code', country!).order('name')) as unknown as { id: string; name: string; city: { name_he: string } }[],
+  });
   const owners = useMemo(() => new Set(props.flatMap((p) => p.ownerships.filter((o) => isCurrentOwnership(o)).map((o) => o.party.id))), [props]);
   const mine = useMemo(() => (clients.data ?? []).filter((c) => owners.has(c.id)), [clients.data, owners]);
   const matchClients = useMemo(() => mine.map((c) => ({ id: c.id, names: [c.display_name, c.legal_name ?? '', [c.first_name, c.last_name].filter(Boolean).join(' ')] })), [mine]);
@@ -85,8 +91,9 @@ export function DocInbox() {
     const m = new Map<string, string>();
     for (const p of props) m.set(`p:${p.id}`, `נכס · ${propertyTitle(p)} · ${p.ownerships.filter((o) => isCurrentOwnership(o)).map((o) => o.party.display_name).join(', ')}`);
     for (const c of mine) m.set(`c:${c.id}`, `לקוח · ${c.display_name}`);
+    for (const j of projects.data ?? []) m.set(`j:${j.id}`, `פרויקט · ${j.name} · ${j.city.name_he}`);
     return m;
-  }, [props, mine]);
+  }, [props, mine, projects.data]);
   const allOptions = useMemo(() => [...label].map(([value, l]) => ({ value, label: l })).sort((a, b) => a.label.localeCompare(b.label, 'he')), [label]);
 
   const all = docs.data ?? [];
@@ -117,7 +124,7 @@ export function DocInbox() {
   const chosen = target ? fromKey(target) : suggestion.target;
   // The folders already on the chosen card, and its categories (decision 268).
   const destFolders = useQuery({
-    queryKey: ['card-folders', chosen ? key(chosen) : null], enabled: !!chosen,
+    queryKey: ['card-folders', chosen ? key(chosen) : null], enabled: !!chosen && chosen.kind !== 'project',
     queryFn: async () => {
       const kind = chosen!.kind === 'property' ? 'property' : 'party';
       const [ds, fs] = await Promise.all([
@@ -128,7 +135,7 @@ export function DocInbox() {
     },
   });
   const partyCats = useFileCategories('party');
-  const categoryChoices = chosen?.kind === 'property' ? docTypeOptions(groups)
+  const categoryChoices = chosen?.kind === 'property' ? docTypeOptions(groups) : chosen?.kind === 'project' ? PROJECT_DOC_TYPES
     : [...PARTY_TYPES, ...(partyCats.data ?? []).map((c) => ({ value: `cat:${c.id}`, label: c.label }))];
 
   // Where the files go on the card and their category (decision 268): their own folders (as in
@@ -138,19 +145,20 @@ export function DocInbox() {
     setBusy(true);
     let moved = 0, dropped = 0;
     try {
-      const kind = to.kind === 'property' ? 'property' : 'party';
+      const kind = to.kind;
       const held = new Set((must(await supabase.from('documents').select('content_md5').eq('entity_type', kind).eq('entity_id', to.id)) as { content_md5: string | null }[]).map((x) => x.content_md5).filter(Boolean));
       for (const d of list) {
         if (d.content_md5 && held.has(d.content_md5)) { must(await supabase.from('documents').delete().eq('id', d.id)); dropped++; continue; }
         const guessed = docTypeFor(pathOf(d));
-        const docType = opts.category ?? (kind === 'party' ? partyDocType(pathOf(d), guessed) : guessed);
+        // A project's card has its own categories and no folders (decision 288).
+        const docType = opts.category ?? (kind === 'party' ? partyDocType(pathOf(d), guessed) : kind === 'project' ? 'project_other' : guessed);
         const rel = pathUnder(pathOf(d), top(d));
         const own = rel.split('/').slice(0, -1).join('/');
         // Chosen folder: the file keeps the folders it had below the inbox folder shown.
         const below = dirOf(d) === folder ? '' : dirOf(d).startsWith(`${folder}/`) ? dirOf(d).slice(folder.length + 1) : folder ? '' : dirOf(d);
         const place = opts.folder === undefined || opts.folder === null ? own : [opts.folder, below].filter(Boolean).join('/');
-        must(await supabase.from('documents').update({ entity_type: kind, entity_id: to.id, doc_type: docType, sensitive: kind === 'party' ? true : isSensitive(docType, groups),
-          source: `folder:${rel}`, folder: place.slice(0, 500) || null }).eq('id', d.id));
+        must(await supabase.from('documents').update({ entity_type: kind, entity_id: to.id, doc_type: docType, sensitive: kind === 'property' ? isSensitive(docType, groups) : true,
+          source: `folder:${rel}`, folder: kind === 'project' ? null : place.slice(0, 500) || null }).eq('id', d.id));
         if (d.content_md5) held.add(d.content_md5);
         moved++;
       }
@@ -222,7 +230,7 @@ export function DocInbox() {
           <Button variant="default" leftSection={<IconUpload size={16} />} component={Link} to="/folders-import">העלאת תיקיות (ZIP)</Button>
         </Group>
       </Group>
-      <Text size="sm" c="dimmed">מסמכים שהועלו ועוד לא שויכו. פותחים תיקיות, רואים ופותחים מסמכים, ומשייכים קובץ, כמה קבצים או תיקייה שלמה ללקוח או לנכס. נקודה ירוקה: השמות בנתיב מזהים בוודאות; כתומה: ניחוש.</Text>
+      <Text size="sm" c="dimmed">מסמכים שהועלו ועוד לא שויכו. פותחים תיקיות, רואים ופותחים מסמכים, ומשייכים קובץ, כמה קבצים או תיקייה שלמה ללקוח, לנכס או לפרויקט. נקודה ירוקה: השמות בנתיב מזהים בוודאות; כתומה: ניחוש.</Text>
       {!country ? <Text c="dimmed">בוחרים מדינה.</Text> : docs.isLoading ? <Loader size="sm" /> : <>
         <Paper withBorder p="sm">
           <Group justify="space-between">
@@ -252,24 +260,24 @@ export function DocInbox() {
             <Paper withBorder p="sm">
               <Group align="flex-end" gap="xs">
                 <Select style={{ flex: 1 }} label={picked.size ? `שיוך ${picked.size} הקבצים שנבחרו ל…` : `שיוך ${folder ? 'התיקייה' : 'הכול'} (${countIn(folder)} קבצים) ל…`} searchable clearable limit={80}
-                  placeholder={suggestion.target ? `${suggestion.sure ? 'זוהה' : 'ניחוש'}: ${label.get(key(suggestion.target)) ?? ''}` : 'לקוח או נכס'}
+                  placeholder={suggestion.target ? `${suggestion.sure ? 'זוהה' : 'ניחוש'}: ${label.get(key(suggestion.target)) ?? ''}` : 'לקוח, נכס או פרויקט'}
                   data={[...new Map([...suggestion.options.map((o) => ({ value: key(o), label: `★ ${label.get(key(o)) ?? ''}` })), ...allOptions].map((o) => [o.value, o])).values()]}
                   value={target ?? (suggestion.target ? key(suggestion.target) : null)} onChange={setTarget} />
                 <Button disabled={busy || !chosen || (destFolder === '__new' && !newDest.trim())} loading={busy}
                   onClick={async () => { const to = chosen!; const list = picked.size ? here.filter((d) => picked.has(d.id)) : all.filter((d) => under(dirOf(d), folder));
                     const f = destFolder === '__keep' ? null : destFolder === '__top' ? '' : destFolder === '__new' ? newDest.trim().replace(/^\/+|\/+$/g, '') : destFolder;
-                    if (destFolder === '__new' && f) await makeFolder(to.kind === 'property' ? 'property' : 'party', to.id, to.kind === 'property' ? country : null, f).catch(() => undefined);
+                    if (destFolder === '__new' && f && to.kind !== 'project') await makeFolder(to.kind === 'property' ? 'property' : 'party', to.id, to.kind === 'property' ? country : null, f).catch(() => undefined);
                     await give(list, to, () => folder, { folder: f, category: destCategory === '__auto' ? null : destCategory });
                     setTarget(null); setDestFolder('__keep'); setNewDest(''); setDestCategory('__auto'); }}>שיוך</Button>
               </Group>
               {chosen && (
                 <Group align="flex-end" gap="xs" mt="xs">
-                  <Select size="xs" w={260} label="לאיזו תיקייה אצלו" allowDeselect={false} value={destFolder} onChange={(v) => v && setDestFolder(v)} searchable
+                  {chosen.kind !== 'project' && <Select size="xs" w={260} label="לאיזו תיקייה אצלו" allowDeselect={false} value={destFolder} onChange={(v) => v && setDestFolder(v)} searchable
                     data={[{ value: '__keep', label: 'כמו כאן (התיקיות המקוריות)' }, { value: '__top', label: 'ראשי (בלי תיקייה)' },
-                      ...(destFolders.data ?? []).map((f) => ({ value: f, label: f.replace(/\//g, ' › ') })), { value: '__new', label: '+ תיקייה חדשה…' }]} />
-                  {destFolder === '__new' && <TextInput size="xs" w={220} placeholder="למשל: רכישה/חוזים" value={newDest} onChange={(e) => setNewDest(e.currentTarget.value)} />}
+                      ...(destFolders.data ?? []).map((f) => ({ value: f, label: f.replace(/\//g, ' › ') })), { value: '__new', label: '+ תיקייה חדשה…' }]} />}
+                  {chosen.kind !== 'project' && destFolder === '__new' && <TextInput size="xs" w={220} placeholder="למשל: רכישה/חוזים" value={newDest} onChange={(e) => setNewDest(e.currentTarget.value)} />}
                   <Select size="xs" w={240} label="קטגוריה" allowDeselect={false} value={destCategory} onChange={(v) => v && setDestCategory(v)} searchable
-                    data={[{ value: '__auto', label: 'אוטומטי (לפי שם הקובץ)' }, ...categoryChoices]} />
+                    data={[{ value: '__auto', label: chosen.kind === 'project' ? 'אוטומטי (מסמך אחר)' : 'אוטומטי (לפי שם הקובץ)' }, ...categoryChoices]} />
                 </Group>
               )}
               <Group align="flex-end" gap="xs" mt="xs">
