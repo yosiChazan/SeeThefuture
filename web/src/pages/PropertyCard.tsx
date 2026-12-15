@@ -9,6 +9,7 @@ import { must, supabase } from '../lib/supabase';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DeleteRecord } from '../components/DeleteRecord';
 import { OwnershipChange, PropertyEdit } from '../components/PropertyEdit';
+import { renovatedLabel } from '../components/PropertyAge';
 import { PropertyFiles } from '../components/PropertyFiles';
 import { PropertyCategories } from '../components/PropertyCategories';
 import { PropertyDeals } from '../components/PropertyDeals';
@@ -116,7 +117,15 @@ export function PropertyCard() {
                   <Field label="דירה">{p.unit_no}</Field>
                   <Field label='שטח (מ"ר)'>{p.sqm}</Field>
                   {p.country_code === 'GE' && <Field label="חדרים">{roomsLabel(p.rooms)}</Field>}
+                  <Field label="שנת בנייה">{p.year_built}</Field>
+                  <Field label="עבר שיפוץ">{renovatedLabel(p.renovated)}</Field>
                 </SimpleGrid>
+                {p.renovated && p.renovation_notes && (
+                  <div style={{ marginTop: 'var(--mantine-spacing-md)' }}>
+                    <Text size="xs" c="dimmed">תיאור השיפוץ</Text>
+                    <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{p.renovation_notes}</Text>
+                  </div>
+                )}
                 {p.notes && <Text size="sm" mt="md" style={{ whiteSpace: 'pre-wrap' }}>{p.notes}</Text>}
               </Paper>
 
