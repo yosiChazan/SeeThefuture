@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { currentManager } from '../lib/format';
 import { must, supabase } from '../lib/supabase';
 import type { Property } from '../lib/types';
+import { PartyLink, ProjectLink } from './EntityLinks';
 
 // A property's project and manager (SPEC decision 211). The project belongs to the building, so
 // changing it moves every apartment of the building; a new project can be added in the city.
@@ -20,7 +21,7 @@ export function PropertyCategories({ p, canEdit }: { p: Property; canEdit: boole
   return (
     <>
       <Group gap={4} wrap="nowrap">
-        <Text size="sm">{p.building.project?.name ?? '—'} · מנהל: {manager?.display_name ?? '—'}</Text>
+        <Text size="sm"><ProjectLink project={p.building.project?.name} city={p.building.city.name_he} country={p.country_code} /> · מנהל: <PartyLink party={manager} contact /></Text>
         {canEdit && <Tooltip label="שינוי פרויקט ומנהל נכס"><ActionIcon size="xs" variant="subtle" onClick={() => setOpen(true)} aria-label="שינוי"><IconPencil size={12} /></ActionIcon></Tooltip>}
       </Group>
       {open && <Edit p={p} onClose={() => setOpen(false)} onSaved={() => qc.invalidateQueries()} />}

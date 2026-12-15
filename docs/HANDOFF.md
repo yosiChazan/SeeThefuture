@@ -68,6 +68,7 @@
   `lib/completeness.ts` (הבדיקות, עם בדיקות יחידה) ו-`pages/Completeness.tsx`. מיגרציה 25.
 - **שיוך אנשי קשר, פעולות, שותפים בחברה (החלטות 79–81):** `components/CardExtras.tsx`. מיגרציה 26.
 - **מסכים עם טאבים (החלטה 283):** `pages/People.tsx` (לקוחות, אנשי קשר) ו-`pages/PropertiesHub.tsx` (נכסים, פרויקטים: `Projects`), כל טאב בכתובת משלו.
+- **שמות הם קישורים (החלטה 285):** `components/EntityLinks.tsx` (`PartyLink`, `OwnerLinks`, `CityLink`, `ProjectLink`); כל הכתובות נבנות שם.
 - **שנת בנייה ושיפוץ (החלטה 281):** `year_built`, `renovated`, `renovation_notes` ב-`app.properties` (מיגרציה 115); השדות ב-`components/PropertyAge.tsx`.
 - **הגדרות (admin):** חיבור לדרופבוקס ומשיכת הקבצים של איתי; איפוס הדוחות של איתי (סיבה + קוד במייל
   + TOTP + הקלדת "איפוס").

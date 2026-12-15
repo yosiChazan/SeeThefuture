@@ -8,6 +8,7 @@ import { QueryState } from './common';
 import { PurchaseOverview } from './PurchasePayments';
 import { PurchaseEdit } from './PurchaseEdit';
 import type { Country } from '../lib/types';
+import { PartyLink } from './EntityLinks';
 
 export const DEAL_STATUS: Record<DealRow['status'], { label: string; color: string }> = {
   lead: { label: 'ליד', color: 'gray' }, in_progress: { label: 'בתהליך', color: 'orange' },
@@ -40,7 +41,7 @@ export function PropertyDeals({ propertyId, country, ownerId, canEdit = false }:
                   <Badge variant="light" color={DEAL_STATUS[d.status].color}>{DEAL_STATUS[d.status].label}</Badge>
                   <Text size="sm">תאריך: {date(d.signed_on)}</Text>
                   {d.client && <Text size="sm">לקוח: <Anchor component={Link} to={`/clients/${d.client.id}`} size="sm">{d.client.display_name}</Anchor></Text>}
-                  {d.referrer && <Text size="sm">הגיע דרך: {d.referrer.display_name}</Text>}
+                  {d.referrer && <Text size="sm">הגיע דרך: <PartyLink party={d.referrer} /></Text>}
                 </Group>
                 {/* The payments belong to the property; they show under its first deal. */}
                 <PurchaseOverview price={d.total_price} currency={d.price_currency} payments={n === 0 ? payments : []} installments={d.installments} />

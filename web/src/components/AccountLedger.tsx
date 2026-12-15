@@ -12,6 +12,7 @@ import { toggleRows, totalsByCurrency } from '../lib/selection';
 import { SourceBadge, useTransactionSources, type TxnSource } from './SourceBadge';
 import { ExportButtons } from './ExportButtons';
 import type { Account, Currency } from '../lib/types';
+import { PartyLink } from './EntityLinks';
 
 const FROM = '2026-01-01';
 
@@ -290,7 +291,7 @@ export function AccountLedger({ accounts, entries, property = false, edit, title
         return (
           <Paper key={a.id} withBorder p="sm">
             <Group justify="space-between" mb="xs">
-              <Text fw={600} size="sm">{ACCOUNT_KIND_HE[a.kind] ?? a.kind} · {a.holder.display_name} · {a.currency}{property ? ` · של ${a.beneficiary.display_name}` : ''}</Text>
+              <Text fw={600} size="sm">{ACCOUNT_KIND_HE[a.kind] ?? a.kind} · <PartyLink party={a.holder} inherit /> · {a.currency}{property && <> · של <PartyLink party={a.beneficiary} inherit /></>}</Text>
               <Text size="sm">{label}: <b>{money(mine.reduce((s, e) => s + Number(e.amount), 0), a.currency)}</b></Text>
             </Group>
             <Table.ScrollContainer minWidth={600}>
