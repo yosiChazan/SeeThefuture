@@ -2,8 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthGate } from './auth/AuthGate';
 import { Layout } from './components/Layout';
 import { ClientCard } from './pages/ClientCard';
-import { Clients } from './pages/Clients';
-import { Contacts } from './pages/Contacts';
+import { People } from './pages/People';
 import { Completeness } from './pages/Completeness';
 import { Stats } from './pages/Stats';
 import { CashBoxes } from './pages/CashBoxes';
@@ -36,9 +35,10 @@ export function App() {
             <Route index element={<Dashboard />} />
             <Route path="properties" element={<Properties />} />
             <Route path="properties/:id" element={<PropertyCard />} />
-            <Route path="clients" element={<Clients />} />
+            <Route path="clients" element={<People />} />
             <Route path="clients/:id" element={<ClientCard />} />
-            <Route path="contacts" element={<Contacts />} />
+            <Route path="contacts" element={<People />} />
+            <Route path="projects" element={<People />} />
             <Route path="contacts/:id" element={<ClientCard />} />
             <Route path="completeness" element={<Completeness />} />
             <Route path="stats" element={<Stats />} />

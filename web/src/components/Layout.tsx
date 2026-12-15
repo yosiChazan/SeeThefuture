@@ -1,7 +1,7 @@
 import { AppShell, Badge, Burger, Button, Center, Group, Loader, Image, NavLink, ScrollArea, Stack, Text, Tooltip } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
-  IconAddressBook, IconBuildingCommunity, IconChecklist, IconFileImport, IconFileText, IconHome, IconLogout, IconMessages, IconSettings, IconSignature, IconUserShield, IconUsers, IconChartBar, IconCash, IconListCheck, IconInbox } from '@tabler/icons-react';
+  IconBuildingCommunity, IconChecklist, IconFileImport, IconFileText, IconHome, IconLogout, IconMessages, IconSettings, IconSignature, IconUserShield, IconUsers, IconChartBar, IconCash, IconListCheck, IconInbox } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Navigate, NavLink as RouterLink, Outlet, useLocation } from 'react-router-dom';
 import { useAccess } from '../lib/access';
@@ -13,8 +13,8 @@ import { usePropertyStatuses } from '../lib/usePropertyStatuses';
 const NAV = [
   { to: '/', label: 'לוח ראשי', icon: IconHome },
   { to: '/properties', label: 'נכסים', icon: IconBuildingCommunity },
-  { to: '/clients', label: 'לקוחות', icon: IconUsers },
-  { to: '/contacts', label: 'אנשי קשר', icon: IconAddressBook },
+  // One screen with two tabs (decision 283); the item stays lit on a contact too.
+  { to: '/clients', label: 'לקוחות ואנשי קשר', icon: IconUsers, also: ['/contacts', '/projects'] },
   { to: '/leases', label: 'חוזי שכירות', icon: IconSignature },
   { to: '/intake', label: 'קליטת דוחות', icon: IconFileImport },
   { to: '/doc-inbox', label: 'תיבת מסמכים', icon: IconInbox },
@@ -74,7 +74,7 @@ export function Layout() {
           <Stack gap={2}>
             {(statsOnly ? NAV.filter((n) => n.to === '/stats' || n.to === '/tasks') : NAV).map((n) => (
               <NavLink key={n.to} component={RouterLink} to={n.to} label={n.label} onClick={close}
-                leftSection={<n.icon size={18} />} active={n.to === '/' ? pathname === '/' : pathname.startsWith(n.to)} />
+                leftSection={<n.icon size={18} />} active={n.to === '/' ? pathname === '/' : pathname.startsWith(n.to) || ('also' in n && !!n.also?.some((a) => pathname.startsWith(a)))} />
             ))}
             {!statsOnly && <Text size="xs" c="dimmed" mt="md" mb={4} px="sm">בשלבים הבאים</Text>}
             {!statsOnly && LATER.map((n) => (
