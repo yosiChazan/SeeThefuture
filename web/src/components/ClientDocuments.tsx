@@ -13,11 +13,11 @@ import { COUNTRY_HE, date } from '../lib/format';
 import { must, supabase } from '../lib/supabase';
 import { documentLink } from '../lib/viewer';
 import { isSheet, SheetPreview } from './SheetPreview';
-import { DocumentAiButton } from './DocumentAi';
+import { DocumentAiButton, SUMMARY_COLUMN, type SummaryRef } from './DocumentAi';
 import type { Country } from '../lib/types';
 import { QueryState } from './common';
 
-export interface Doc { id: string; country_code: Country; doc_type: string; storage_path: string; sensitive: boolean; file_name: string | null; uploaded_at: string; source?: string | null; folder?: string | null }
+export interface Doc { id: string; country_code: Country; doc_type: string; storage_path: string; sensitive: boolean; file_name: string | null; uploaded_at: string; source?: string | null; folder?: string | null; summary?: SummaryRef }
 
 // Two groups (SPEC decision 64): passports (and ID cards), and everything else.
 const PASSPORT_TYPES = ['passport', 'id_card'];
@@ -266,7 +266,7 @@ export function ClientDocuments({ partyId, countries = [] }: { partyId: string; 
   const docs = useQuery({
     queryKey: ['documents', partyId],
     queryFn: async () => must(await supabase.from('documents')
-      .select('id, country_code, doc_type, storage_path, sensitive, file_name, uploaded_at, source, folder')
+      .select(`id, country_code, doc_type, storage_path, sensitive, file_name, uploaded_at, source, folder, ${SUMMARY_COLUMN}`)
       .eq('entity_type', 'party').eq('entity_id', partyId).order('uploaded_at').order('file_name')) as Doc[],
   });
 

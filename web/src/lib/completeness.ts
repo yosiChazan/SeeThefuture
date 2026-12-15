@@ -1,3 +1,4 @@
+import type { SummaryRef } from '../components/DocumentAi';
 // The completeness page (SPEC decision 78): what is missing for clients, properties,
 // leases, money and documents, each item with the information the system already has
 // that helps fill it in. Pure: the page loads the data, this decides what to show.
@@ -7,7 +8,7 @@ import { isInactiveStatus, statusLabel } from './propertyStatuses.ts';
 export type Group = 'clients' | 'properties' | 'leases' | 'money' | 'documents';
 export const GROUP_HE: Record<Group, string> = { clients: 'לקוחות', properties: 'נכסים', leases: 'חוזים', money: 'כסף וקליטה', documents: 'מסמכים' };
 
-export interface Doc { id: string; entity_type: string; entity_id: string; doc_type: string; file_name: string | null; storage_path: string }
+export interface Doc { id: string; entity_type: string; entity_id: string; doc_type: string; file_name: string | null; storage_path: string; summary?: SummaryRef }
 export interface Lease {
   id: string; property_id: string; start_date: string | null; end_date: string | null; rent_amount: number | null; rent_currency: string | null;
   deposit_amount: number | null; collect_day: number | null; notes: string | null; tenant: { id: string; display_name: string; phone?: string | null } | null;

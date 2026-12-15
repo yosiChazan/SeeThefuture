@@ -540,6 +540,29 @@ reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000d', 'aal1');
 select pg_temp.check((select count(*) from app.documents) = 1, 'a client sees their own documents');
 reset role;
+
+-- A document's AI summary is guarded like the document (decision 281)
+insert into app.document_summaries (document_id, summary)
+  select id, 'passport of a client' from app.documents where file_name = 'passport.pdf';
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from app.document_summaries) = 0, 'without the sensitive flag the summary of a sensitive document is hidden');
+do $$ begin
+  insert into app.document_summaries (document_id, summary) select id, 'x' from app.documents;
+  update app.document_summaries set summary = 'changed';
+  raise exception 'FAILED: staff wrote a document summary';
+exception when insufficient_privilege then raise notice 'ok - only the function writes summaries';
+end $$;
+reset role;
+update app.user_country_roles set can_view_sensitive = true where user_id = '00000000-0000-0000-0000-00000000000c' and country_code = 'UA';
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from app.document_summaries) = 1, 'with the sensitive flag the summary is visible');
+do $$ begin
+  update app.document_summaries set summary = 'changed';
+  raise exception 'FAILED: staff changed a document summary';
+exception when insufficient_privilege then raise notice 'ok - staff do not change summaries';
+end $$;
+reset role;
+update app.user_country_roles set can_view_sensitive = false where user_id = '00000000-0000-0000-0000-00000000000c' and country_code = 'UA';
 do $$ begin
   insert into app.documents (entity_type, entity_id, country_code, doc_type, storage_path, sensitive)
   values ('party', '10000000-0000-0000-0000-000000000001', 'UA', 'passport', 'UA/party/10000000-0000-0000-0000-000000000001/att1_passport.pdf', true);

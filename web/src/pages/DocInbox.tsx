@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Preview, usePreviews, type Doc } from '../components/ClientDocuments';
-import { DocumentAiButton } from '../components/DocumentAi';
+import { DocumentAiButton, SUMMARY_COLUMN } from '../components/DocumentAi';
 import { UploadSkips, useUploadSkips } from '../components/UploadSkips';
 import { useAccess } from '../lib/access';
 import { docTypeFor } from '../lib/driveZip';
@@ -62,7 +62,7 @@ export function DocInbox() {
     queryFn: async () => {
       const out: InboxDoc[] = [];
       for (let from = 0; ; from += 1000) {
-        const page = must(await supabase.from('documents').select('id, country_code, doc_type, storage_path, sensitive, file_name, uploaded_at, source, content_md5')
+        const page = must(await supabase.from('documents').select(`id, country_code, doc_type, storage_path, sensitive, file_name, uploaded_at, source, content_md5, ${SUMMARY_COLUMN}`)
           .eq('entity_type', 'inbox').eq('country_code', country!).order('source').range(from, from + 999)) as InboxDoc[];
         out.push(...page);
         if (page.length < 1000) break;

@@ -9,9 +9,9 @@ import { must, supabase } from '../lib/supabase';
 import { documentLink } from '../lib/viewer';
 import type { Country } from '../lib/types';
 import { QueryState } from './common';
-import { DocumentAiButton } from './DocumentAi';
+import { DocumentAiButton, SUMMARY_COLUMN, type SummaryRef } from './DocumentAi';
 
-interface Doc { id: string; doc_type: string; storage_path: string; sensitive: boolean; file_name: string | null; uploaded_at: string }
+interface Doc { id: string; doc_type: string; storage_path: string; sensitive: boolean; file_name: string | null; uploaded_at: string; summary?: SummaryRef }
 export interface DocType { value: string; label: string }
 
 const safeName = (name: string) => name.normalize('NFKD').replace(/[^\w.-]+/g, '_').slice(-120);
@@ -28,7 +28,7 @@ export function EntityDocuments({ entityType, entityId, country, types, title = 
   const key = ['documents', entityType, entityId];
   const docs = useQuery({
     queryKey: key,
-    queryFn: async () => must(await supabase.from('documents').select('id, doc_type, storage_path, sensitive, file_name, uploaded_at')
+    queryFn: async () => must(await supabase.from('documents').select(`id, doc_type, storage_path, sensitive, file_name, uploaded_at, ${SUMMARY_COLUMN}`)
       .eq('entity_type', entityType).eq('entity_id', entityId).order('uploaded_at')) as Doc[],
   });
   const [adding, setAdding] = useState(false);
