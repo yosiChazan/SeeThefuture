@@ -16,7 +16,7 @@ import { docTypeOptions, isSensitive } from '../lib/fileGroups';
 
 // A client's fixed categories (decision 268); the ones added in Settings come after.
 const PARTY_TYPES = [{ value: 'passport', label: 'דרכון' }, { value: 'id_card', label: 'תעודת זהות וספח' }, { value: 'poa', label: 'ייפוי כוח' }, { value: 'yarach_transfer', label: 'העברות מירח' }, { value: 'attachment', label: 'מסמך אחר' }];
-import { decide, inboxId, partyDocType, pathUnder, type Target } from '../lib/folderMatch';
+import { decide, inboxId, norm, partyDocType, pathUnder, type Target } from '../lib/folderMatch';
 import { COUNTRY_HE, isCurrentOwnership, propertyTitle } from '../lib/format';
 import { useClients, useProperties } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
@@ -81,7 +81,9 @@ export function DocInbox() {
   // The country's projects: a file, a folder or a picked set can go to a project's card too (decision 288).
   const projects = useQuery({
     queryKey: ['inbox-projects', country], enabled: !!country,
-    queryFn: async () => must(await supabase.from('projects').select('id, name, city:cities!inner(name_he, country_code)').eq('city.country_code', country!).order('name')) as unknown as { id: string; name: string; city: { name_he: string } }[],
+    // All projects, kept to the country here: a short list, and no filter on the embedded city to go wrong.
+    queryFn: async () => (must(await supabase.from('projects').select('id, name, city:cities(name_he, country_code)').order('name')) as unknown as { id: string; name: string; city: { name_he: string; country_code: string } | null }[])
+      .filter((j) => j.city?.country_code === country),
   });
   const owners = useMemo(() => new Set(props.flatMap((p) => p.ownerships.filter((o) => isCurrentOwnership(o)).map((o) => o.party.id))), [props]);
   const mine = useMemo(() => (clients.data ?? []).filter((c) => owners.has(c.id)), [clients.data, owners]);
@@ -91,7 +93,7 @@ export function DocInbox() {
     const m = new Map<string, string>();
     for (const p of props) m.set(`p:${p.id}`, `נכס · ${propertyTitle(p)} · ${p.ownerships.filter((o) => isCurrentOwnership(o)).map((o) => o.party.display_name).join(', ')}`);
     for (const c of mine) m.set(`c:${c.id}`, `לקוח · ${c.display_name}`);
-    for (const j of projects.data ?? []) m.set(`j:${j.id}`, `פרויקט · ${j.name} · ${j.city.name_he}`);
+    for (const j of projects.data ?? []) m.set(`j:${j.id}`, `פרויקט · ${j.name} · ${j.city?.name_he ?? ''}`);
     return m;
   }, [props, mine, projects.data]);
   const allOptions = useMemo(() => [...label].map(([value, l]) => ({ value, label: l })).sort((a, b) => a.label.localeCompare(b.label, 'he')), [label]);
@@ -121,6 +123,12 @@ export function DocInbox() {
   const previews = usePreviews(here);
   const sub = folders.filter((f) => f.split('/').length === (folder ? folder.split('/').length + 1 : 1) && under(f, folder) && f !== folder);
   const suggestion = decision(folder);
+  // Projects of a city named on the path ("אודסה/ארקדיה" → Arcadia, Lucky Land, אודסה), or whose name
+  // is a folder there, come first with a star: a project's name is often in Latin letters (decision 288).
+  const segs = folder.split('/').filter(Boolean).map(norm);
+  const projectHints = (projects.data ?? []).filter((j) => segs.includes(norm(j.name)) || (!!j.city && segs.includes(norm(j.city.name_he))))
+    .sort((x, y) => Number(segs.includes(norm(y.name))) - Number(segs.includes(norm(x.name))))
+    .map((j): Target => ({ kind: 'project', id: j.id }));
   const chosen = target ? fromKey(target) : suggestion.target;
   // The folders already on the chosen card, and its categories (decision 268).
   const destFolders = useQuery({
@@ -261,7 +269,7 @@ export function DocInbox() {
               <Group align="flex-end" gap="xs">
                 <Select style={{ flex: 1 }} label={picked.size ? `שיוך ${picked.size} הקבצים שנבחרו ל…` : `שיוך ${folder ? 'התיקייה' : 'הכול'} (${countIn(folder)} קבצים) ל…`} searchable clearable limit={80}
                   placeholder={suggestion.target ? `${suggestion.sure ? 'זוהה' : 'ניחוש'}: ${label.get(key(suggestion.target)) ?? ''}` : 'לקוח, נכס או פרויקט'}
-                  data={[...new Map([...suggestion.options.map((o) => ({ value: key(o), label: `★ ${label.get(key(o)) ?? ''}` })), ...allOptions].map((o) => [o.value, o])).values()]}
+                  data={[...new Map([...[...suggestion.options, ...projectHints].map((o) => ({ value: key(o), label: `★ ${label.get(key(o)) ?? ''}` })), ...allOptions].map((o) => [o.value, o])).values()]}
                   value={target ?? (suggestion.target ? key(suggestion.target) : null)} onChange={setTarget} />
                 <Button disabled={busy || !chosen || (destFolder === '__new' && !newDest.trim())} loading={busy}
                   onClick={async () => { const to = chosen!; const list = picked.size ? here.filter((d) => picked.has(d.id)) : all.filter((d) => under(dirOf(d), folder));
