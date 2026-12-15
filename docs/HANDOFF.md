@@ -21,7 +21,7 @@
 
 | רכיב | איפה | הערות |
 |---|---|---|
-| מסד נתונים | Supabase, project ref `oqvanprfxsdonzldgtnq` | סכמה `app` (חשופה ב-API). מיגרציות 1–34 הוחלו |
+| מסד נתונים | Supabase, project ref `oqvanprfxsdonzldgtnq` | סכמה `app` (חשופה ב-API). מיגרציות 1–113 הוחלו |
 | ממשק המשרד | https://seethefuture-office.pages.dev | Cloudflare Pages, נבנה אוטומטית מ-`main`. משתנים: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `NODE_VERSION=22` |
 | כניסה | מייל + סיסמה, ואז TOTP חובה לעובדים (aal2) | הרשמה עצמית כבויה. משתמש חדש: admin נותן שורה ב-`app.profiles` ו-`app.user_country_roles` |
 | דרופבוקס של איתי | אפליקציית Dropbox ציבורית (PKCE), App key `b7vd5tnnmgj61op`, redirect `/dropbox` | ה-refresh token והקישור לתיקייה ב-`app.integrations` (admin בלבד) |
@@ -104,7 +104,7 @@
 
 ## 5. מחכה ליוסי
 
-- **אימות העברות מהמייל (החלטה 279):** (1) ליצור OAuth client ב-Google Cloud (Web application, redirect `https://seethefuture-office.pages.dev/gmail`), (2) לשמור `GOOGLE_CLIENT_ID` ו-`GOOGLE_CLIENT_SECRET` בסודות של Edge Functions, (3) לפרוס את `gmail-sync` עם Verify JWT כבוי, (4) להחיל מיגרציה 113, (5) בהגדרות: "חיבור ל-Gmail" עם התיבה שמקבלת את ההודעות של Libra.
+- **אימות העברות מהמייל (החלטה 279):** (1) ליצור OAuth client ב-Google Cloud (Web application, redirect `https://seethefuture-office.pages.dev/gmail`), (2) לשמור `GOOGLE_CLIENT_ID` ו-`GOOGLE_CLIENT_SECRET` בסודות של Edge Functions, (3) בהגדרות: "חיבור ל-Gmail" עם התיבה שמקבלת את ההודעות של Libra.
 
 - **אימות במייל (החלטה 88):** (1) לפרוס את פונקציית ה-Edge `email-code` (הקוד ב-`supabase/functions/email-code/index.ts`,
   Verify JWT דלוק). (2) בתבנית Magic Link להוסיף `{{ .Token }}`. (3) לחבר SMTP ב-Supabase (Authentication → Emails → SMTP),
