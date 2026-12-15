@@ -65,6 +65,10 @@ export function currentLease(p: Property): Lease | undefined {
 // is wrapped in a Unicode isolate so the bidi algorithm keeps it in one piece.
 const iso = (s: string) => `\u2068${s}\u2069`;
 
+// Text pasted from a label above keeps those invisible marks; a name typed into a form must not
+// ("Arcadia" + U+2069 became a second, look-alike building; decision 290).
+export const plainText = (s: string) => s.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+
 // Ukrainian buildings are numbered inside a project ("Lake city", building 2.4).
 // The property's manager and project (decision 211).
 export const currentManager = (p: { management_agreements?: { valid_to: string | null; manager: { id: string; display_name: string } | null }[] }) =>

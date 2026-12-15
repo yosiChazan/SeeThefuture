@@ -12,6 +12,7 @@ test('Greek apartments: building, apartment and floor from the address', () => {
   assert.deepEqual(greekUnit('Feron 13', null), { building: 'Feron 13', unit: 'ללא מספר' });
   assert.deepEqual(greekUnit('Derigny 40A', null), { building: 'Derigny 40a', unit: 'ללא מספר' });
   assert.deepEqual(greekUnit('SONERIOU B', null), { building: 'Soneriou', unit: 'B' });
+  assert.deepEqual(greekUnit('STUDIO IOULIANOU 47', null), { building: 'Ioulianou 47', unit: 'Studio' });
   assert.deepEqual(greekUnit('ARISTOTELOUS', null), { building: 'Aristotelous', unit: 'ללא מספר' });
 });
 

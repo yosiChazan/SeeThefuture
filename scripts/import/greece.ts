@@ -5,6 +5,9 @@
 //   node scripts/import/greece.ts <out-dir>          dry run: writes <out-dir>/choices.json
 //                                                    (first run only) and review.html
 //   node scripts/import/greece.ts <out-dir> --run    writes to the database
+//   ... --only <rec,rec>                             only these Airtable apartments (and their owners
+//                                                    and bills), even if marked NOT ACTIVE: one the
+//                                                    office asked to add (decision 290)
 //
 // <out-dir> holds clients' personal data: keep it outside the repo. choices.json says
 // which Airtable person is which existing party ("match": party id, or null for a new
@@ -24,6 +27,7 @@ import { baseIds, lit, records, requireTokens, sql, type AirRecord } from './lib
 const C = 'GR';
 const CITY = 'Athens';
 const MISSING = 'ללא מספר';
+const NO_ADDRESS = 'כתובת לא ידועה';
 const NOTES_MARK = '— מ-Airtable (יוון) —';
 
 const str = (v: unknown) => (v === null || v === undefined ? '' : Array.isArray(v) ? v.join(', ') : String(v)).trim();
@@ -33,7 +37,8 @@ const title = (s: string) => s.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, a
 // Where an apartment is, from its Airtable "Address" and building.
 //   BODA:      "BODA 1A" → 1A (floor 1), "BODA gf1" → GF1 (floor 0), "BODA BASEMENTS" → floor -1
 //   AKADIMOS:  "2TH FLOOR FRONT" → "2 FRONT" (floor 2), "BASMENT" → "B" (floor -1), "GROUND FLOOR" → "G"
-//   no building: the street is the building; a trailing number joins the street ("Feron 13"),
+//   no building: the street is the building; a leading "STUDIO" is the apartment
+//              ("STUDIO IOULIANOU 47" → building Ioulianou 47, apartment Studio); a trailing number joins the street ("Feron 13"),
 //              a trailing letter is the apartment ("SONERIOU A" → building Soneriou, apartment A)
 export function greekUnit(address: string, building: string | null): { building: string; unit: string; floor?: string } {
   const a = cleanName(address);
@@ -48,6 +53,8 @@ export function greekUnit(address: string, building: string | null): { building:
     const [label, floor] = m[2] ? [m[2], m[2]] : /^BASE?MENT/.test(m[1]) ? ['B', '-1'] : ['G', '0'];
     return { building: title(building), unit: m[3] ? `${label} FRONT` : label, floor };
   }
+  const studio = a.match(/^studio\s+(.+)$/i);
+  if (studio) return { building: greekUnit(studio[1], null).building, unit: 'Studio' };
   const m = a.match(/^(.*?)\s+(\d+[A-Za-z]?|[A-Za-z])$/);
   if (m && /^\d/.test(m[2])) return { building: title(`${m[1]} ${m[2]}`), unit: MISSING };
   if (m) return { building: title(m[1]), unit: m[2].toUpperCase() };
@@ -98,6 +105,9 @@ async function main() {
   const out = process.argv[2];
   if (!out || out.startsWith('--')) throw new Error('usage: greece.ts <out-dir> [--run]');
   const run = process.argv.includes('--run');
+  const onlyAt = process.argv.indexOf('--only');
+  const only = onlyAt > 0 ? new Set((process.argv[onlyAt + 1] ?? '').split(',').filter(Boolean)) : null;
+  if (only && !only.size) throw new Error('--only needs Airtable record ids, comma separated');
   requireTokens();
   mkdirSync(out, { recursive: true });
 
@@ -121,20 +131,28 @@ async function main() {
     const f = r.fields;
     const name = cleanName(str(f.ID));
     if (!name || !ids(f.Owners).length || /\bgeneral\b/i.test(name)) { if (name) skipped.push(`${name}: רשומה כללית של הבניין, לא דירה; לא יובאה`); continue; }
-    if (f['NOT ACTIVE']) { skipped.push(`${name}: מסומנת NOT ACTIVE, לא יובאה (החלטה)`); continue; }
+    if (f['NOT ACTIVE'] && !only?.has(r.id)) { skipped.push(`${name}: מסומנת NOT ACTIVE, לא יובאה (החלטה)`); continue; }
     const owners = [...new Set(ids(f.Owners).flatMap((id) => splitOwner(cleanName(str(person.get(id)?.fields.Name)), knownNames)))].filter(Boolean);
-    const { building, unit: parsed, floor } = greekUnit(str(f.Address) || name, buildingName.get(ids(f.Building)[0]) ?? null);
+    // An "address" in Hebrew is the owner's name, not a street (decision 290): no building known.
+    const { building, unit: parsed, floor } = /\p{Script=Hebrew}/u.test(str(f.Address) || name) && !ids(f.Building).length
+      ? { building: NO_ADDRESS, unit: MISSING, floor: undefined }
+      : greekUnit(str(f.Address) || name, buildingName.get(ids(f.Building)[0]) ?? null);
     let unit = parsed;
     for (let n = 2; used.has(`${building}|${unit}`); n++) unit = `${parsed} ${n}`;
     used.add(`${building}|${unit}`);
     apartments.push({ rec: r, id: stableId('property', `${C}|${building}|${unit}`), building, unit, floor, owners });
   }
 
+  if (only) for (const id of only) if (!apartments.some((a) => a.rec.id === id)) throw new Error(`--only: ${id} is not an apartment in the Greece base`);
+  // With --only, statements are written for those apartments alone; the rest stay in
+  // `apartments` so that names, ids and bills split over several apartments come out the same.
+  const chosen = only ? apartments.filter((a) => only.has(a.rec.id)) : apartments;
+
   // Who is who ------------------------------------------------------------------------
   const choicesPath = join(out, 'choices.json');
   const roleOf = new Map<string, string>();
-  for (const a of apartments) for (const o of a.owners) roleOf.set(o, 'client');
-  for (const p of people) {
+  for (const a of chosen) for (const o of a.owners) roleOf.set(o, 'client');
+  for (const p of only ? [] : people) {
     const n = cleanName(str(p.fields.Name));
     if (!ids(p.fields.TYPE).length && !str(p.fields.TYPE)) continue;
     if (str(p.fields.TYPE).includes('SUPPLIER') && n !== 'STF') roleOf.set(n, /keros/i.test(n) ? 'contact' : /^ira$/i.test(n) ? 'manager' : 'supplier');
@@ -155,7 +173,7 @@ async function main() {
   const count = (k: string, n = 1) => { tally[k] = (tally[k] ?? 0) + n; };
   const cityId = stableId('city', `${C}|${CITY}`);
   st.push(`insert into app.cities (id, country_code, name_he, name_en) values (${lit(cityId)}, 'GR', 'אתונה', 'Athens') on conflict do nothing;`);
-  for (const b of new Set(apartments.map((a) => a.building))) {
+  for (const b of new Set(chosen.map((a) => a.building))) {
     st.push(`insert into app.buildings (id, city_id, name) values (${lit(stableId('building', `${C}|${b}`))}, ${lit(cityId)}, ${lit(b)}) on conflict do nothing;`);
     count('buildings');
   }
@@ -171,7 +189,7 @@ async function main() {
     st.push(`insert into app.external_refs (id, entity_type, entity_id, source, external_key) values (${lit(stableId('ref', `airtable|party|${n}`))}, 'party', ${lit(id)}, 'airtable', ${lit(n)}) on conflict do nothing;`);
   }
   const review: string[][] = [];
-  for (const a of apartments) {
+  for (const a of chosen) {
     const f = a.rec.fields;
     const sold = /^sale?d/i.test(str(f['Status ']));
     const sqm = typeof f['APARTMENT SQM'] === 'string' && /^\d+(\.\d+)?$/.test(f['APARTMENT SQM']) ? Number(f['APARTMENT SQM'])
@@ -209,7 +227,7 @@ async function main() {
   for (const l of leases) {
     const f = l.fields;
     const apt = aptByRec.get(ids(f.Property)[0]);
-    if (!apt || ids(f['rent to']).length || !f['Start date']) continue;
+    if (!apt || (only && !only.has(apt.rec.id)) || ids(f['rent to']).length || !f['Start date']) continue;
     const rent = Number(str(f['Monthly rebt']).match(/\d+(\.\d+)?/)?.[0] ?? '');
     st.push(`insert into app.leases (id, property_id, start_date, end_date, rent_amount, rent_currency, notes) values (${lit(stableId('lease', `${apt.id}|${str(f['Start date'])}|`))}, ${lit(apt.id)},
       ${lit(str(f['Start date']))}, ${lit(str(f['End date ']))}, ${rent || 'null'}, ${rent ? "'EUR'" : 'null'}, ${lit(`Airtable: ${str(f['Monthly rebt'])}`)}) on conflict do nothing;`);
@@ -228,6 +246,7 @@ async function main() {
     const onInactive = missing.some((id) => props.find((p) => p.id === id)?.fields['NOT ACTIVE']);
     const why = !amount ? 'בלי סכום' : !date ? 'בלי תאריך' : !apts.length ? 'בלי דירה'
       : onInactive ? 'על דירה שלא יובאה (NOT ACTIVE)' : missing.length ? 'על רשומה כללית של בניין' : null;
+    if (only && !apts.some((id) => only.has(id))) continue;
     if (why) { billsOut[why] = (billsOut[why] ?? 0) + 1; continue; }
     const type = str(f['סוג']);
     const kind = KIND[type] ?? 'other';
