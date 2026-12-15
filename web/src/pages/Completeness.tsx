@@ -178,7 +178,10 @@ export function Completeness() {
     <Stack>
       <Group justify="space-between">
         <Title order={2}>השלמת פרטים</Title>
-        <Button leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>נושא חדש</Button>
+        <Group gap="xs">
+          <Button variant="light" component={Link} to="/tax-ids">מספרי מס מהמסמכים</Button>
+          <Button leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>נושא חדש</Button>
+        </Group>
       </Group>
       {adding && (
         <NewTopic onClose={() => { setAdding(false); setMany({ g: 'manual', check: null }); }} lists={lists} />

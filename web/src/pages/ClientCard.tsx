@@ -25,6 +25,7 @@ import { supabase } from '../lib/supabase';
 import { ACCOUNT_KIND_HE, COUNTRY_HE, amountLabel, currentLease, date, isCurrentOwnership, money, propertyTitle } from '../lib/format';
 import { setClientRole, useAccountEntries, useClient, useClientAccounts, useClientProperties, useIdentity, usePartyLinks, isFormerClient } from '../lib/queries';
 import { validIsraeliId } from '../lib/idnumber';
+import { sortTaxIds, TAX_ID_NAME } from '../lib/taxIds';
 import { Phones } from '../components/Phone';
 import { PropertyAnchor } from '../components/PropertyAnchor';
 import { CityLink, PartyLink } from '../components/EntityLinks';
@@ -131,7 +132,10 @@ export function ClientCard() {
                   </div>
                 )}
                 <div><Text size="xs" c="dimmed">מספר דרכון</Text><Text size="sm" dir="ltr" ta="right">{identity.data?.passport_number ?? '—'}</Text></div>
-                <div><Text size="xs" c="dimmed">מספר מס</Text><Text size="sm">{c.tax_id ?? '—'}</Text></div>
+                {/* Tax numbers per country (decision 287). */}
+                {c.tax_ids?.length ? sortTaxIds(c.tax_ids).map((t) => (
+                  <div key={t.country_code}><Text size="xs" c="dimmed">מספר מס · {COUNTRY_HE[t.country_code]} ({TAX_ID_NAME[t.country_code]})</Text><Text size="sm" dir="ltr" ta="right">{t.tax_id}</Text></div>
+                )) : <div><Text size="xs" c="dimmed">מספר מס</Text><Text size="sm">—</Text></div>}
                 <div><Text size="xs" c="dimmed">כתובת</Text><Text size="sm">{c.address ?? '—'}</Text></div>
                 <div><Text size="xs" c="dimmed">הגיע דרך</Text><Text size="sm" component="div"><PartyLink party={c.referred_by} /></Text></div>
               </SimpleGrid>

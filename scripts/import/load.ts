@@ -74,11 +74,14 @@ export function buildSql(st: StagingFile): string {
     })));
 
   // Parties -------------------------------------------------------------------
-  out.push(insert('parties', ['id', 'kind', 'display_name', 'email', 'phone', 'tax_id', 'address', 'notes'],
-    st.parties.map((p) => [partyId(p.key), p.kind, p.name, p.emails[0], p.phones[0], p.taxId, p.address,
+  out.push(insert('parties', ['id', 'kind', 'display_name', 'email', 'phone', 'address', 'notes'],
+    st.parties.map((p) => [partyId(p.key), p.kind, p.name, p.emails[0], p.phones[0], p.address,
       [p.emails.length > 1 ? `Other emails: ${p.emails.slice(1).join(', ')}` : '',
         p.phones.length > 1 ? `Other phones: ${p.phones.slice(1).join(', ')}` : '',
         p.referral ? `Referral: ${p.referral}` : ''].filter(Boolean).join('\n')])));
+  // Tax numbers come only from the Ukraine export ("VAT NUMBER"), so they are Ukrainian (decision 287).
+  out.push(insert('party_tax_ids', ['party_id', 'country_code', 'tax_id'],
+    st.parties.filter((p) => p.taxId?.trim()).map((p) => [partyId(p.key), 'UA', p.taxId!.trim()]), 'party_id, country_code'));
   const roleRows = st.parties.flatMap((p) => p.roles.map((r) => [partyId(p.key), r]));
   if (roleRows.length) {
     out.push(`insert into app.party_roles (party_id, role) values\n${roleRows.map((r) => `  (${r.map(lit).join(', ')})`).join(',\n')}\non conflict do nothing;\n`);

@@ -21,7 +21,7 @@
 
 | רכיב | איפה | הערות |
 |---|---|---|
-| מסד נתונים | Supabase, project ref `oqvanprfxsdonzldgtnq` | סכמה `app` (חשופה ב-API). מיגרציות 1–114 הוחלו (117: מסמכי פרויקט, ממתינה) |
+| מסד נתונים | Supabase, project ref `oqvanprfxsdonzldgtnq` | סכמה `app` (חשופה ב-API). מיגרציות עד 119 הוחלו (וגם 120: מספרי מס לפי מדינה) |
 | ממשק המשרד | https://seethefuture-office.pages.dev | Cloudflare Pages, נבנה אוטומטית מ-`main`. משתנים: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `NODE_VERSION=22` |
 | כניסה | מייל + סיסמה, ואז TOTP חובה לעובדים (aal2) | הרשמה עצמית כבויה. משתמש חדש: admin נותן שורה ב-`app.profiles` ו-`app.user_country_roles` |
 | דרופבוקס של איתי | אפליקציית Dropbox ציבורית (PKCE), App key `b7vd5tnnmgj61op`, redirect `/dropbox` | ה-refresh token והקישור לתיקייה ב-`app.integrations` (admin בלבד) |
@@ -72,6 +72,7 @@
 - **שיוך מהתיבה לפרויקט (החלטה 288):** ב-`pages/DocInbox.tsx` היעד יכול להיות פרויקט (`j:<id>`); קטגוריות `PROJECT_DOC_TYPES`, בלי תיקיות.
 - **שמות הם קישורים (החלטה 285):** `components/EntityLinks.tsx` (`PartyLink`, `OwnerLinks`, `CityLink`, `ProjectLink`); כל הכתובות נבנות שם.
 - **נקודה אדומה ברומניה (החלטה 286):** `red_dot` ב-`app.properties` (מיגרציה 118, רק RO, עם מילוי 34 הדירות האדומות); `components/RedDot.tsx`.
+- **מספרי מס לפי מדינה (החלטה 287):** `app.party_tax_ids` (מיגרציה 120, במקום `parties.tax_id`); `web/src/lib/taxIds.ts` (עם בדיקות), בטופס הלקוח ובכרטיס. מילוי מהמסמכים בעזרת AI (החלטה 288): `pages/TaxIdsFromDocs.tsx`, `lib/taxFromDocs.ts`.
 - **שנת בנייה ושיפוץ (החלטה 281):** `year_built`, `renovated`, `renovation_notes` ב-`app.properties` (מיגרציה 115); השדות ב-`components/PropertyAge.tsx`.
 - **הגדרות (admin):** חיבור לדרופבוקס ומשיכת הקבצים של איתי; איפוס הדוחות של איתי (סיבה + קוד במייל
   + TOTP + הקלדת "איפוס").

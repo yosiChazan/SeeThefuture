@@ -1514,6 +1514,40 @@ exception when check_violation then raise notice 'ok - a red dot is for Romania 
 end $$;
 update app.properties set red_dot = null where id = '30000000-0000-0000-0000-000000000002';
 
+-- Tax numbers per country (decision 287) --------------------------------
+
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+insert into app.party_tax_ids (party_id, country_code, tax_id) values
+  ('10000000-0000-0000-0000-000000000001', 'RO', '12345678'),
+  ('10000000-0000-0000-0000-000000000001', 'UA', '2970000000');
+select pg_temp.check((select count(*) from app.party_tax_ids) = 2, 'an editor adds a client''s tax numbers, one per country');
+do $$ begin
+  insert into app.party_tax_ids (party_id, country_code, tax_id) values ('10000000-0000-0000-0000-000000000001', 'RO', '999');
+  raise exception 'FAILED: a second tax number for the same country';
+exception when unique_violation then raise notice 'ok - one tax number per client and country';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+select pg_temp.check((select count(*) from app.party_tax_ids) = 2, 'management sees tax numbers');
+do $$ begin
+  insert into app.party_tax_ids (party_id, country_code, tax_id) values ('10000000-0000-0000-0000-000000000002', 'GR', '123456789');
+  raise exception 'FAILED: staff without edit rights wrote a tax number';
+exception when insufficient_privilege then raise notice 'ok - writing a tax number needs edit rights';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b', 'aal1');
+select pg_temp.check((select count(*) from app.party_tax_ids) = 0, 'staff without TOTP see no tax numbers');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d', 'aal1');
+select pg_temp.check((select count(*) from app.party_tax_ids) = 2, 'a client sees their own tax numbers');
+reset role;
+insert into app.party_tax_ids (party_id, country_code, tax_id) values ('10000000-0000-0000-0000-000000000002', 'GR', '123456789');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d', 'aal1');
+select pg_temp.check((select count(*) from app.party_tax_ids where party_id <> '10000000-0000-0000-0000-000000000001') = 0, 'a client does not see another client''s tax numbers');
+reset role;
+select pg_temp.check((select count(*) from app.audit_log where table_name = 'party_tax_ids') >= 3, 'tax number changes are audited');
+delete from app.party_tax_ids;
+
 -- Audit -----------------------------------------------------------------
 
 select pg_temp.check(
