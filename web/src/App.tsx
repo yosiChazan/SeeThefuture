@@ -4,6 +4,7 @@ import { Layout } from './components/Layout';
 import { ClientCard } from './pages/ClientCard';
 import { People } from './pages/People';
 import { Completeness } from './pages/Completeness';
+import { TaxIdsFromDocs } from './pages/TaxIdsFromDocs';
 import { Stats } from './pages/Stats';
 import { CashBoxes } from './pages/CashBoxes';
 import { Tasks } from './pages/Tasks';
@@ -43,6 +44,7 @@ export function App() {
             <Route path="contacts" element={<People />} />
             <Route path="contacts/:id" element={<ClientCard />} />
             <Route path="completeness" element={<Completeness />} />
+            <Route path="tax-ids" element={<TaxIdsFromDocs />} />
             <Route path="stats" element={<Stats />} />
             <Route path="cash" element={<CashBoxes />} />
             <Route path="tasks" element={<Tasks />} />
