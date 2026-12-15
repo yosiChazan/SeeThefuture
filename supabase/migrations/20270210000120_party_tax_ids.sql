@@ -26,4 +26,6 @@ create trigger audit after insert or update or delete on app.party_tax_ids
 -- The single number so far came from the Ukraine Airtable ("VAT NUMBER", 10 digits): Ukraine.
 insert into app.party_tax_ids (party_id, country_code, tax_id)
   select id, 'UA', trim(tax_id) from app.parties where length(trim(coalesce(tax_id, ''))) >= 3;
-alter table app.parties drop column tax_id;
+-- parties.tax_id stays for now, unused by the app, so the site keeps working until this branch
+-- is deployed; a later migration drops it.
+comment on column app.parties.tax_id is 'Replaced by app.party_tax_ids (decision 287); drop later.';
