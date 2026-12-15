@@ -11,7 +11,7 @@ import { must, supabase } from '../lib/supabase';
 import type { Country } from '../lib/types';
 import { inViewer, viewerUrl } from '../lib/viewer';
 import { isSheet, SheetPreview } from './SheetPreview';
-import { DocumentAiButton } from './DocumentAi';
+import { DocumentAiButton, SUMMARY_COLUMN, type SummaryRef } from './DocumentAi';
 import { allFolders, FolderView, makeFolder, MarkBox, MarkedActions, toClassify, ToClassifyBadge, useCardFolders } from './FileFolders';
 import { docTypeOptions, groupOf, isSensitive, typeInGroup, typeLabel, type FileGroup } from '../lib/fileGroups';
 import { useFileGroups } from '../lib/fileCategories';
@@ -23,7 +23,7 @@ import { docTypeFor, folderGroup, foldersOf, pathKey, skipReason, VIDEO } from '
 // show at once; a purchase document is sensitive, so it previews only when opened, and
 // every opening is logged (as for any document).
 
-interface Doc { id: string; doc_type: string; storage_path: string; sensitive: boolean; file_name: string | null; uploaded_at: string; folder?: string | null }
+interface Doc { id: string; doc_type: string; storage_path: string; sensitive: boolean; file_name: string | null; uploaded_at: string; folder?: string | null; summary?: SummaryRef }
 
 const isImage = (d: Doc) => /\.(jpe?g|png|webp|gif|heic)$/i.test(d.file_name ?? d.storage_path);
 const isVideo = (d: Doc) => VIDEO.test(d.file_name ?? d.storage_path);
@@ -92,7 +92,7 @@ export function PropertyFiles({ propertyId, country }: { propertyId: string; cou
   const key = ['documents', 'property', propertyId];
   const docs = useQuery({
     queryKey: key,
-    queryFn: async () => must(await supabase.from('documents').select('id, doc_type, storage_path, sensitive, file_name, uploaded_at, folder')
+    queryFn: async () => must(await supabase.from('documents').select(`id, doc_type, storage_path, sensitive, file_name, uploaded_at, folder, ${SUMMARY_COLUMN}`)
       .eq('entity_type', 'property').eq('entity_id', propertyId).order('uploaded_at')) as Doc[],
   });
   const [tab, setTab] = useState<string>('purchase');

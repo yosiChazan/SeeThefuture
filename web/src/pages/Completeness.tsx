@@ -16,7 +16,7 @@ import { useBatches } from '../lib/intake';
 import { idNumberOf, setClientRole, useClients, useContacts, usePartyLinks, useProperties } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 import { documentLink } from '../lib/viewer';
-import { DocumentAiButton } from '../components/DocumentAi';
+import { DocumentAiButton, SUMMARY_COLUMN } from '../components/DocumentAi';
 
 const DOC_TYPES = [
   { value: 'passport', label: 'דרכון' }, { value: 'id_card', label: 'תעודת זהות וספח' }, { value: 'poa', label: 'ייפוי כוח' },
@@ -42,7 +42,7 @@ function useExtra() {
     queryKey: ['completeness-extra'],
     queryFn: async () => {
       const [docs, deals, managers, rents, dismissed] = await Promise.all([
-        readAll<Doc>((a, b) => supabase.from('documents').select('id, entity_type, entity_id, doc_type, file_name, storage_path').order('id').range(a, b)),
+        readAll<Doc>((a, b) => supabase.from('documents').select(`id, entity_type, entity_id, doc_type, file_name, storage_path, ${SUMMARY_COLUMN}`).order('id').range(a, b)),
         readAll<{ property_id: string; client_party_id: string; total_price: number | null; price_currency: string | null; signed_on: string | null }>((a, b) =>
           supabase.from('deals').select('property_id, client_party_id, total_price, price_currency, signed_on').order('id').range(a, b)),
         readAll<{ property_id: string; manager: { id: string; display_name: string } }>((a, b) =>
