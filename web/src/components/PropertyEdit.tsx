@@ -5,7 +5,7 @@ import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useState } from 'react';
-import { statusOptions, ROOMS_OPTIONS } from '../lib/format';
+import { plainText, statusOptions, ROOMS_OPTIONS } from '../lib/format';
 import { useClients } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 import type { PropertyStatus } from '../lib/types';
@@ -79,14 +79,14 @@ export function PropertyEdit({ p, onClose }: { p: Editable; onClose: () => void 
             setB(nb ? { name: nb.name, address: nb.address ?? '' } : { name: '', address: '' });
           }} />
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
-          <TextInput label={isNew ? 'שם הבניין החדש' : 'שם הבניין'} required value={b.name} onChange={(e) => setB({ ...b, name: e.currentTarget.value })} />
+          <TextInput label={isNew ? 'שם הבניין החדש' : 'שם הבניין'} required value={b.name} onChange={(e) => setB({ ...b, name: plainText(e.currentTarget.value) })} />
           <TextInput label="כתובת הבניין" value={b.address} onChange={(e) => setB({ ...b, address: e.currentTarget.value })} />
         </SimpleGrid>
         {buildingChanged && others > 0 && (
           <Alert color="yellow" p="xs">שינוי שם או כתובת של הבניין ישנה אותם גם אצל {others} דירות נוספות בבניין. אם רק הדירה הזו בבניין אחר: בוחרים בניין אחר או "בניין חדש".</Alert>
         )}
         <SimpleGrid cols={{ base: 2, sm: p.country_code === 'GE' ? 5 : 4 }}>
-          <TextInput label="מספר דירה" required value={v.unit_no} onChange={(e) => setV({ ...v, unit_no: e.currentTarget.value })} />
+          <TextInput label="מספר דירה" required value={v.unit_no} onChange={(e) => setV({ ...v, unit_no: plainText(e.currentTarget.value) })} />
           <TextInput label="קומה" value={v.floor} onChange={(e) => setV({ ...v, floor: e.currentTarget.value })} />
           <NumberInput label='שטח (מ"ר)' min={0} value={v.sqm} onChange={(x) => setV({ ...v, sqm: x === '' ? '' : Number(x) })} />
           {p.country_code === 'GE' && <Select label="חדרים" clearable placeholder="לא ידוע" data={ROOMS_OPTIONS} value={v.rooms} onChange={(x) => setV({ ...v, rooms: x })} />}

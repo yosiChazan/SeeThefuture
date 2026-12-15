@@ -7,7 +7,7 @@ import dayjs from 'dayjs';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAccess } from '../lib/access';
-import { COUNTRY_HE, statusOptions, ROOMS_OPTIONS } from '../lib/format';
+import { COUNTRY_HE, plainText, statusOptions, ROOMS_OPTIONS } from '../lib/format';
 import { useClients } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 import type { Country, PropertyStatus } from '../lib/types';
@@ -102,12 +102,12 @@ export function PropertyForm({ ownerId, onClose }: { ownerId?: string; onClose: 
         </SimpleGrid>
         {isNew && (
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
-            <TextInput label="שם הבניין" required value={building.name} onChange={(e) => setBuilding({ ...building, name: e.currentTarget.value })} />
+            <TextInput label="שם הבניין" required value={building.name} onChange={(e) => setBuilding({ ...building, name: plainText(e.currentTarget.value) })} />
             <TextInput label="כתובת" value={building.address} onChange={(e) => setBuilding({ ...building, address: e.currentTarget.value })} />
           </SimpleGrid>
         )}
         <SimpleGrid cols={{ base: 2, sm: country === 'GE' ? 5 : 4 }}>
-          <TextInput label="מספר דירה" required value={v.unit_no} onChange={(e) => setV({ ...v, unit_no: e.currentTarget.value })} />
+          <TextInput label="מספר דירה" required value={v.unit_no} onChange={(e) => setV({ ...v, unit_no: plainText(e.currentTarget.value) })} />
           <TextInput label="קומה" value={v.floor} onChange={(e) => setV({ ...v, floor: e.currentTarget.value })} />
           <NumberInput label='שטח (מ"ר)' min={0} value={v.sqm} onChange={(x) => setV({ ...v, sqm: x === '' ? '' : Number(x) })} />
           {country === 'GE' && <Select label="חדרים" clearable placeholder="לא ידוע" data={ROOMS_OPTIONS} value={v.rooms} onChange={(x) => setV({ ...v, rooms: x })} />}

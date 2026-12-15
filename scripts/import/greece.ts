@@ -27,6 +27,7 @@ import { baseIds, lit, records, requireTokens, sql, type AirRecord } from './lib
 const C = 'GR';
 const CITY = 'Athens';
 const MISSING = 'ללא מספר';
+const NO_ADDRESS = 'כתובת לא ידועה';
 const NOTES_MARK = '— מ-Airtable (יוון) —';
 
 const str = (v: unknown) => (v === null || v === undefined ? '' : Array.isArray(v) ? v.join(', ') : String(v)).trim();
@@ -132,7 +133,10 @@ async function main() {
     if (!name || !ids(f.Owners).length || /\bgeneral\b/i.test(name)) { if (name) skipped.push(`${name}: רשומה כללית של הבניין, לא דירה; לא יובאה`); continue; }
     if (f['NOT ACTIVE'] && !only?.has(r.id)) { skipped.push(`${name}: מסומנת NOT ACTIVE, לא יובאה (החלטה)`); continue; }
     const owners = [...new Set(ids(f.Owners).flatMap((id) => splitOwner(cleanName(str(person.get(id)?.fields.Name)), knownNames)))].filter(Boolean);
-    const { building, unit: parsed, floor } = greekUnit(str(f.Address) || name, buildingName.get(ids(f.Building)[0]) ?? null);
+    // An "address" in Hebrew is the owner's name, not a street (decision 290): no building known.
+    const { building, unit: parsed, floor } = /\p{Script=Hebrew}/u.test(str(f.Address) || name) && !ids(f.Building).length
+      ? { building: NO_ADDRESS, unit: MISSING, floor: undefined }
+      : greekUnit(str(f.Address) || name, buildingName.get(ids(f.Building)[0]) ?? null);
     let unit = parsed;
     for (let n = 2; used.has(`${building}|${unit}`); n++) unit = `${parsed} ${n}`;
     used.add(`${building}|${unit}`);
