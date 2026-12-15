@@ -12,14 +12,15 @@ import { useMe, useStaff } from './ManualTopics';
 
 // Notes on a card (decision 239): sticky notes of the office on an apartment or a client, each
 // with who wrote it and when; pinned ones first, then the newest. Only staff see them.
-type Color = 'yellow' | 'blue' | 'green' | 'pink' | 'gray';
-const COLORS: Record<Color, string> = { yellow: '#fff3bf', blue: '#d0ebff', green: '#d3f9d8', pink: '#ffdeeb', gray: '#f1f3f5' };
+export type NoteColor = 'yellow' | 'blue' | 'green' | 'pink' | 'gray';
+type Color = NoteColor;
+export const NOTE_COLORS: Record<Color, string> = { yellow: '#fff3bf', blue: '#d0ebff', green: '#d3f9d8', pink: '#ffdeeb', gray: '#f1f3f5' };
 interface Note { id: string; body: string; color: Color; pinned: boolean; created_by: string; created_at: string; updated_at: string | null }
 
 function ColorPick({ value, onChange }: { value: Color; onChange: (c: Color) => void }) {
-  return <Group gap={4}>{(Object.keys(COLORS) as Color[]).map((c) => (
+  return <Group gap={4}>{(Object.keys(NOTE_COLORS) as Color[]).map((c) => (
     <Box key={c} w={18} h={18} onClick={() => onChange(c)} aria-label={c}
-      style={{ background: COLORS[c], borderRadius: 4, cursor: 'pointer', border: value === c ? '2px solid var(--mantine-color-dark-4)' : '1px solid var(--mantine-color-gray-4)' }} />
+      style={{ background: NOTE_COLORS[c], borderRadius: 4, cursor: 'pointer', border: value === c ? '2px solid var(--mantine-color-dark-4)' : '1px solid var(--mantine-color-gray-4)' }} />
   ))}</Group>;
 }
 
@@ -61,7 +62,7 @@ export function Notes({ entityType, entityId, country }: { entityType: 'property
   });
 
   const editor = draft && (
-    <Paper p="sm" radius="md" style={{ background: COLORS[draft.color] }}>
+    <Paper p="sm" radius="md" style={{ background: NOTE_COLORS[draft.color] }}>
       <Stack gap={6}>
         <Textarea autosize minRows={3} maxRows={12} placeholder="כתבו פתק…" value={draft.body} data-autofocus variant="unstyled"
           onChange={(e) => setDraft({ ...draft, body: e.currentTarget.value })}
@@ -86,7 +87,7 @@ export function Notes({ entityType, entityId, country }: { entityType: 'property
       <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="sm">
         {draft && !draft.id && editor}
         {(q.data ?? []).map((n) => draft?.id === n.id ? <Box key={n.id}>{editor}</Box> : (
-          <Paper key={n.id} p="sm" radius="md" shadow="xs" style={{ background: COLORS[n.color] ?? COLORS.yellow, display: 'flex', flexDirection: 'column' }}>
+          <Paper key={n.id} p="sm" radius="md" shadow="xs" style={{ background: NOTE_COLORS[n.color] ?? NOTE_COLORS.yellow, display: 'flex', flexDirection: 'column' }}>
             <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', flex: 1 }} dir="auto">{n.body}</Text>
             <Group justify="space-between" mt={8} gap={4} wrap="nowrap">
               <Text size="xs" c="dimmed">{name(n.created_by)}{name(n.created_by) ? ' · ' : ''}{dayjs(n.created_at).format('DD.MM.YYYY')}{n.updated_at ? ' · נערך' : ''}</Text>
