@@ -10,7 +10,6 @@ import { SplitNames } from '../components/SplitNames';
 import { WhatsAppSettings } from '../components/WhatsAppSettings';
 import { AiGuidesSettings } from '../components/AiGuidesSettings';
 import { AiUsage } from '../components/AiUsage';
-import { GmailSettings } from '../components/GmailSettings';
 import { DropboxSettings } from '../components/DropboxSettings';
 import { useAccess } from '../lib/access';
 
@@ -42,7 +41,6 @@ export function Settings() {
         </Tabs.List>
         <Tabs.Panel value="connections"><Stack>
           <WhatsAppSettings />
-          <GmailSettings />
           <DropboxSettings />
         </Stack></Tabs.Panel>
         <Tabs.Panel value="ai"><Stack>

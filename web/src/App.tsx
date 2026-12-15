@@ -20,7 +20,6 @@ import { PropertiesHub } from './pages/PropertiesHub';
 import { ProjectCard } from './pages/ProjectCard';
 import { PropertyCard } from './pages/PropertyCard';
 import { DropboxCallback } from './pages/DropboxCallback';
-import { GmailCallback } from './pages/GmailCallback';
 import { Settings } from './pages/Settings';
 import { Users } from './pages/Users';
 import { Privacy } from './pages/Privacy';
@@ -57,7 +56,6 @@ export function App() {
             <Route path="settings" element={<Settings />} />
             <Route path="users" element={<Users />} />
             <Route path="dropbox" element={<DropboxCallback />} />
-            <Route path="gmail" element={<GmailCallback />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
