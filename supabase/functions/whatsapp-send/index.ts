@@ -7,6 +7,8 @@
 //   { conversation_id, document: { base64, file_name, caption? } } → a file (a client's statement, decision 208),
 //   { conversation_id, image: { base64, mime, caption? }, reply_to? } → a picture pasted in the typing bar (decision 235),
 //                                                       kept in the chat's storage and sent within the 24 hours
+//   { conversation_id, reaction: { message_id, emoji } } → an emoji on a message (decision 289), its WhatsApp id;
+//                                                       an empty emoji takes ours off. Within the 24 hours, like a text
 // Staff who completed their second step only. The message is written to app.messages with who
 // sent it; its delivery (sent, delivered, read, failed) arrives later at whatsapp-webhook.
 // Secrets: directly, none of its own (the token is in app.whatsapp_secret); through Dualhook
@@ -102,6 +104,32 @@ Deno.serve(async (req) => {
   const { data: conv } = await admin.from('conversations').select('id, wa_phone').eq('id', String(b.conversation_id ?? '')).maybeSingle();
   if (!conv) return reply(404, { error: 'no such chat' });
   const to = conv.wa_phone.replace(/\D/g, '');
+
+  // An emoji on a message (decision 289), as in WhatsApp: one of ours per message; a new one replaces
+  // it and an empty one removes it. Kept as a 'reaction' message, shown on the message it reacts to,
+  // the same as a client's (decision 205). Not an answer: the chat stays with whoever has it.
+  if (b.reaction) {
+    const target = String(b.reaction.message_id ?? '');
+    const emoji = String(b.reaction.emoji ?? '').trim();
+    if (!target || target.startsWith('import:')) return reply(400, { error: 'אי אפשר להגיב להודעה הזו' });
+    if ([...emoji].length > 8) return reply(400, { error: 'תגובה היא אימוג\'י אחד' });
+    const { data: on } = await admin.from('messages').select('id').eq('conversation_id', conv.id).eq('wa_message_id', target).maybeSingle();
+    if (!on) return reply(404, { error: 'no such message in this chat' });
+    const r = await fetch(`${GRAPH()}/${acct.phone_number_id}/messages`, {
+      method: 'POST', headers: auth, body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'reaction', reaction: { message_id: target, emoji } }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.messages?.[0]?.id) {
+      const err = j.error ?? {};
+      return reply(422, { error: hebrew(err.code ?? err.error_data?.code, err.error_data?.details ?? err.message ?? 'התגובה לא נשלחה') });
+    }
+    const now = new Date().toISOString();
+    const { data: msg, error } = await admin.from('messages').insert({
+      conversation_id: conv.id, direction: 'out', body: emoji ? `${emoji} (תגובה להודעה)` : null, kind: 'reaction', origin: 'api', status: 'sent',
+      wa_message_id: j.messages[0].id, sent_by: me.user.id, created_at: now, wa_timestamp: now, reply_to: target,
+    }).select('id').single();
+    return reply(200, { ok: true, id: msg?.id, error: error?.message });
+  }
 
   let payload: Record<string, unknown>, body: string | null, kind: string;
   let mediaPath: string | null = null, fileName: string | null = null;

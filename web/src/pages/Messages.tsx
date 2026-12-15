@@ -1,6 +1,6 @@
-import { ActionIcon, Alert, Anchor, Avatar, Badge, Box, Button, Checkbox, Group, MultiSelect, Image, Menu, Modal, ScrollArea, Select, Stack, Text, Textarea, TextInput, Title, Tooltip, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Alert, Anchor, Avatar, Badge, Box, Button, Checkbox, Group, MultiSelect, Image, Menu, Modal, Popover, ScrollArea, Select, Stack, Text, Textarea, TextInput, Title, Tooltip, UnstyledButton } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconAlertCircle, IconArrowBackUp, IconArrowRight, IconRobot, IconBrandWhatsapp, IconCheck, IconChecks, IconDeviceMobile, IconDotsVertical, IconExternalLink, IconFileText, IconMicrophone, IconSearch, IconSend, IconTemplate, IconX } from '@tabler/icons-react';
+import { IconAlertCircle, IconArrowBackUp, IconArrowRight, IconRobot, IconBrandWhatsapp, IconCheck, IconChecks, IconDeviceMobile, IconDotsVertical, IconExternalLink, IconFileText, IconMicrophone, IconMoodSmile, IconSearch, IconSend, IconTemplate, IconX } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -46,6 +46,8 @@ const WA = {
 const DOODLE = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Cg fill='none' stroke='%23d6cfc4' stroke-width='1.2' opacity='.55'%3E%3Ccircle cx='14' cy='14' r='5'/%3E%3Cpath d='M48 10l6 6m0-6l-6 6'/%3E%3Crect x='30' y='44' width='10' height='8' rx='2'/%3E%3Cpath d='M62 56c4-4 8 0 4 4s-8 0-4-4z'/%3E%3Cpath d='M8 60h10M13 55v10'/%3E%3C/g%3E%3C/svg%3E")`;
 const STATUS_HE = { open: 'פתוחה', waiting: 'ממתינה ללקוח', closed: 'סגורה' } as const;
 const WINDOW_MS = 24 * 3600 * 1000;
+// WhatsApp's quick reactions (decision 289).
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 const hhmm = (s: string) => new Date(s).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
 function listTime(s: string | null) {
@@ -236,6 +238,23 @@ export function Messages() {
     }
     return { bubbles: messages.filter((m) => m.kind !== 'reaction'), reactions: on };
   }, [messages, byWa]);
+  // Our emoji on a message (decision 289): the six of WhatsApp's quick row, sent through whatsapp-send.
+  // Picking the one already there takes it off, as in WhatsApp.
+  const [reactingOn, setReactingOn] = useState<string | null>(null);
+  async function react(m: Message, emoji: string) {
+    if (!current || !m.wa_message_id) return;
+    const next = reactions.get(m.id)?.get('out') === emoji ? '' : emoji;
+    setReactingOn(null);
+    const { error } = await supabase.functions.invoke('whatsapp-send', { body: { conversation_id: current.id, reaction: { message_id: m.wa_message_id, emoji: next } } });
+    if (error) {
+      let msg = error.message;
+      try { msg = (await (error as { context?: Response }).context?.json())?.error ?? msg; } catch { /* keep */ }
+      notifications.show({ color: 'red', message: msg });
+      return;
+    }
+    qc.invalidateQueries({ queryKey: ['messages', current.id] });
+    qc.invalidateQueries({ queryKey: ['messages-recent'] });
+  }
   const [quoting, setQuoting] = useState<Message | null>(null);
   useEffect(() => setQuoting(null), [current?.id]);
   const jumpTo = (id: string) => { const el = viewport.current?.querySelector<HTMLElement>(`[data-msg="${id}"]`); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.animate([{ background: '#fff3bf' }, { background: 'transparent' }], { duration: 1500 }); } };
@@ -453,7 +472,7 @@ export function Messages() {
                 </Group>
               ) : null}
               {/* The quote button shows on hovering a message; Emoji: Noto Color Emoji for everyone (main.tsx, decision 196). */}
-              <style>{`.wa-row .wa-reply{opacity:0;transition:opacity .15s}.wa-row:hover .wa-reply{opacity:1}@media (hover:none){.wa-row .wa-reply{opacity:.7}}`}</style>
+              <style>{`.wa-row .wa-reply{opacity:0;transition:opacity .15s}.wa-row:hover .wa-reply,.wa-row .wa-reply[data-open]{opacity:1}@media (hover:none){.wa-row .wa-reply{opacity:.7}}`}</style>
               <ScrollArea className="wa-chat" viewportRef={viewport} onScrollPositionChange={() => { const v = viewport.current; if (v) atEnd.current = v.scrollHeight - v.scrollTop - v.clientHeight < 80; }}
                 style={{ flex: 1, backgroundColor: WA.chatBg, backgroundImage: DOODLE }}>
                 <Stack gap={2} px={{ base: 'sm', sm: 60 }} py="md">
@@ -502,6 +521,21 @@ export function Messages() {
                               <Box pos="absolute" bottom={-12} style={{ insetInlineStart: 8, background: '#fff', borderRadius: 12, padding: '0 5px', boxShadow: '0 1px 2px rgba(11,20,26,.2)', fontSize: 14, lineHeight: '20px' }}>{reacted.join(' ')}</Box>
                             )}
                           </Box>
+                          {connected && windowOpen && m.wa_message_id && !m.wa_message_id.startsWith('import:') && !m.deleted_at && (
+                            <Popover opened={reactingOn === m.id} onChange={(o) => setReactingOn(o ? m.id : null)} position="top" withArrow shadow="md" radius="xl">
+                              <Popover.Target>
+                                <ActionIcon className="wa-reply" data-open={reactingOn === m.id || undefined} style={{ order: out ? -1 : 1 }} size="sm" radius="xl" variant="white" color="gray"
+                                  onClick={() => setReactingOn(reactingOn === m.id ? null : m.id)} aria-label="תגובה באימוג'י" title="תגובה באימוג'י">
+                                  <IconMoodSmile size={14} /></ActionIcon>
+                              </Popover.Target>
+                              <Popover.Dropdown p={4}>
+                                <Group gap={2} wrap="nowrap">{QUICK_REACTIONS.map((e) => {
+                                  const mine = reactions.get(m.id)?.get('out') === e;
+                                  return <UnstyledButton key={e} onClick={() => react(m, e)} aria-label={mine ? `הסרת ${e}` : e} title={mine ? 'הסרת התגובה' : undefined}
+                                    style={{ fontSize: 22, lineHeight: '32px', width: 36, textAlign: 'center', borderRadius: 18, background: mine ? '#e9edef' : undefined }}>{e}</UnstyledButton>;
+                                })}</Group>
+                              </Popover.Dropdown>
+                            </Popover>)}
                           {connected && windowOpen && m.wa_message_id && !m.wa_message_id.startsWith('import:') && (
                             <Tooltip label="תשובה עם ציטוט"><ActionIcon className="wa-reply" style={{ order: out ? -1 : 1 }} size="sm" radius="xl" variant="white" color="gray" onClick={() => setQuoting(m)} aria-label="תשובה עם ציטוט">
                               <IconArrowBackUp size={14} /></ActionIcon></Tooltip>)}
@@ -585,7 +619,7 @@ function SharedContacts({ body, known, onChat, onAdd }: { body: string; known: (
 // What a message without text is.
 function kindLabel(m: Message): string {
   const k = m.kind ?? 'text';
-  return ({ image: '📷 תמונה', video: '🎥 סרטון', audio: '🎤 הקלטה', document: `📄 ${m.file_name ?? 'מסמך'}`, sticker: 'מדבקה', location: '📍 מיקום', template: 'תבנית' } as Record<string, string>)[k] ?? (m.media_path ? '📎 קובץ' : '');
+  return ({ image: '📷 תמונה', video: '🎥 סרטון', audio: '🎤 הקלטה', document: `📄 ${m.file_name ?? 'מסמך'}`, sticker: 'מדבקה', location: '📍 מיקום', template: 'תבנית', reaction: 'תגובה הוסרה' } as Record<string, string>)[k] ?? (m.media_path ? '📎 קובץ' : '');
 }
 
 // The ticks of one of ours: sent ✓, delivered ✓✓, read ✓✓ in blue, failed ! with why.
