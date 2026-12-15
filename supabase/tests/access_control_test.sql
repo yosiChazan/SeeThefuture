@@ -1543,6 +1543,22 @@ do $$ begin
   raise exception 'FAILED: a renovation description stayed on an apartment that was not renovated';
 exception when check_violation then raise notice 'ok - a renovation description needs a renovated apartment';
 end $$;
+-- A project's documents (decision 284): guarded by the project's country like any document.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+insert into app.documents (entity_type, entity_id, country_code, doc_type, storage_path, sensitive, file_name)
+  values ('project', '21000000-0000-0000-0000-000000000001', 'UA', 'project_other', 'UA/project/21000000-0000-0000-0000-000000000001/x_plan.pdf', false, 'plan.pdf');
+select pg_temp.check((select count(*) from app.documents where entity_type = 'project') = 1, 'UA staff add and see a document of a Kyiv project');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from app.documents where entity_type = 'project') = 0, 'RO staff do not see the documents of a Kyiv project');
+do $$ begin
+  insert into app.documents (entity_type, entity_id, country_code, doc_type, storage_path, sensitive)
+  values ('project', '21000000-0000-0000-0000-000000000001', 'UA', 'project_other', 'UA/project/21000000-0000-0000-0000-000000000001/y.pdf', false);
+  raise exception 'FAILED: RO staff added a document to a Kyiv project';
+exception when insufficient_privilege then raise notice 'ok - only the project''s country adds its documents';
+end $$;
+reset role;
+delete from app.documents where entity_type = 'project';
 do $$ begin
   update app.properties set year_built = 3000 where id = '30000000-0000-0000-0000-000000000002';
   raise exception 'FAILED: year built 3000 was accepted';

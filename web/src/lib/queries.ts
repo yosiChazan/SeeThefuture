@@ -8,7 +8,7 @@ const LEASE_COLS = `id, property_id, start_date, end_date, rent_amount, rent_cur
   brokerage_fee, brokerage_currency, collect_day, withholding_tax_pct, notes, tenant:parties(id, display_name)`;
 
 const PROPERTY_COLS = `id, unit_no, floor, sqm, rooms, year_built, renovated, renovation_notes, status, country_code, notes,
-  building:buildings(id, name, address, city:cities(name_he, name_en), project:projects(name)),
+  building:buildings(id, name, address, city:cities(name_he, name_en), project:projects(id, name)),
   ownerships(id, share_pct, valid_from, valid_to, notes, party:parties(id, display_name)),
   management_agreements(id, valid_to, manager:parties!management_agreements_manager_party_id_fkey(id, display_name)),
   leases(${LEASE_COLS})`;

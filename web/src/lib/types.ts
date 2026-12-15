@@ -36,7 +36,7 @@ export interface Building {
   name: string;
   address: string | null;
   city: { name_he: string; name_en: string };
-  project: { name: string } | null;
+  project: { id?: string; name: string } | null;
 }
 
 export interface Property {

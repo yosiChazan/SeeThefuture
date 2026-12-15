@@ -21,7 +21,7 @@ const safeName = (name: string) => name.normalize('NFKD').replace(/[^\w.-]+/g, '
 // sensitive-documents flag to add or see. The row is written before the file, so a file
 // never sits in storage without a row that guards it. Every opening is logged.
 export function EntityDocuments({ entityType, entityId, country, types, title = 'מסמכים' }: {
-  entityType: 'lease' | 'property'; entityId: string; country: Country; types: DocType[]; title?: string;
+  entityType: 'lease' | 'property' | 'project'; entityId: string; country: Country; types: DocType[]; title?: string;
 }) {
   const access = useAccess();
   const qc = useQueryClient();
