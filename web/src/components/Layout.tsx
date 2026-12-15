@@ -12,9 +12,9 @@ import { usePropertyStatuses } from '../lib/usePropertyStatuses';
 
 const NAV = [
   { to: '/', label: 'לוח ראשי', icon: IconHome },
-  { to: '/properties', label: 'נכסים', icon: IconBuildingCommunity },
+  { to: '/properties', label: 'נכסים ופרויקטים', icon: IconBuildingCommunity, also: ['/projects'] },
   // One screen with two tabs (decision 283); the item stays lit on a contact too.
-  { to: '/clients', label: 'לקוחות ואנשי קשר', icon: IconUsers, also: ['/contacts', '/projects'] },
+  { to: '/clients', label: 'לקוחות ואנשי קשר', icon: IconUsers, also: ['/contacts'] },
   { to: '/leases', label: 'חוזי שכירות', icon: IconSignature },
   { to: '/intake', label: 'קליטת דוחות', icon: IconFileImport },
   { to: '/doc-inbox', label: 'תיבת מסמכים', icon: IconInbox },

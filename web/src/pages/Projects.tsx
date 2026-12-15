@@ -17,7 +17,7 @@ interface ProjectRow {
   contact_assignments: { id: string; role: string | null; party: { id: string; display_name: string } | null }[];
 }
 
-// The projects (SPEC decision 283): a third tab beside clients and contacts. Each project with its
+// The projects (SPEC decision 283): a tab beside the properties. Each project with its
 // city, buildings, properties (rented of active), owners, and the contacts responsible for it
 // (decision 277). The property counts come from the properties list, by city and project name.
 export function Projects() {

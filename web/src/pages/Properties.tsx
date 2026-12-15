@@ -1,4 +1,4 @@
-import { Button, Group, Paper, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core';
+import { Button, Group, Paper, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { IconPlus, IconSearch } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { PropertyForm } from '../components/PropertyForm';
@@ -89,8 +89,7 @@ export function Properties() {
 
   return (
     <Stack>
-      <Group justify="space-between">
-        <Title order={2}>נכסים</Title>
+      <Group justify="flex-end">
         {access.countries.some((c) => access.canEdit(c)) && (
           <Group gap="xs">
             <Button variant="default" component={Link} to="/documents-zip">ייבוא מסמכים מ-ZIP</Button>
