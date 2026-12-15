@@ -104,6 +104,8 @@
 
 ## 5. מחכה ליוסי
 
+- **אימות העברות מהמייל (החלטה 280):** (1) ליצור OAuth client ב-Google Cloud (Web application, redirect `https://seethefuture-office.pages.dev/gmail`), (2) לשמור `GOOGLE_CLIENT_ID` ו-`GOOGLE_CLIENT_SECRET` בסודות של Edge Functions, (3) לפרוס את `gmail-sync` עם Verify JWT כבוי, (4) להחיל מיגרציה 113, (5) בהגדרות: "חיבור ל-Gmail" עם התיבה שמקבלת את ההודעות של Libra.
+
 - **אימות במייל (החלטה 88):** (1) לפרוס את פונקציית ה-Edge `email-code` (הקוד ב-`supabase/functions/email-code/index.ts`,
   Verify JWT דלוק). (2) בתבנית Magic Link להוסיף `{{ .Token }}`. (3) לחבר SMTP ב-Supabase (Authentication → Emails → SMTP),
   אחרת הקוד מגיע רק לחברי הצוות של הפרויקט ועד 2 מיילים בשעה.
@@ -122,7 +124,7 @@
   אחר כך מייבאים את מה שנשאר בחוץ (SPEC שאלה 24).
 - תאריכי רכישה אמיתיים לנכסים שמופיעים עם "לא ידוע" (החלטה 60).
 
-- **סיכום AI למסמכים (החלטה 279):** (1) להחיל את מיגרציה 113. (2) לפרוס את פונקציית ה-Edge `document-ai`
+- **סיכום AI למסמכים (החלטה 280):** (1) להחיל את מיגרציה 114. (2) לפרוס את פונקציית ה-Edge `document-ai`
   (`supabase/functions/document-ai/index.ts`, Verify JWT דלוק). הסוד `ANTHROPIC_API_KEY` כבר קיים.
 
 ## 6. הבא בתור (לפי מה שעלה)

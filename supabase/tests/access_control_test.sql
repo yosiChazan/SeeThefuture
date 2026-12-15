@@ -1430,7 +1430,76 @@ delete from app.property_statuses where label = 'מוקפא';
 select pg_temp.check(not exists (select 1 from app.property_statuses where label = 'מוקפא'), 'an unused added status is deleted');
 reset role;
 
--- Document AI (decision 279) ---------------------------------------------
+-- Bank e-mails confirm transfers to owners (decision 279) ---------------
+
+select pg_temp.check(app.contract_numbers('chirie Exemplu 1 - ap.7 ctr. 624 dec.2026') = '{624}'
+  and app.contract_numbers('שכירות (9) חוזה 649 from 11.11.2024') = '{649}', 'contract numbers are read from bank and report text');
+-- A transfer of 1500.50 RON to Client Two's Libra account waits for a confirmation.
+insert into app.accounts (id, holder_party_id, beneficiary_party_id, country_code, currency, kind, bank_name) values
+  ('79000000-0000-0000-0000-000000000010', '10000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000002', 'RO', 'RON', 'client_bank', 'Libra Internet Bank');
+insert into app.transactions (id, country_code, occurred_on, period, category, status, description)
+  values ('79000000-0000-0000-0000-000000000011', 'RO', '2026-12-03', '2026-12-01', 'transfer', 'draft', 'שכירות (9) חוזה 624 דצמבר');
+insert into app.entries (transaction_id, account_id, property_id, amount, currency)
+  values ('79000000-0000-0000-0000-000000000011', '79000000-0000-0000-0000-000000000010', '30000000-0000-0000-0000-000000000003', 1500.50, 'RON');
+update app.transactions set status = 'posted' where id = '79000000-0000-0000-0000-000000000011';
+insert into app.bank_receipts (id, gmail_id, relevant, bank, received_on, amount, currency, holder, payer, mail_url, details) values
+  ('79000000-0000-0000-0000-000000000001', 'm1', true, 'libra', '2026-12-04', 1500.50, 'RON', 'POPESCU ION', 'EDEN INVESTMENTS IMPEX SRL', 'https://mail.example.test/m1', 'chirie ap.7 ctr. 624 dec.2026'),
+  ('79000000-0000-0000-0000-000000000002', 'm2', true, 'libra', '2026-12-05', 1500.50, 'RON', 'SOMEONE ELSE', 'EDEN INVESTMENTS IMPEX SRL', 'https://mail.example.test/m2', null);
+insert into app.bank_receipts (gmail_id, relevant, status) values ('m3', false, 'other');
+select pg_temp.check(app.match_bank_receipts() = 0, 'two bank e-mails that fit one transfer confirm nothing by themselves');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from app.bank_receipts) = 2, 'staff see the manager''s credits, not other people''s');
+select pg_temp.check((select count(*) from app.receipt_candidates('79000000-0000-0000-0000-000000000001') where owner_hint) = 1,
+  'the contract number points to the owner');
+select app.set_bank_receipt_ignored('79000000-0000-0000-0000-000000000002', true);
+reset role;
+select pg_temp.check(app.match_bank_receipts() = 1, 'the one bank e-mail left confirms the transfer');
+select pg_temp.check((select confirmed_by is null and mail_url = 'https://mail.example.test/m1' from app.owner_transfers
+                      where transaction_id = (select transaction_id from app.bank_receipts where gmail_id = 'm1')),
+  'an automatic confirmation shows the e-mail and no person');
+select pg_temp.check((select party_id from app.bank_holder_names where holder = 'POPESCU ION') = '10000000-0000-0000-0000-000000000002',
+  'the holder''s name is learned');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select pg_temp.check((select count(*) from app.bank_receipts) = 0, 'a client sees no bank e-mails');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+delete from app.transfer_confirmations where receipt_id = '79000000-0000-0000-0000-000000000001';
+reset role;
+select pg_temp.check(exists (select 1 from app.transfer_confirmations where receipt_id = '79000000-0000-0000-0000-000000000001'),
+  'an editor of another country cannot take an automatic confirmation back');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+delete from app.transfer_confirmations where receipt_id = '79000000-0000-0000-0000-000000000001';
+reset role;
+select pg_temp.check((select status = 'open' and not auto_ok from app.bank_receipts where gmail_id = 'm1'),
+  'a confirmation taken back opens its e-mail again, for a person only');
+select pg_temp.check(app.match_bank_receipts() = 0, 'an e-mail taken back is not matched again by itself');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+do $$ begin
+  perform app.match_bank_receipt('79000000-0000-0000-0000-000000000001',
+    (select transaction_id from app.owner_transfers where transaction_id = '79000000-0000-0000-0000-000000000011' limit 1));
+  raise exception 'FAILED: an editor of another country matched an e-mail';
+exception when raise_exception then
+  if sqlerrm like 'FAILED%' then raise; end if;
+  raise notice 'ok - an editor of another country cannot match an e-mail';
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select app.match_bank_receipt('79000000-0000-0000-0000-000000000001',
+  (select transaction_id from app.owner_transfers where transaction_id = '79000000-0000-0000-0000-000000000011' and confirmed_at is null limit 1));
+select pg_temp.check((select confirmed_by = '00000000-0000-0000-0000-00000000000b' from app.transfer_confirmations
+                      where receipt_id = '79000000-0000-0000-0000-000000000001'), 'a person matches an e-mail to a transfer');
+reset role;
+insert into app.gmail_account (email, refresh_token) values ('office@example.test', 'gmail-secret');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.check((select email from app.gmail_account) = 'office@example.test', 'an admin sees which mailbox is connected');
+do $$ begin
+  perform refresh_token from app.gmail_account;
+  raise exception 'FAILED: an admin read the Gmail token';
+exception when insufficient_privilege then raise notice 'ok - nobody reads the Gmail token';
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from app.gmail_account) = 0, 'staff do not see the mailbox connection');
+reset role;
+
+-- Document AI (decision 280) ---------------------------------------------
 
 insert into app.ai_calls (kind, model) values ('document_summary', 'test'), ('document_question', 'test');
 select pg_temp.check((select count(*) from app.ai_calls where kind like 'document_%') = 2, 'document summaries and questions are counted');

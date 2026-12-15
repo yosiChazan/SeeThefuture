@@ -1,4 +1,4 @@
-// An AI summary of one stored document, only when someone presses the button (SPEC decision 279).
+// An AI summary of one stored document, only when someone presses the button (SPEC decision 280).
 //   POST { document_id }  →  { kind, summary, table: { columns, rows } | null }
 //   POST { document_id, question, history?: [{ q, a }] }  →  { answer }   a follow-up question
 // The document row and its file are read with the caller's own rights (row-level security and the
