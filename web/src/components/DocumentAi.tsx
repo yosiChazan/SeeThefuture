@@ -8,7 +8,7 @@ import { AiFollowUp } from './AiFollowUp';
 // An AI summary of one stored document (decision 280), only when the button is pressed: what the
 // document is, a short summary, and a table when it holds data that reads best as one; then
 // follow-up questions. Read with the user's own rights. The summary is kept with the document
-// (decision 281): a filled button means one is ready, and opening it costs nothing; "summarize
+// (decision 282): a filled button means one is ready, and opening it costs nothing; "summarize
 // again" replaces it. Follow-up questions are not kept.
 
 // The kinds of files the AI can read (function document-ai).

@@ -541,7 +541,7 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000d', 'aal1');
 select pg_temp.check((select count(*) from app.documents) = 1, 'a client sees their own documents');
 reset role;
 
--- A document's AI summary is guarded like the document (decision 281)
+-- A document's AI summary is guarded like the document (decision 282)
 insert into app.document_summaries (document_id, summary)
   select id, 'passport of a client' from app.documents where file_name = 'passport.pdf';
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');

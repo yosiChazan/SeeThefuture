@@ -4,7 +4,7 @@
 // The document row and its file are read with the caller's own rights (row-level security and the
 // storage policies), so only a document they may open is summarized, and a sensitive one only for
 // whoever may see sensitive documents. Each summary is logged as an opening of the document.
-// The summary is kept in app.document_summaries (decision 281), guarded like the document;
+// The summary is kept in app.document_summaries (decision 282), guarded like the document;
 // follow-up questions and answers are not stored. Staff who completed their second step only.
 // Secret: ANTHROPIC_API_KEY.
 
@@ -163,7 +163,7 @@ Deno.serve(async (req) => {
     // deno-lint-ignore no-explicit-any
     const t = res.content.find((x: any) => x.type === 'text') as { text: string } | undefined;
     const out = JSON.parse(t?.text ?? '{}');
-    // Kept with the document (decision 281), so the next person reads it without asking again.
+    // Kept with the document (decision 282), so the next person reads it without asking again.
     const saved = await ADMIN.from('document_summaries').upsert({
       document_id: doc.id, kind: out.kind ?? null, summary: String(out.summary ?? ''), data_table: out.table ?? null,
       model: res.model ?? MODEL, created_by: me.user.id, created_at: new Date().toISOString(),

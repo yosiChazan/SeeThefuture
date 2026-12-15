@@ -1,4 +1,4 @@
--- The AI summary of a document is kept with it (decision 281), so it is made once and the button
+-- The AI summary of a document is kept with it (decision 282), so it is made once and the button
 -- shows that one is ready. One summary per document, replaced by "summarize again"; gone with the
 -- document. Whoever may see the document sees its summary (the subquery runs under their own
 -- row-level security on app.documents, so a sensitive document's summary stays as guarded as the
