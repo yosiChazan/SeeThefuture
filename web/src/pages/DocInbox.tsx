@@ -291,8 +291,8 @@ export function DocInbox() {
                     <Group gap={4} mt={6} wrap="nowrap">
                       <Checkbox size="xs" checked={picked.has(d.id)} onChange={(e) => { const on = e.currentTarget.checked; setPicked((p) => { const n = new Set(p); if (on) n.add(d.id); else n.delete(d.id); return n; }); }} />
                       <Text size="xs" lineClamp={2} dir="auto" style={{ cursor: 'pointer', flex: 1 }} onClick={() => view(d)}>{d.file_name}</Text>
-                      <DocumentAiButton doc={d} compact />
                     </Group>
+                    <Box mt={4}><DocumentAiButton doc={d} small /></Box>
                   </Card>
                 ))}
               </SimpleGrid>
