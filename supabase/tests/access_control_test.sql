@@ -1499,6 +1499,17 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
 select pg_temp.check((select count(*) from app.gmail_account) = 0, 'staff do not see the mailbox connection');
 reset role;
 
+-- Document AI (decision 280) ---------------------------------------------
+
+insert into app.ai_calls (kind, model) values ('document_summary', 'test'), ('document_question', 'test');
+select pg_temp.check((select count(*) from app.ai_calls where kind like 'document_%') = 2, 'document summaries and questions are counted');
+do $$ begin
+  insert into app.ai_calls (kind) values ('no_such_kind');
+  raise exception 'FAILED: an unknown AI call kind was accepted';
+exception when check_violation then raise notice 'ok - an AI call needs a known kind';
+end $$;
+delete from app.ai_calls where model = 'test';
+
 -- Audit -----------------------------------------------------------------
 
 select pg_temp.check(

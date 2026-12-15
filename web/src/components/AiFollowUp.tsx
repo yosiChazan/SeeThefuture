@@ -7,7 +7,7 @@ import { supabase } from '../lib/supabase';
 // questions and answers before it; shown here only, nothing is stored.
 export type QA = { q: string; a: string };
 
-export function AiFollowUp({ fn, body }: { fn: 'task-ai' | 'whatsapp-ai'; body: Record<string, unknown> }) {
+export function AiFollowUp({ fn, body }: { fn: 'task-ai' | 'whatsapp-ai' | 'document-ai'; body: Record<string, unknown> }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [history, setHistory] = useState<QA[]>([]);
