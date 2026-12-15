@@ -22,6 +22,7 @@ import { LeaseTable } from '../components/LeaseTable';
 import { COUNTRY_HE, date, isCurrentOwnership, propertyTitle, roomsLabel } from '../lib/format';
 import { usePropertyEntries, useProperty } from '../lib/queries';
 import { EditableLedger, PropertyEntries } from '../components/PropertyEntries';
+import { CityLink } from '../components/EntityLinks';
 
 
 // "Alliance special" (SPEC decision 197): shown to everyone; marked or unmarked by the admin only.
@@ -109,7 +110,7 @@ export function PropertyCard() {
                 </Group>
                 <SimpleGrid cols={{ base: 2, sm: 4 }}>
                   <Field label="מדינה">{COUNTRY_HE[p.country_code]}</Field>
-                  <Field label="עיר">{p.building.city.name_he}</Field>
+                  <Field label="עיר"><CityLink city={p.building.city.name_he} country={p.country_code} /></Field>
                   <div><Text size="xs" c="dimmed">פרויקט · מנהל נכס</Text><PropertyCategories p={p} canEdit={access.canEdit(p.country_code)} /></div>
                   <Field label="בניין">{p.building.name}</Field>
                   <Field label="כתובת">{p.building.address}</Field>

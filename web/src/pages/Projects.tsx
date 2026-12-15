@@ -11,6 +11,7 @@ import { isInactiveStatus } from '../lib/propertyStatuses';
 import { useProperties } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 import type { Country } from '../lib/types';
+import { CityLink, ProjectLink } from '../components/EntityLinks';
 
 interface ProjectRow {
   id: string; name: string; notes: string | null;
@@ -85,9 +86,9 @@ export function Projects() {
                   const s = statOf(r);
                   return (
                     <Table.Tr key={r.id}>
-                      <Table.Td><Anchor component={Link} to={`/projects/${r.id}`} fw={500} size="sm" dir="auto">{r.name}</Anchor></Table.Td>
+                      <Table.Td><ProjectLink id={r.id} project={r.name} city={r.city.name_he} country={r.city.country_code} fw={500} /></Table.Td>
                       <Table.Td><CountryBadge code={r.city.country_code} /></Table.Td>
-                      <Table.Td>{r.city.name_he}</Table.Td>
+                      <Table.Td><CityLink city={r.city.name_he} country={r.city.country_code} /></Table.Td>
                       <Table.Td>{r.buildings.length || '—'}</Table.Td>
                       <Table.Td>{s?.active ? <Anchor component={Link} to={`/properties?project=${encodeURIComponent(r.name)}`} size="sm">{s.active}</Anchor> : '—'}</Table.Td>
                       <Table.Td>{s?.active ? s.rented : '—'}</Table.Td>

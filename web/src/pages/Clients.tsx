@@ -10,6 +10,7 @@ import { COUNTRY_HE } from '../lib/format';
 import type { Country } from '../lib/types';
 import { Phones } from '../components/Phone';
 import { ExportButtons } from '../components/ExportButtons';
+import { PartyLink } from '../components/EntityLinks';
 
 // Countries come from the client's properties; parties themselves span countries.
 const countriesOf = (c: ClientRow) => [...new Set(c.ownerships.map((o) => o.property?.country_code).filter((x): x is Country => !!x))];
@@ -61,8 +62,8 @@ export function Clients() {
 
   // A partner is listed under the main client, not on its own row (SPEC decision 77).
   const membersOf = useMemo(() => {
-    const m = new Map<string, { name: string; relation: string }[]>();
-    for (const l of links.data ?? []) m.set(l.main_party_id, [...(m.get(l.main_party_id) ?? []), { name: l.member.display_name, relation: relationText(l) }]);
+    const m = new Map<string, { id: string; name: string; relation: string }[]>();
+    for (const l of links.data ?? []) m.set(l.main_party_id, [...(m.get(l.main_party_id) ?? []), { id: l.member_party_id, name: l.member.display_name, relation: relationText(l) }]);
     return m;
   }, [links.data]);
   const isMember = useMemo(() => new Set((links.data ?? []).map((l) => l.member_party_id)), [links.data]);
@@ -133,7 +134,7 @@ export function Clients() {
                   </Table.Tr>,
                   ...(membersOf.get(c.id) ?? []).map((m) => (
                     <Table.Tr key={`${c.id}-${m.name}`}>
-                      <Table.Td colSpan={8} pt={0}><Text size="xs" c="dimmed">↳ {m.relation}: {m.name}</Text></Table.Td>
+                      <Table.Td colSpan={8} pt={0}><Text size="xs" c="dimmed">↳ {m.relation}: <PartyLink party={{ id: m.id, display_name: m.name }} size="xs" /></Text></Table.Td>
                     </Table.Tr>
                   ))])}
               </Table.Tbody>

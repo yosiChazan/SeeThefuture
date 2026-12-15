@@ -11,6 +11,7 @@ import { useAccess } from '../lib/access';
 import { COUNTRY_HE, date, money, propertyTitle, today } from '../lib/format';
 import { useLease } from '../lib/queries';
 import { PropertyAnchor } from '../components/PropertyAnchor';
+import { CityLink, PartyLink } from '../components/EntityLinks';
 
 // Kinds of lease documents (SPEC decision 68).
 const LEASE_DOC_TYPES: DocType[] = [
@@ -57,12 +58,12 @@ export function LeaseCard() {
           <Paper withBorder p="md">
             <SimpleGrid cols={{ base: 2, sm: 4 }}>
               <Field label="נכס"><PropertyAnchor id={p.id} size="sm">{propertyTitle(p)}</PropertyAnchor></Field>
-              <Field label="עיר">{p.building.city.name_he}, {COUNTRY_HE[p.country_code]}</Field>
+              <Field label="עיר"><CityLink city={p.building.city.name_he} country={p.country_code} />, {COUNTRY_HE[p.country_code]}</Field>
               <Field label="כתובת">{p.building.address}</Field>
               <Field label="בעלים">{owners.map((o, i) => (
                 <span key={o.party.id}>{i > 0 && ', '}<Anchor component={Link} to={`/clients/${o.party.id}`} size="sm">{o.party.display_name}</Anchor></span>
               ))}</Field>
-              <Field label="שוכר">{l.tenant?.display_name}</Field>
+              <Field label="שוכר">{l.tenant && <PartyLink party={l.tenant} contact />}</Field>
               <Field label="תאריך התחלה">{date(l.start_date)}</Field>
               <Field label="תאריך סיום">{date(l.end_date)}</Field>
               <Field label="שכירות חודשית">{money(l.rent_amount, l.rent_currency)}</Field>

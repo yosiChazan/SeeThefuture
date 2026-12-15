@@ -7,6 +7,7 @@ import dayjs from 'dayjs';
 import { useState } from 'react';
 import { must, supabase } from '../lib/supabase';
 import { useClients } from '../lib/queries';
+import { PartyLink } from './EntityLinks';
 
 // Odessa's STF management fee per month (SPEC decision 158): a rate holds from its month on,
 // until the next one. Every rent posted for an Odessa apartment gets its fee at its month's rate.
@@ -147,7 +148,7 @@ function Exempt() {
       <Text size="xs" c="dimmed">לשכירות של לקוח ברשימה לא נרשמים דמי ניהול משרד, ובשינוי אחוז בהגדרות השורות שלו מקבלות 0.</Text>
       {rows.map((r) => (
         <Group key={r.party_id} gap="xs">
-          <Text size="sm" fw={500}>{r.party.display_name}</Text>
+          <PartyLink party={{ id: r.party_id, display_name: r.party.display_name }} fw={500} />
           {r.notes && <Text size="xs" c="dimmed">{r.notes}</Text>}
           <ActionIcon size="sm" variant="subtle" color="red" aria-label="הסרה" onClick={() => run(supabase.from('office_fee_exempt').delete().eq('party_id', r.party_id))}><IconTrash size={14} /></ActionIcon>
         </Group>

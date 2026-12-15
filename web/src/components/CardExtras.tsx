@@ -10,6 +10,7 @@ import { useClients, useProperties } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 import type { Country } from '../lib/types';
 import { PropertyAnchor } from './PropertyAnchor';
+import { CityLink, ProjectLink } from './EntityLinks';
 
 const useCanEdit = () => { const a = useAccess(); return a.isAdmin || a.countries.some((c) => a.canEdit(c)); };
 
@@ -29,7 +30,9 @@ const ASSIGNMENT_COLS = `id, role, country_code, property:properties(id, unit_no
   building:buildings(id, name, city:cities(name_he)), project:projects(id, name, city:cities(name_he)), city:cities(id, name_he, country_code)`;
 const scopeOf = (a: Assignment): Scope => (a.property ? 'property' : a.building ? 'building' : a.project ? 'project' : a.city ? 'city' : 'country');
 const placeOf = (a: Assignment) => a.property ? <PropertyAnchor id={a.property.id} size="sm">{propertyTitle(a.property)}</PropertyAnchor>
-  : a.building ? `${a.building.name}, ${a.building.city.name_he}` : a.project ? `${a.project.name}, ${a.project.city.name_he}` : a.city ? `${a.city.name_he}, ${COUNTRY_HE[a.city.country_code]}` : COUNTRY_HE[a.country_code!];
+  : a.building ? <>{a.building.name}, <CityLink city={a.building.city.name_he} fz="inherit" /></>
+  : a.project ? <><ProjectLink id={a.project.id} project={a.project.name} city={a.project.city.name_he} fz="inherit" />, <CityLink city={a.project.city.name_he} fz="inherit" /></>
+  : a.city ? <><CityLink city={a.city.name_he} country={a.city.country_code} fz="inherit" />, {COUNTRY_HE[a.city.country_code]}</> : COUNTRY_HE[a.country_code!];
 
 function useGeo() {
   return useQuery({
