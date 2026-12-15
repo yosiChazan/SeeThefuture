@@ -6,7 +6,8 @@
 
 export interface MatchClient { id: string; names: string[] }
 export interface MatchProperty { id: string; building: string; unit: string; owners: string[] }
-export type Target = { kind: 'property' | 'party'; id: string };
+// A project is only chosen by hand (decision 288); the names on the path never point to one.
+export type Target = { kind: 'property' | 'party' | 'project'; id: string };
 export interface Decision {
   target: Target | null;
   sure: boolean;
