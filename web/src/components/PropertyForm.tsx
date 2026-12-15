@@ -12,6 +12,7 @@ import { useClients } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 import type { Country, PropertyStatus } from '../lib/types';
 import { ageFrom, ageRow, ageValid, PropertyAgeFields } from './PropertyAge';
+import { RedDotField } from './RedDot';
 
 const NEW = '__new__';
 // No purchase date: ownership counts from before any report (SPEC decision 60).
@@ -33,6 +34,7 @@ export function PropertyForm({ ownerId, onClose }: { ownerId?: string; onClose: 
   const [building, setBuilding] = useState({ name: '', address: '' });
   const [v, setV] = useState({ unit_no: '', floor: '', sqm: '' as number | '', rooms: null as string | null, status: 'vacant' as PropertyStatus, notes: '' });
   const [age, setAge] = useState(ageFrom({}));
+  const [redDot, setRedDot] = useState<boolean | null>(null);
   const [owners, setOwners] = useState<Owner[]>([{ party_id: ownerId ?? null, share: 100 }]);
   const [since, setSince] = useState<string | null>(null);
   const [unknownSince, setUnknownSince] = useState(true);
@@ -69,7 +71,7 @@ export function PropertyForm({ ownerId, onClose }: { ownerId?: string; onClose: 
       const id = crypto.randomUUID();
       const add = await supabase.from('properties').insert({
         id, building_id: bId, unit_no: v.unit_no.trim(), floor: v.floor.trim() || null, sqm: v.sqm === '' ? null : v.sqm, rooms: country === 'GE' ? v.rooms : null,
-        status: v.status, notes: v.notes.trim() || null, ...ageRow(age),
+        status: v.status, notes: v.notes.trim() || null, ...ageRow(age), red_dot: country === 'RO' ? redDot : null,
       });
       if (add.error) throw new Error(add.error.code === '23505' ? `בבניין הזה כבר יש דירה ${v.unit_no.trim()}` : add.error.message);
       must(await supabase.from('ownerships').insert(owners.map((o) => ({
@@ -113,6 +115,7 @@ export function PropertyForm({ ownerId, onClose }: { ownerId?: string; onClose: 
             data={statusOptions()} />
         </SimpleGrid>
         <PropertyAgeFields value={age} onChange={setAge} />
+        {country === 'RO' && <RedDotField value={redDot} onChange={setRedDot} />}
 
         <Stack gap={6}>
           <Text size="sm" fw={500}>בעלים</Text>

@@ -10,6 +10,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { DeleteRecord } from '../components/DeleteRecord';
 import { OwnershipChange, PropertyEdit } from '../components/PropertyEdit';
 import { renovatedLabel } from '../components/PropertyAge';
+import { RedDotBadge, redDotLabel } from '../components/RedDot';
 import { PropertyFiles } from '../components/PropertyFiles';
 import { PropertyCategories } from '../components/PropertyCategories';
 import { PropertyDeals } from '../components/PropertyDeals';
@@ -80,7 +81,7 @@ export function PropertyCard() {
             <Group gap="xs">
               {isAlliance(p.building.project?.name) && <SpecialAlliance id={p.id} />}
               {isAlliance(p.building.project?.name) && <Button size="xs" variant="light" color="indigo" onClick={() => setAccessForm(true)}>טופס כניסה לאליאנס</Button>}
-              <CountryBadge code={p.country_code} /><StatusBadge status={p.status} size="md" />
+              <CountryBadge code={p.country_code} /><StatusBadge status={p.status} size="md" /><RedDotBadge red={p.red_dot} />
               {access.isAdmin && <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={() => setDeleting(true)}>מחיקת נכס</Button>}
             </Group>
           </Group>
@@ -120,6 +121,7 @@ export function PropertyCard() {
                   {p.country_code === 'GE' && <Field label="חדרים">{roomsLabel(p.rooms)}</Field>}
                   <Field label="שנת בנייה">{p.year_built}</Field>
                   <Field label="עבר שיפוץ">{renovatedLabel(p.renovated)}</Field>
+                  {p.country_code === 'RO' && <Field label="נקודה אדומה">{redDotLabel(p.red_dot)}</Field>}
                 </SimpleGrid>
                 {p.renovated && p.renovation_notes && (
                   <div style={{ marginTop: 'var(--mantine-spacing-md)' }}>

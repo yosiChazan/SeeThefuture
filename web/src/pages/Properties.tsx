@@ -135,7 +135,7 @@ export function Properties() {
                       <Table.Td><CityLink city={p.building.city.name_he} country={p.country_code} /></Table.Td>
                       <Table.Td><ProjectLink id={p.building.project?.id} project={projectOf(p)} city={p.building.city.name_he} country={p.country_code} /></Table.Td>
                       <Table.Td>{buildingLabel(p.building)}</Table.Td>
-                      <Table.Td><PropertyAnchor id={p.id} fw={500}>{p.unit_no}</PropertyAnchor></Table.Td>
+                      <Table.Td><PropertyAnchor id={p.id} fw={500}>{p.unit_no}</PropertyAnchor>{p.red_dot && <Text span c="red" ms={6} title="נקודה אדומה">●</Text>}</Table.Td>
                       {georgia && <Table.Td c={p.rooms ? undefined : 'dimmed'}>{roomsLabel(p.rooms) ?? '—'}</Table.Td>}
                       <Table.Td><Text size="sm" lineClamp={2}><OwnerLinks ownerships={p.ownerships} /></Text></Table.Td>
                       <Table.Td><PartyLink party={currentManager(p)} contact /></Table.Td>

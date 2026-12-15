@@ -1567,6 +1567,17 @@ end $$;
 update app.properties set year_built = null, renovated = null, renovation_notes = null
   where id = '30000000-0000-0000-0000-000000000002';
 
+-- Red dot (decision 286): Romania only --------------------------------
+
+update app.properties set red_dot = true where id = '30000000-0000-0000-0000-000000000002';
+select pg_temp.check((select red_dot from app.properties where id = '30000000-0000-0000-0000-000000000002'), 'a Romanian apartment keeps its red dot');
+do $$ begin
+  update app.properties set red_dot = true where country_code <> 'RO';
+  raise exception 'FAILED: a red dot was put on an apartment outside Romania';
+exception when check_violation then raise notice 'ok - a red dot is for Romania only';
+end $$;
+update app.properties set red_dot = null where id = '30000000-0000-0000-0000-000000000002';
+
 -- Audit -----------------------------------------------------------------
 
 select pg_temp.check(
