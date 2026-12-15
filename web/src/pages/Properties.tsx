@@ -1,4 +1,4 @@
-import { Button, Group, Paper, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core';
+import { Button, Group, Paper, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { IconPlus, IconSearch } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { PropertyForm } from '../components/PropertyForm';
@@ -10,6 +10,7 @@ import type { Property } from '../lib/types';
 import { useProperties } from '../lib/queries';
 import { ExportButtons } from '../components/ExportButtons';
 import { PropertyAnchor } from '../components/PropertyAnchor';
+import { CityLink, OwnerLinks, PartyLink, ProjectLink } from '../components/EntityLinks';
 
 // Sorting by a column (like the clients list, SPEC decision 73): a click sorts A–Z / 1–∞,
 // a second click reverses. Empty values stay at the bottom either way. Rent is sorted by
@@ -89,8 +90,7 @@ export function Properties() {
 
   return (
     <Stack>
-      <Group justify="space-between">
-        <Title order={2}>נכסים</Title>
+      <Group justify="flex-end">
         {access.countries.some((c) => access.canEdit(c)) && (
           <Group gap="xs">
             <Button variant="default" component={Link} to="/documents-zip">ייבוא מסמכים מ-ZIP</Button>
@@ -132,13 +132,13 @@ export function Properties() {
                   return (
                     <Table.Tr key={p.id}>
                       <Table.Td><CountryBadge code={p.country_code} /></Table.Td>
-                      <Table.Td>{p.building.city.name_he}</Table.Td>
-                      <Table.Td>{projectOf(p) ?? '—'}</Table.Td>
+                      <Table.Td><CityLink city={p.building.city.name_he} country={p.country_code} /></Table.Td>
+                      <Table.Td><ProjectLink id={p.building.project?.id} project={projectOf(p)} city={p.building.city.name_he} country={p.country_code} /></Table.Td>
                       <Table.Td>{buildingLabel(p.building)}</Table.Td>
-                      <Table.Td><PropertyAnchor id={p.id} fw={500}>{p.unit_no}</PropertyAnchor></Table.Td>
+                      <Table.Td><PropertyAnchor id={p.id} fw={500}>{p.unit_no}</PropertyAnchor>{p.red_dot && <Text span c="red" ms={6} title="נקודה אדומה">●</Text>}</Table.Td>
                       {georgia && <Table.Td c={p.rooms ? undefined : 'dimmed'}>{roomsLabel(p.rooms) ?? '—'}</Table.Td>}
-                      <Table.Td><Text size="sm" lineClamp={2}>{owners(p) || '—'}</Text></Table.Td>
-                      <Table.Td>{currentManager(p)?.display_name ?? '—'}</Table.Td>
+                      <Table.Td><Text size="sm" lineClamp={2}><OwnerLinks ownerships={p.ownerships} /></Text></Table.Td>
+                      <Table.Td><PartyLink party={currentManager(p)} contact /></Table.Td>
                       <Table.Td><StatusBadge status={p.status} /></Table.Td>
                       <Table.Td style={{ whiteSpace: 'nowrap' }}>{l ? money(l.rent_amount, l.rent_currency) : '—'}</Table.Td>
                     </Table.Tr>

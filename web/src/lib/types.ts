@@ -36,7 +36,7 @@ export interface Building {
   name: string;
   address: string | null;
   city: { name_he: string; name_en: string };
-  project: { name: string } | null;
+  project: { id?: string; name: string } | null;
 }
 
 export interface Property {
@@ -48,6 +48,7 @@ export interface Property {
   year_built?: number | null;                  // decision 281
   renovated?: boolean | null;
   renovation_notes?: string | null;
+  red_dot?: boolean | null;                    // Romania only (decision 286)
   status: PropertyStatus;
   country_code: Country;
   notes: string | null;

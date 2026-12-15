@@ -11,6 +11,7 @@ import { filterLeases } from './Leases';
 import { TransferConfirmations } from '../components/TransferConfirmations';
 import { BankReceipts } from '../components/BankReceipts';
 import { PropertyAnchor } from '../components/PropertyAnchor';
+import { PartyLink } from '../components/EntityLinks';
 
 // Counts for modules whose data arrives in later stages (intake, WhatsApp).
 function useCount(table: string, column: string, values: string[]) {
@@ -124,7 +125,7 @@ export function Dashboard() {
               {ending.slice(0, 10).map((l) => (
                 <Table.Tr key={l.id}>
                   <Table.Td><PropertyAnchor id={l.property.id} size="sm">{propertyTitle(l.property)}</PropertyAnchor></Table.Td>
-                  <Table.Td>{l.tenant?.display_name ?? '—'}</Table.Td>
+                  <Table.Td><PartyLink party={l.tenant} contact /></Table.Td>
                   <Table.Td>{date(l.end_date)}</Table.Td>
                   <Table.Td style={{ whiteSpace: 'nowrap' }}>{money(l.rent_amount, l.rent_currency)}</Table.Td>
                 </Table.Tr>

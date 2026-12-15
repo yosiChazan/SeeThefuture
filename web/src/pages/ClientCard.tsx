@@ -28,6 +28,7 @@ import { validIsraeliId } from '../lib/idnumber';
 import { sortTaxIds, TAX_ID_NAME } from '../lib/taxIds';
 import { Phones } from '../components/Phone';
 import { PropertyAnchor } from '../components/PropertyAnchor';
+import { CityLink, PartyLink } from '../components/EntityLinks';
 
 export function ClientCard() {
   const { id } = useParams();
@@ -136,7 +137,7 @@ export function ClientCard() {
                   <div key={t.country_code}><Text size="xs" c="dimmed">מספר מס · {COUNTRY_HE[t.country_code]} ({TAX_ID_NAME[t.country_code]})</Text><Text size="sm" dir="ltr" ta="right">{t.tax_id}</Text></div>
                 )) : <div><Text size="xs" c="dimmed">מספר מס</Text><Text size="sm">—</Text></div>}
                 <div><Text size="xs" c="dimmed">כתובת</Text><Text size="sm">{c.address ?? '—'}</Text></div>
-                <div><Text size="xs" c="dimmed">הגיע דרך</Text><Text size="sm">{c.referred_by?.display_name ?? '—'}</Text></div>
+                <div><Text size="xs" c="dimmed">הגיע דרך</Text><Text size="sm" component="div"><PartyLink party={c.referred_by} /></Text></div>
               </SimpleGrid>
               {c.notes && <Text size="sm" mt="md" style={{ whiteSpace: 'pre-wrap' }}>{c.notes}</Text>}
             </Paper>
@@ -170,9 +171,9 @@ export function ClientCard() {
                           <Table.Tr key={p.id} c={past ? 'dimmed' : undefined}>
                             <Table.Td><CountryBadge code={p.country_code} /></Table.Td>
                             <Table.Td><PropertyAnchor id={p.id} size="sm">{propertyTitle(p)}</PropertyAnchor>
-                              <Text size="xs" c="dimmed">{p.building.city.name_he}</Text></Table.Td>
+                              <Text size="xs" c="dimmed"><CityLink city={p.building.city.name_he} country={p.country_code} size="xs" c="dimmed" /></Text></Table.Td>
                             <Table.Td>{own ? `${Number(own.share_pct)}%` : '—'}{past && <Text size="xs">עד {date(own!.valid_to)}</Text>}
-                              {members.length > 0 && own && <Text size="xs" c="dimmed">{own.party.display_name}</Text>}</Table.Td>
+                              {members.length > 0 && own && <Text size="xs" c="dimmed"><PartyLink party={own.party} size="xs" c="dimmed" /></Text>}</Table.Td>
                             <Table.Td><StatusBadge status={p.status} /></Table.Td>
                             <Table.Td style={{ whiteSpace: 'nowrap' }}>{l ? money(l.rent_amount, l.rent_currency) : '—'}</Table.Td>
                           </Table.Tr>
@@ -208,7 +209,7 @@ export function ClientCard() {
                         <Table.Tr key={a.id} c={a.active ? undefined : 'dimmed'}>
                           <Table.Td>{COUNTRY_HE[a.country_code]}</Table.Td>
                           <Table.Td>{ACCOUNT_KIND_HE[a.kind] ?? a.kind}{a.label && <Text size="xs" c="dimmed">{a.label}</Text>}</Table.Td>
-                          <Table.Td>{a.holder.display_name}</Table.Td>
+                          <Table.Td>{a.holder.id === c.id ? a.holder.display_name : <PartyLink party={a.holder} />}</Table.Td>
                           <Table.Td>{a.bank_name ?? '—'}</Table.Td>
                           <Table.Td dir="ltr" style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 12 }}>{a.iban ?? (a.card_last4 ? `•••• ${a.card_last4}` : '—')}</Table.Td>
                           <Table.Td style={{ whiteSpace: 'nowrap' }}>

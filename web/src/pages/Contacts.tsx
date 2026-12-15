@@ -1,4 +1,4 @@
-import { Anchor, Badge, Button, Group, Paper, Stack, Table, Text, TextInput, Title } from '@mantine/core';
+import { Anchor, Badge, Button, Group, Paper, Stack, Table, Text, TextInput } from '@mantine/core';
 import { IconPlus, IconSearch } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { ClientForm } from '../components/ClientForm';
@@ -35,12 +35,11 @@ export function Contacts() {
 
   return (
     <Stack>
-      <Group justify="space-between">
-        <Title order={2}>אנשי קשר</Title>
+      {adding && <ClientForm opened contact onClose={() => setAdding(false)} />}
+      <Group justify="space-between" align="flex-start">
+        <Text size="sm" c="dimmed">שוכרים, ספקים, עורכי דין, מנהלים ומי שאינו לקוח. לקוח שאינו באמת לקוח מעבירים לכאן מהכרטיס שלו ("הגדרה כאיש קשר").</Text>
         {canAdd && <Button leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>איש קשר חדש</Button>}
       </Group>
-      {adding && <ClientForm opened contact onClose={() => setAdding(false)} />}
-      <Text size="sm" c="dimmed">שוכרים, ספקים, עורכי דין, מנהלים ומי שאינו לקוח. לקוח שאינו באמת לקוח מעבירים לכאן מהכרטיס שלו ("הגדרה כאיש קשר").</Text>
       <Group>
         <TextInput placeholder="חיפוש שם, טלפון או מייל" leftSection={<IconSearch size={16} />} value={search} onChange={(e) => set('q', e.currentTarget.value)} w={260} />
         <Group gap={6}>

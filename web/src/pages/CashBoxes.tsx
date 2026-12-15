@@ -16,6 +16,7 @@ import { must, supabase } from '../lib/supabase';
 import type { Country, Currency } from '../lib/types';
 import { useAccess } from '../lib/access';
 import { useMe } from '../components/ManualTopics';
+import { CityLink, PartyLink } from '../components/EntityLinks';
 
 // Cash boxes (SPEC decisions 112–114): the office's cash and Gershon's. Gershon's receives
 // Vitaly's and Yarach's money from the approved reports on its own; what he sends to us is
@@ -467,7 +468,7 @@ export function CashBoxes() {
                     <Table.Tr key={m.id}>
                       <Table.Td style={{ whiteSpace: 'nowrap' }}>{date(m.occurred_on)}</Table.Td>
                       <Table.Td><Badge variant="light" color={Number(m.amount) > 0 ? 'teal' : 'orange'}>{KIND_HE[m.kind] ?? m.kind}</Badge></Table.Td>
-                      <Table.Td>{nameOf(m)}</Table.Td>
+                      <Table.Td>{m.party_id && names.has(m.party_id) ? <PartyLink party={{ id: m.party_id, display_name: nameOf(m) }} /> : nameOf(m)}</Table.Td>
                       <Table.Td style={{ whiteSpace: 'nowrap' }} c={Number(m.amount) < 0 ? 'red' : undefined}>{money(Number(m.amount), cur(m.currency))}</Table.Td>
                       <Table.Td><Text size="xs">{m.notes}</Text>{m.mirror_of && <Text size="xs" c="dimmed">מהחלוקה בקופה של המנהל; משתנה ונמחק שם</Text>}</Table.Td>
                       <Table.Td><Group gap={2} wrap="nowrap">
@@ -947,7 +948,7 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
                 {sorted.map((r) => (
                   <Table.Tr key={r.key}>
                     <Table.Td><Anchor component={Link} to={`/clients/${r.id}`} size="sm">{r.name}</Anchor></Table.Td>
-                    <Table.Td c={r.city ? undefined : 'dimmed'}>{r.city || '—'}</Table.Td>
+                    <Table.Td c={r.city ? undefined : 'dimmed'}><CityLink city={r.city} /></Table.Td>
                     {PARTS.map((p) => <Table.Td key={p.key} bg="gray.0" c={r[p.key] ? undefined : 'dimmed'}>{r[p.key] ? money(r[p.key], 'UAH') : '—'}</Table.Td>)}
                     {(['UAH', 'USD', 'EUR', 'ILS'] as const).map((c) => <Table.Td key={c} c={r[c] < 0 ? 'red.7' : r[c] ? undefined : 'dimmed'}>{r[c] ? money(r[c], c as Currency) : '—'}</Table.Td>)}
                     <Table.Td>{money(r.total, 'UAH')}</Table.Td>

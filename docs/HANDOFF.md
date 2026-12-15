@@ -67,6 +67,10 @@
 - **אנשי קשר, בני זוג, השלמת פרטים (החלטות 76–78):** `pages/Contacts.tsx`, `components/Partners.tsx`,
   `lib/completeness.ts` (הבדיקות, עם בדיקות יחידה) ו-`pages/Completeness.tsx`. מיגרציה 25.
 - **שיוך אנשי קשר, פעולות, שותפים בחברה (החלטות 79–81):** `components/CardExtras.tsx`. מיגרציה 26.
+- **מסכים עם טאבים (החלטה 283):** `pages/People.tsx` (לקוחות, אנשי קשר) ו-`pages/PropertiesHub.tsx` (נכסים, פרויקטים: `Projects`), כל טאב בכתובת משלו.
+- **כרטיס פרויקט (החלטה 284):** `pages/ProjectCard.tsx` (דירות, מנהלים דרך `contact_assignments`, מסמכים עם `entity_type = 'project'`, מיגרציה 117); פרויקט חדש מטאב הפרויקטים.
+- **שמות הם קישורים (החלטה 285):** `components/EntityLinks.tsx` (`PartyLink`, `OwnerLinks`, `CityLink`, `ProjectLink`); כל הכתובות נבנות שם.
+- **נקודה אדומה ברומניה (החלטה 286):** `red_dot` ב-`app.properties` (מיגרציה 118, רק RO, עם מילוי 34 הדירות האדומות); `components/RedDot.tsx`.
 - **מספרי מס לפי מדינה (החלטה 287):** `app.party_tax_ids` (מיגרציה 120, במקום `parties.tax_id`); `web/src/lib/taxIds.ts` (עם בדיקות), בטופס הלקוח ובכרטיס.
 - **שנת בנייה ושיפוץ (החלטה 281):** `year_built`, `renovated`, `renovation_notes` ב-`app.properties` (מיגרציה 115); השדות ב-`components/PropertyAge.tsx`.
 - **הגדרות (admin):** חיבור לדרופבוקס ומשיכת הקבצים של איתי; איפוס הדוחות של איתי (סיבה + קוד במייל

@@ -14,7 +14,7 @@ export function Phone({ phone, size = 'sm' }: { phone: string | null | undefined
   const link = waLink(phone);
   if (!phone) return <Text size={size}>—</Text>;
   return (
-    <Group gap={4} wrap="nowrap" justify="flex-end">
+    <Group gap={4} wrap="nowrap" justify="flex-start">
       <Text size={size} dir="ltr">{phone}</Text>
       {link && (
         <Tooltip label="שיחה בוואטסאפ">
@@ -34,7 +34,7 @@ export function Phones({ phone, label, extra = [], compact = false }: { phone: s
   const all = [...(phone ? [{ phone, label: label ?? null }] : []), ...extra.filter((x) => x.phone)];
   if (!all.length) return <Text size="sm">—</Text>;
   const line = (x: { phone: string; label: string | null }, i: number) => (
-    <Group key={i} gap={6} wrap="nowrap" justify="flex-end">
+    <Group key={i} gap={6} wrap="nowrap" justify="flex-start">
       {x.label && <Text size="xs" c="dimmed">{x.label}</Text>}
       <Phone phone={x.phone} />
     </Group>
@@ -42,7 +42,7 @@ export function Phones({ phone, label, extra = [], compact = false }: { phone: s
   if (compact && all.length > 1) {
     return (
       <Tooltip label={<Stack gap={2}>{all.map((x, i) => <Text key={i} size="xs" dir="ltr">{x.phone}{x.label ? ` · ${x.label}` : ''}</Text>)}</Stack>}>
-        <Group gap={4} wrap="nowrap" justify="flex-end"><Phone phone={all[0].phone} /><Text size="xs" c="dimmed">+{all.length - 1}</Text></Group>
+        <Group gap={4} wrap="nowrap" justify="flex-start"><Phone phone={all[0].phone} /><Text size="xs" c="dimmed">+{all.length - 1}</Text></Group>
       </Tooltip>
     );
   }

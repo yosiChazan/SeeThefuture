@@ -1,4 +1,4 @@
-import { Anchor, Badge, Button, Group, Paper, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core';
+import { Anchor, Badge, Button, Group, Paper, Stack, Switch, Table, Text, TextInput } from '@mantine/core';
 import { IconPlus, IconSearch } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { ClientForm } from '../components/ClientForm';
@@ -10,6 +10,7 @@ import { COUNTRY_HE } from '../lib/format';
 import type { Country } from '../lib/types';
 import { Phones } from '../components/Phone';
 import { ExportButtons } from '../components/ExportButtons';
+import { PartyLink } from '../components/EntityLinks';
 
 // Countries come from the client's properties; parties themselves span countries.
 const countriesOf = (c: ClientRow) => [...new Set(c.ownerships.map((o) => o.property?.country_code).filter((x): x is Country => !!x))];
@@ -61,8 +62,8 @@ export function Clients() {
 
   // A partner is listed under the main client, not on its own row (SPEC decision 77).
   const membersOf = useMemo(() => {
-    const m = new Map<string, { name: string; relation: string }[]>();
-    for (const l of links.data ?? []) m.set(l.main_party_id, [...(m.get(l.main_party_id) ?? []), { name: l.member.display_name, relation: relationText(l) }]);
+    const m = new Map<string, { id: string; name: string; relation: string }[]>();
+    for (const l of links.data ?? []) m.set(l.main_party_id, [...(m.get(l.main_party_id) ?? []), { id: l.member_party_id, name: l.member.display_name, relation: relationText(l) }]);
     return m;
   }, [links.data]);
   const isMember = useMemo(() => new Set((links.data ?? []).map((l) => l.member_party_id)), [links.data]);
@@ -81,15 +82,14 @@ export function Clients() {
 
   return (
     <Stack>
-      <Group justify="space-between">
-        <Title order={2}>לקוחות</Title>
-        {canAdd && <Button leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>לקוח חדש</Button>}
-      </Group>
       {adding && <ClientForm opened onClose={() => setAdding(false)} />}
-      <Group>
-        <CountryFilter value={country} onChange={(v) => update('country', v)} />
-        <TextInput placeholder="חיפוש שם, ת.ז., מייל או טלפון" leftSection={<IconSearch size={16} />} value={search} onChange={(e) => update('q', e.currentTarget.value)} w={260} />
-        {formerCount > 0 && <Switch size="sm" label={`הסתרת לקוחות לשעבר (${formerCount})`} checked={hideFormer} onChange={(e) => setHideFormer(e.currentTarget.checked)} />}
+      <Group justify="space-between">
+        <Group>
+          <CountryFilter value={country} onChange={(v) => update('country', v)} />
+          <TextInput placeholder="חיפוש שם, ת.ז., מייל או טלפון" leftSection={<IconSearch size={16} />} value={search} onChange={(e) => update('q', e.currentTarget.value)} w={260} />
+          {formerCount > 0 && <Switch size="sm" label={`הסתרת לקוחות לשעבר (${formerCount})`} checked={hideFormer} onChange={(e) => setHideFormer(e.currentTarget.checked)} />}
+        </Group>
+        {canAdd && <Button leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>לקוח חדש</Button>}
       </Group>
       <QueryState q={q}>{() => (
         <Paper withBorder p="sm">
@@ -134,7 +134,7 @@ export function Clients() {
                   </Table.Tr>,
                   ...(membersOf.get(c.id) ?? []).map((m) => (
                     <Table.Tr key={`${c.id}-${m.name}`}>
-                      <Table.Td colSpan={8} pt={0}><Text size="xs" c="dimmed">↳ {m.relation}: {m.name}</Text></Table.Td>
+                      <Table.Td colSpan={8} pt={0}><Text size="xs" c="dimmed">↳ {m.relation}: <PartyLink party={{ id: m.id, display_name: m.name }} size="xs" /></Text></Table.Td>
                     </Table.Tr>
                   ))])}
               </Table.Tbody>

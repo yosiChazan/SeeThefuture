@@ -10,6 +10,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { DeleteRecord } from '../components/DeleteRecord';
 import { OwnershipChange, PropertyEdit } from '../components/PropertyEdit';
 import { renovatedLabel } from '../components/PropertyAge';
+import { RedDotBadge, redDotLabel } from '../components/RedDot';
 import { PropertyFiles } from '../components/PropertyFiles';
 import { PropertyCategories } from '../components/PropertyCategories';
 import { PropertyDeals } from '../components/PropertyDeals';
@@ -22,6 +23,7 @@ import { LeaseTable } from '../components/LeaseTable';
 import { COUNTRY_HE, date, isCurrentOwnership, propertyTitle, roomsLabel } from '../lib/format';
 import { usePropertyEntries, useProperty } from '../lib/queries';
 import { EditableLedger, PropertyEntries } from '../components/PropertyEntries';
+import { CityLink } from '../components/EntityLinks';
 
 
 // "Alliance special" (SPEC decision 197): shown to everyone; marked or unmarked by the admin only.
@@ -79,7 +81,7 @@ export function PropertyCard() {
             <Group gap="xs">
               {isAlliance(p.building.project?.name) && <SpecialAlliance id={p.id} />}
               {isAlliance(p.building.project?.name) && <Button size="xs" variant="light" color="indigo" onClick={() => setAccessForm(true)}>טופס כניסה לאליאנס</Button>}
-              <CountryBadge code={p.country_code} /><StatusBadge status={p.status} size="md" />
+              <CountryBadge code={p.country_code} /><StatusBadge status={p.status} size="md" /><RedDotBadge red={p.red_dot} />
               {access.isAdmin && <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={() => setDeleting(true)}>מחיקת נכס</Button>}
             </Group>
           </Group>
@@ -109,7 +111,7 @@ export function PropertyCard() {
                 </Group>
                 <SimpleGrid cols={{ base: 2, sm: 4 }}>
                   <Field label="מדינה">{COUNTRY_HE[p.country_code]}</Field>
-                  <Field label="עיר">{p.building.city.name_he}</Field>
+                  <Field label="עיר"><CityLink city={p.building.city.name_he} country={p.country_code} /></Field>
                   <div><Text size="xs" c="dimmed">פרויקט · מנהל נכס</Text><PropertyCategories p={p} canEdit={access.canEdit(p.country_code)} /></div>
                   <Field label="בניין">{p.building.name}</Field>
                   <Field label="כתובת">{p.building.address}</Field>
@@ -119,6 +121,7 @@ export function PropertyCard() {
                   {p.country_code === 'GE' && <Field label="חדרים">{roomsLabel(p.rooms)}</Field>}
                   <Field label="שנת בנייה">{p.year_built}</Field>
                   <Field label="עבר שיפוץ">{renovatedLabel(p.renovated)}</Field>
+                  {p.country_code === 'RO' && <Field label="נקודה אדומה">{redDotLabel(p.red_dot)}</Field>}
                 </SimpleGrid>
                 {p.renovated && p.renovation_notes && (
                   <div style={{ marginTop: 'var(--mantine-spacing-md)' }}>
