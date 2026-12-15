@@ -57,7 +57,7 @@ export function DropboxPull({ source, onClose }: { source: Source; onClose: () =
 
   return (
     <Modal opened onClose={onClose} title="משיכה מהדרופבוקס של איתי" size="xl">
-      {error ? <Alert color="red">{error}{/הגדרות/.test(error) && <> <Anchor component={Link} to="/settings">למסך ההגדרות</Anchor></>}</Alert>
+      {error ? <Alert color="red">{error}{/הגדרות/.test(error) && <> <Anchor component={Link} to="/settings?tab=connections">למסך ההגדרות</Anchor></>}</Alert>
         : !files ? <Group><Loader size="sm" /><Text size="sm">קורא את רשימת הקבצים…</Text></Group> : (
           <Stack>
             <Text size="sm">מסומנים הקבצים החדשים ואלה שהשתנו מאז המשיכה הקודמת. כל קובץ נפתח כדוח לבדיקה, כמו העלאה ידנית.</Text>

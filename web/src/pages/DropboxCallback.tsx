@@ -18,10 +18,10 @@ export function DropboxCallback() {
       try {
         const { data } = await supabase.auth.getUser();
         await finishConnect(code, data.user!.id);
-        navigate('/settings', { replace: true });
+        navigate('/settings?tab=connections', { replace: true });
       } catch (e) { setError((e as Error).message); }
     })();
   }, [params, navigate]);
-  if (error) return <Stack><Alert color="red" title="החיבור לדרופבוקס לא הצליח">{error}</Alert><Link to="/settings">חזרה להגדרות</Link></Stack>;
+  if (error) return <Stack><Alert color="red" title="החיבור לדרופבוקס לא הצליח">{error}</Alert><Link to="/settings?tab=connections">חזרה להגדרות</Link></Stack>;
   return <Center p="xl"><Loader /></Center>;
 }

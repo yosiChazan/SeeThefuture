@@ -1,10 +1,5 @@
-import { Alert, Badge, Button, Group, Paper, Stack, Text, TextInput, Title } from '@mantine/core';
-import { notifications } from '@mantine/notifications';
-import { IconBrandDropbox } from '@tabler/icons-react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import dayjs from 'dayjs';
-import { useEffect, useState } from 'react';
-import { QueryState } from '../components/common';
+import { Alert, Stack, Tabs, Title } from '@mantine/core';
+import { useSearchParams } from 'react-router-dom';
 import { ResetItai } from '../components/ResetItai';
 import { FileCategoriesSettings } from '../components/FileCategoriesSettings';
 import { FeeRatesSettings } from '../components/FeeRatesSettings';
@@ -16,75 +11,60 @@ import { WhatsAppSettings } from '../components/WhatsAppSettings';
 import { AiGuidesSettings } from '../components/AiGuidesSettings';
 import { AiUsage } from '../components/AiUsage';
 import { GmailSettings } from '../components/GmailSettings';
+import { DropboxSettings } from '../components/DropboxSettings';
 import { useAccess } from '../lib/access';
-import { listSharedFiles, loadDropbox, saveSettings, startConnect } from '../lib/dropbox';
 
-// Admin settings: the connection to Itai's Dropbox folder (SPEC decision 53) and
-// resetting Itai's imported reports (SPEC decision 58).
+// Admin settings, by topic (decision 283). The open tab is kept in the address (?tab=…), so a
+// link opens it and a refresh stays on it.
+const TABS = [
+  { value: 'connections', label: 'חיבורים' },
+  { value: 'ai', label: 'AI' },
+  { value: 'properties', label: 'נכסים' },
+  { value: 'clients', label: 'לקוחות ומשימות' },
+  { value: 'maintenance', label: 'תחזוקה' },
+] as const;
+
 export function Settings() {
   const access = useAccess();
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['dropbox'], queryFn: loadDropbox, enabled: access.isAdmin });
-  const [link, setLink] = useState('');
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { setLink(q.data?.settings.shared_link ?? ''); }, [q.data]);
-
+  const [params, setParams] = useSearchParams();
   if (!access.isAdmin) return <Alert color="gray">ההגדרות פתוחות למנהל מערכת בלבד.</Alert>;
 
-  async function save() {
-    setBusy(true);
-    try {
-      await saveSettings({ ...(q.data?.settings ?? {}), shared_link: link.trim() });
-      notifications.show({ color: 'teal', message: 'הקישור נשמר' });
-      await qc.invalidateQueries({ queryKey: ['dropbox'] });
-    } catch (e) { notifications.show({ color: 'red', message: (e as Error).message }); }
-    setBusy(false);
-  }
-
-  async function check() {
-    setBusy(true);
-    try {
-      const files = await listSharedFiles(q.data!);
-      notifications.show({ color: 'teal', message: `החיבור עובד: ${files.length} קבצים בתיקייה` });
-    } catch (e) { notifications.show({ color: 'red', title: 'החיבור לא עובד', message: (e as Error).message }); }
-    setBusy(false);
-  }
+  const asked = params.get('tab');
+  const tab = TABS.some((t) => t.value === asked) ? asked! : TABS[0].value;
+  const choose = (v: string | null) => setParams((p) => { p.set('tab', v ?? TABS[0].value); return p; }, { replace: true });
 
   return (
     <Stack>
       <Title order={2}>הגדרות</Title>
-      <WhatsAppSettings />
-      <GmailSettings />
-      <AiGuidesSettings />
-      <AiUsage />
-      <QueryState q={q}>{(d) => (
-        <Paper withBorder p="md">
-          <Group justify="space-between" mb="sm">
-            <Group gap="xs"><IconBrandDropbox size={22} /><Title order={4}>הדרופבוקס של איתי</Title></Group>
-            {d?.refresh_token ? <Badge color="teal" variant="light">מחובר מ-{dayjs(d.connected_at).format('DD.MM.YYYY')}</Badge> : <Badge color="gray" variant="light">לא מחובר</Badge>}
-          </Group>
-          <Stack>
-            <Text size="sm">1. חיבור: הרשאת קריאה בלבד לדרופבוקס שלכם. אחרי הלחיצה תעברו לדרופבוקס, תאשרו, ותחזרו לכאן.</Text>
-            <Group><Button leftSection={<IconBrandDropbox size={16} />} onClick={() => startConnect()} variant={d?.refresh_token ? 'default' : 'filled'}>
-              {d?.refresh_token ? 'חיבור מחדש' : 'חיבור לדרופבוקס'}</Button></Group>
-            <Text size="sm">2. הקישור לתיקייה של איתי (Yom-Tov_shared), כמו שהוא מופיע בשורת הכתובת. הקישור הוא כמו סיסמה: הוא נשמר כאן, ורק מנהל מערכת רואה אותו.</Text>
-            <TextInput dir="ltr" placeholder="https://www.dropbox.com/scl/fo/…" value={link} onChange={(e) => setLink(e.currentTarget.value)} />
-            <Group>
-              <Button onClick={save} loading={busy} disabled={!/^https:\/\/(www\.)?dropbox\.com\//.test(link.trim())}>שמירת הקישור</Button>
-              <Button variant="default" onClick={check} loading={busy} disabled={!d?.refresh_token || !d?.settings.shared_link}>בדיקת חיבור</Button>
-            </Group>
-          </Stack>
-        </Paper>
-      )}</QueryState>
-      <ManagersSettings />
-      <FeeRatesSettings />
-      <FileCategoriesSettings />
-      <FileCategoriesSettings appliesTo="party" />
-      <TaskCategoriesSettings />
-      <TaskCategoriesSettings table="task_triggers" />
-      <PropertyStatusesSettings />
-      <SplitNames />
-      <ResetItai />
+      <Tabs value={tab} onChange={choose} keepMounted={false}>
+        <Tabs.List mb="md" style={{ flexWrap: 'nowrap', overflowX: 'auto' }}>
+          {TABS.map((t) => <Tabs.Tab key={t.value} value={t.value} style={{ whiteSpace: 'nowrap' }}>{t.label}</Tabs.Tab>)}
+        </Tabs.List>
+        <Tabs.Panel value="connections"><Stack>
+          <WhatsAppSettings />
+          <GmailSettings />
+          <DropboxSettings />
+        </Stack></Tabs.Panel>
+        <Tabs.Panel value="ai"><Stack>
+          <AiGuidesSettings />
+          <AiUsage />
+        </Stack></Tabs.Panel>
+        <Tabs.Panel value="properties"><Stack>
+          <ManagersSettings />
+          <PropertyStatusesSettings />
+          <FileCategoriesSettings />
+          <FeeRatesSettings />
+        </Stack></Tabs.Panel>
+        <Tabs.Panel value="clients"><Stack>
+          <FileCategoriesSettings appliesTo="party" />
+          <TaskCategoriesSettings />
+          <TaskCategoriesSettings table="task_triggers" />
+        </Stack></Tabs.Panel>
+        <Tabs.Panel value="maintenance"><Stack>
+          <SplitNames />
+          <ResetItai />
+        </Stack></Tabs.Panel>
+      </Tabs>
     </Stack>
   );
 }
