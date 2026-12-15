@@ -21,7 +21,7 @@
 
 | רכיב | איפה | הערות |
 |---|---|---|
-| מסד נתונים | Supabase, project ref `oqvanprfxsdonzldgtnq` | סכמה `app` (חשופה ב-API). מיגרציות 1–34 הוחלו |
+| מסד נתונים | Supabase, project ref `oqvanprfxsdonzldgtnq` | סכמה `app` (חשופה ב-API). מיגרציות 1–114 הוחלו |
 | ממשק המשרד | https://seethefuture-office.pages.dev | Cloudflare Pages, נבנה אוטומטית מ-`main`. משתנים: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `NODE_VERSION=22` |
 | כניסה | מייל + סיסמה, ואז TOTP חובה לעובדים (aal2) | הרשמה עצמית כבויה. משתמש חדש: admin נותן שורה ב-`app.profiles` ו-`app.user_country_roles` |
 | דרופבוקס של איתי | אפליקציית Dropbox ציבורית (PKCE), App key `b7vd5tnnmgj61op`, redirect `/dropbox` | ה-refresh token והקישור לתיקייה ב-`app.integrations` (admin בלבד) |
@@ -123,9 +123,6 @@
 - **דף הקונפליקטים של קייב** (17 קונפליקטים, נבנה מחוץ ל-repo כי יש בו פרטי לקוחות): להחליט ולשלוח את קובץ ההחלטות.
   אחר כך מייבאים את מה שנשאר בחוץ (SPEC שאלה 24).
 - תאריכי רכישה אמיתיים לנכסים שמופיעים עם "לא ידוע" (החלטה 60).
-
-- **סיכום AI למסמכים (החלטה 280):** (1) להחיל את מיגרציה 114. (2) לפרוס את פונקציית ה-Edge `document-ai`
-  (`supabase/functions/document-ai/index.ts`, Verify JWT דלוק). הסוד `ANTHROPIC_API_KEY` כבר קיים.
 
 ## 6. הבא בתור (לפי מה שעלה)
 
