@@ -15,9 +15,9 @@ export function GmailCallback() {
     if (!code || once.current) return;
     once.current = true;
     finishGmailConnect(code, params.get('state'))
-      .then((r) => { notifications.show({ color: 'teal', message: `Gmail מחובר: ${r.email}` }); navigate('/settings', { replace: true }); })
+      .then((r) => { notifications.show({ color: 'teal', message: `Gmail מחובר: ${r.email}` }); navigate('/settings?tab=connections', { replace: true }); })
       .catch((e: Error) => setError(e.message));
   }, [params, navigate]);
-  if (error) return <Stack><Alert color="red" title="החיבור ל-Gmail לא הצליח">{error}</Alert><Link to="/settings">חזרה להגדרות</Link></Stack>;
+  if (error) return <Stack><Alert color="red" title="החיבור ל-Gmail לא הצליח">{error}</Alert><Link to="/settings?tab=connections">חזרה להגדרות</Link></Stack>;
   return <Center p="xl"><Loader /></Center>;
 }
