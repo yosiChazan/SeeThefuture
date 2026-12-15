@@ -17,6 +17,7 @@ import { IntakeBatch } from './pages/IntakeBatch';
 import { Leases } from './pages/Leases';
 import { LeaseCard } from './pages/LeaseCard';
 import { PropertiesHub } from './pages/PropertiesHub';
+import { ProjectCard } from './pages/ProjectCard';
 import { PropertyCard } from './pages/PropertyCard';
 import { DropboxCallback } from './pages/DropboxCallback';
 import { GmailCallback } from './pages/GmailCallback';
@@ -35,6 +36,7 @@ export function App() {
             <Route index element={<Dashboard />} />
             <Route path="properties" element={<PropertiesHub />} />
             <Route path="projects" element={<PropertiesHub />} />
+            <Route path="projects/:id" element={<ProjectCard />} />
             <Route path="properties/:id" element={<PropertyCard />} />
             <Route path="clients" element={<People />} />
             <Route path="clients/:id" element={<ClientCard />} />

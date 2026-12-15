@@ -1,9 +1,10 @@
-import { ActionIcon, Alert, Button, Group, Modal, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Anchor, Button, Group, Modal, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconPencil } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { currentManager } from '../lib/format';
 import { must, supabase } from '../lib/supabase';
 import type { Property } from '../lib/types';
@@ -20,7 +21,7 @@ export function PropertyCategories({ p, canEdit }: { p: Property; canEdit: boole
   return (
     <>
       <Group gap={4} wrap="nowrap">
-        <Text size="sm">{p.building.project?.name ?? '—'} · מנהל: {manager?.display_name ?? '—'}</Text>
+        <Text size="sm">{p.building.project?.id ? <Anchor component={Link} to={`/projects/${p.building.project.id}`} size="sm">{p.building.project.name}</Anchor> : (p.building.project?.name ?? '—')} · מנהל: {manager?.display_name ?? '—'}</Text>
         {canEdit && <Tooltip label="שינוי פרויקט ומנהל נכס"><ActionIcon size="xs" variant="subtle" onClick={() => setOpen(true)} aria-label="שינוי"><IconPencil size={12} /></ActionIcon></Tooltip>}
       </Group>
       {open && <Edit p={p} onClose={() => setOpen(false)} onSaved={() => qc.invalidateQueries()} />}

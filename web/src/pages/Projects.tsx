@@ -1,8 +1,10 @@
-import { Anchor, Badge, Group, Paper, Stack, Table, Text, TextInput } from '@mantine/core';
-import { IconSearch } from '@tabler/icons-react';
+import { Anchor, Badge, Button, Group, Paper, Stack, Table, Text, TextInput } from '@mantine/core';
+import { IconPlus, IconSearch } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useAccess } from '../lib/access';
+import { ProjectForm } from './ProjectCard';
 import { CountryBadge, CountryFilter, QueryState } from '../components/common';
 import { COUNTRY_HE, currentLease, isCurrentOwnership } from '../lib/format';
 import { isInactiveStatus } from '../lib/propertyStatuses';
@@ -31,6 +33,10 @@ export function Projects() {
       .select('id, name, notes, city:cities(name_he, country_code), buildings(id), contact_assignments(id, role, party:parties(id, display_name))')) as unknown as ProjectRow[],
   });
   const props = useProperties();
+  const access = useAccess();
+  const navigate = useNavigate();
+  const [adding, setAdding] = useState(false);
+  const canAdd = access.isAdmin || access.countries.some((x) => access.canEdit(x));
   const stats = useMemo(() => {
     const m = new Map<string, { active: number; rented: number; owners: Set<string> }>();
     for (const p of props.data ?? []) {
@@ -55,9 +61,13 @@ export function Projects() {
 
   return (
     <Stack>
-      <Group>
-        <CountryFilter value={country} onChange={(v) => update('country', v)} />
-        <TextInput placeholder="חיפוש פרויקט, עיר או איש קשר" leftSection={<IconSearch size={16} />} value={search} onChange={(e) => update('q', e.currentTarget.value)} w={260} />
+      {adding && <ProjectForm onClose={() => setAdding(false)} onAdded={(id) => navigate(`/projects/${id}`)} />}
+      <Group justify="space-between">
+        <Group>
+          <CountryFilter value={country} onChange={(v) => update('country', v)} />
+          <TextInput placeholder="חיפוש פרויקט, עיר או איש קשר" leftSection={<IconSearch size={16} />} value={search} onChange={(e) => update('q', e.currentTarget.value)} w={260} />
+        </Group>
+        {canAdd && <Button leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>פרויקט חדש</Button>}
       </Group>
       <QueryState q={q}>{() => (
         <Paper withBorder p="sm">
@@ -67,7 +77,7 @@ export function Projects() {
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>פרויקט</Table.Th><Table.Th>מדינה</Table.Th><Table.Th>עיר</Table.Th><Table.Th>בניינים</Table.Th>
-                  <Table.Th>נכסים</Table.Th><Table.Th>מושכרים</Table.Th><Table.Th>בעלים</Table.Th><Table.Th>אנשי קשר</Table.Th><Table.Th>הערות</Table.Th>
+                  <Table.Th>נכסים</Table.Th><Table.Th>מושכרים</Table.Th><Table.Th>בעלים</Table.Th><Table.Th>מנהלים ואנשי קשר</Table.Th><Table.Th>הערות</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -75,11 +85,11 @@ export function Projects() {
                   const s = statOf(r);
                   return (
                     <Table.Tr key={r.id}>
-                      <Table.Td><Anchor component={Link} to={`/properties?project=${encodeURIComponent(r.name)}`} fw={500} size="sm" dir="auto">{r.name}</Anchor></Table.Td>
+                      <Table.Td><Anchor component={Link} to={`/projects/${r.id}`} fw={500} size="sm" dir="auto">{r.name}</Anchor></Table.Td>
                       <Table.Td><CountryBadge code={r.city.country_code} /></Table.Td>
                       <Table.Td>{r.city.name_he}</Table.Td>
                       <Table.Td>{r.buildings.length || '—'}</Table.Td>
-                      <Table.Td>{s?.active || '—'}</Table.Td>
+                      <Table.Td>{s?.active ? <Anchor component={Link} to={`/properties?project=${encodeURIComponent(r.name)}`} size="sm">{s.active}</Anchor> : '—'}</Table.Td>
                       <Table.Td>{s?.active ? s.rented : '—'}</Table.Td>
                       <Table.Td>{s?.owners.size || '—'}</Table.Td>
                       <Table.Td>

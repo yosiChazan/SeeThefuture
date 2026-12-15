@@ -21,7 +21,7 @@
 
 | רכיב | איפה | הערות |
 |---|---|---|
-| מסד נתונים | Supabase, project ref `oqvanprfxsdonzldgtnq` | סכמה `app` (חשופה ב-API). מיגרציות 1–114 הוחלו |
+| מסד נתונים | Supabase, project ref `oqvanprfxsdonzldgtnq` | סכמה `app` (חשופה ב-API). מיגרציות 1–114 הוחלו (117: מסמכי פרויקט, ממתינה) |
 | ממשק המשרד | https://seethefuture-office.pages.dev | Cloudflare Pages, נבנה אוטומטית מ-`main`. משתנים: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `NODE_VERSION=22` |
 | כניסה | מייל + סיסמה, ואז TOTP חובה לעובדים (aal2) | הרשמה עצמית כבויה. משתמש חדש: admin נותן שורה ב-`app.profiles` ו-`app.user_country_roles` |
 | דרופבוקס של איתי | אפליקציית Dropbox ציבורית (PKCE), App key `b7vd5tnnmgj61op`, redirect `/dropbox` | ה-refresh token והקישור לתיקייה ב-`app.integrations` (admin בלבד) |
@@ -68,6 +68,7 @@
   `lib/completeness.ts` (הבדיקות, עם בדיקות יחידה) ו-`pages/Completeness.tsx`. מיגרציה 25.
 - **שיוך אנשי קשר, פעולות, שותפים בחברה (החלטות 79–81):** `components/CardExtras.tsx`. מיגרציה 26.
 - **מסכים עם טאבים (החלטה 283):** `pages/People.tsx` (לקוחות, אנשי קשר) ו-`pages/PropertiesHub.tsx` (נכסים, פרויקטים: `Projects`), כל טאב בכתובת משלו.
+- **כרטיס פרויקט (החלטה 284):** `pages/ProjectCard.tsx` (דירות, מנהלים דרך `contact_assignments`, מסמכים עם `entity_type = 'project'`, מיגרציה 117); פרויקט חדש מטאב הפרויקטים.
 - **שנת בנייה ושיפוץ (החלטה 281):** `year_built`, `renovated`, `renovation_notes` ב-`app.properties` (מיגרציה 115); השדות ב-`components/PropertyAge.tsx`.
 - **הגדרות (admin):** חיבור לדרופבוקס ומשיכת הקבצים של איתי; איפוס הדוחות של איתי (סיבה + קוד במייל
   + TOTP + הקלדת "איפוס").
