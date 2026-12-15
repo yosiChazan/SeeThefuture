@@ -11,6 +11,7 @@ import { filterLeases } from './Leases';
 import { TransferConfirmations } from '../components/TransferConfirmations';
 import { PropertyAnchor } from '../components/PropertyAnchor';
 import { PartyLink } from '../components/EntityLinks';
+import { DashboardNotes } from '../components/DashboardNotes';
 
 // Counts for modules whose data arrives in later stages (intake, WhatsApp).
 function useCount(table: string, column: string, values: string[]) {
@@ -79,6 +80,8 @@ export function Dashboard() {
       </SimpleGrid>
 
       <TransferConfirmations />
+
+      <DashboardNotes />
 
       <Paper withBorder p="md">
         <Title order={4} mb="sm">לפי מדינה</Title>
