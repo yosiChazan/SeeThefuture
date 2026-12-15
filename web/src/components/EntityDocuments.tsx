@@ -9,6 +9,7 @@ import { must, supabase } from '../lib/supabase';
 import { documentLink } from '../lib/viewer';
 import type { Country } from '../lib/types';
 import { QueryState } from './common';
+import { DocumentAiButton } from './DocumentAi';
 
 interface Doc { id: string; doc_type: string; storage_path: string; sensitive: boolean; file_name: string | null; uploaded_at: string }
 export interface DocType { value: string; label: string }
@@ -101,7 +102,7 @@ export function EntityDocuments({ entityType, entityId, country, types, title = 
                       {d.sensitive && <Badge size="xs" variant="light" color="red">רגיש</Badge>}
                     </Group>
                   </Table.Td>
-                  <Table.Td><Anchor size="sm" dir="ltr" onClick={() => open(d)}>{d.file_name ?? d.storage_path.split('/').pop()}</Anchor></Table.Td>
+                  <Table.Td><Group gap={4} wrap="nowrap"><Anchor size="sm" dir="ltr" onClick={() => open(d)}>{d.file_name ?? d.storage_path.split('/').pop()}</Anchor><DocumentAiButton doc={d} compact /></Group></Table.Td>
                   <Table.Td>{date(d.uploaded_at.slice(0, 10))}</Table.Td>
                 </Table.Tr>
               ))}

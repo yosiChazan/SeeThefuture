@@ -11,6 +11,7 @@ import { must, supabase } from '../lib/supabase';
 import type { Country } from '../lib/types';
 import { inViewer, viewerUrl } from '../lib/viewer';
 import { isSheet, SheetPreview } from './SheetPreview';
+import { DocumentAiButton } from './DocumentAi';
 import { allFolders, FolderView, makeFolder, MarkBox, MarkedActions, toClassify, ToClassifyBadge, useCardFolders } from './FileFolders';
 import { docTypeOptions, groupOf, isSensitive, typeInGroup, typeLabel, type FileGroup } from '../lib/fileGroups';
 import { useFileGroups } from '../lib/fileCategories';
@@ -244,6 +245,7 @@ export function PropertyFiles({ propertyId, country }: { propertyId: string; cou
                     {toClassify(d) ? <ToClassifyBadge /> : <Badge size="xs" variant="light">{typeLabel(d.doc_type, GROUPS)}</Badge>}
                     <Group gap={2} wrap="nowrap">
                       <Text size="xs" c="dimmed">{date(d.uploaded_at.slice(0, 10))}</Text>
+                      <DocumentAiButton doc={d} compact />
                       {canEdit && <ActionIcon size="xs" variant="subtle" color="red" aria-label="מחיקה" onClick={(e) => { e.stopPropagation(); remove(d); }}><IconTrash size={12} /></ActionIcon>}
                     </Group>
                   </Group>
@@ -321,7 +323,8 @@ export function PropertyFiles({ propertyId, country }: { propertyId: string; cou
                   setViewing({ ...viewing, doc: { ...viewing.doc, doc_type: t, sensitive: isSensitive(t, GROUPS) } });
                   await qc.invalidateQueries({ queryKey: key });
                 }} /> : <span />}
-              <Button component="a" href={isDoc(viewing.doc) && !isSheet(viewing.doc.file_name ?? viewing.doc.storage_path) ? viewerUrl(viewing.url) : viewing.url} target="_blank" rel="noopener noreferrer" variant="light" leftSection={<IconExternalLink size={14} />}>פתיחה בלשונית חדשה</Button></Group>
+              <Group gap="xs"><DocumentAiButton doc={viewing.doc} />
+              <Button component="a" href={isDoc(viewing.doc) && !isSheet(viewing.doc.file_name ?? viewing.doc.storage_path) ? viewerUrl(viewing.url) : viewing.url} target="_blank" rel="noopener noreferrer" variant="light" leftSection={<IconExternalLink size={14} />}>פתיחה בלשונית חדשה</Button></Group></Group>
           </Stack>
         </Modal>
       )}

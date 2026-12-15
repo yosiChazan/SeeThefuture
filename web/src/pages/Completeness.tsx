@@ -16,6 +16,7 @@ import { useBatches } from '../lib/intake';
 import { idNumberOf, setClientRole, useClients, useContacts, usePartyLinks, useProperties } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 import { documentLink } from '../lib/viewer';
+import { DocumentAiButton } from '../components/DocumentAi';
 
 const DOC_TYPES = [
   { value: 'passport', label: 'דרכון' }, { value: 'id_card', label: 'תעודת זהות וספח' }, { value: 'poa', label: 'ייפוי כוח' },
@@ -60,7 +61,7 @@ function DocLink({ d }: { d: Doc }) {
     const link = await documentLink(d.storage_path, d.file_name);
     if (link.error) notifications.show({ color: 'red', message: link.error }); else window.open(link.url, '_blank');
   }
-  return <Anchor size="sm" dir="ltr" onClick={open}>{d.file_name ?? d.storage_path.split('/').pop()}</Anchor>;
+  return <Group gap={4} wrap="nowrap" display="inline-flex"><Anchor size="sm" dir="ltr" onClick={open}>{d.file_name ?? d.storage_path.split('/').pop()}</Anchor><DocumentAiButton doc={d} compact /></Group>;
 }
 
 // A document's type, changed in place (decisions 64, 69).

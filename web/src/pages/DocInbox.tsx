@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Preview, usePreviews, type Doc } from '../components/ClientDocuments';
+import { DocumentAiButton } from '../components/DocumentAi';
 import { UploadSkips, useUploadSkips } from '../components/UploadSkips';
 import { useAccess } from '../lib/access';
 import { docTypeFor } from '../lib/driveZip';
@@ -289,7 +290,8 @@ export function DocInbox() {
                     <Card.Section style={{ cursor: 'pointer' }} onClick={() => view(d)} title="פתיחה לתצוגה מלאה"><Preview d={d} url={previews?.get(d.storage_path)} /></Card.Section>
                     <Group gap={4} mt={6} wrap="nowrap">
                       <Checkbox size="xs" checked={picked.has(d.id)} onChange={(e) => { const on = e.currentTarget.checked; setPicked((p) => { const n = new Set(p); if (on) n.add(d.id); else n.delete(d.id); return n; }); }} />
-                      <Text size="xs" lineClamp={2} dir="auto" style={{ cursor: 'pointer' }} onClick={() => view(d)}>{d.file_name}</Text>
+                      <Text size="xs" lineClamp={2} dir="auto" style={{ cursor: 'pointer', flex: 1 }} onClick={() => view(d)}>{d.file_name}</Text>
+                      <DocumentAiButton doc={d} compact />
                     </Group>
                   </Card>
                 ))}

@@ -13,6 +13,7 @@ import { COUNTRY_HE, date } from '../lib/format';
 import { must, supabase } from '../lib/supabase';
 import { documentLink } from '../lib/viewer';
 import { isSheet, SheetPreview } from './SheetPreview';
+import { DocumentAiButton } from './DocumentAi';
 import type { Country } from '../lib/types';
 import { QueryState } from './common';
 
@@ -95,7 +96,7 @@ function DocGrid({ docs, previews, canChange, onOpen, onType, options = TYPE_OPT
           ) : <Badge size="xs" mt={4} variant="light">{options.find((o) => o.value === d.doc_type)?.label ?? DOC_TYPE_HE[d.doc_type] ?? d.doc_type}</Badge>}
           <Group justify="space-between" mt={4} gap={4}>
             <Text size="xs" c="dimmed">{COUNTRY_HE[d.country_code]}</Text>
-            <Text size="xs" c="dimmed">{date(d.uploaded_at.slice(0, 10))}</Text>
+            <Group gap={2} wrap="nowrap"><Text size="xs" c="dimmed">{date(d.uploaded_at.slice(0, 10))}</Text><DocumentAiButton doc={d} compact /></Group>
           </Group>
         </Card>
       ))}
