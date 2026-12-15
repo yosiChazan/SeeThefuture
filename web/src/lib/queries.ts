@@ -3,6 +3,7 @@ import { isInactiveStatus } from './propertyStatuses';
 import { must, supabase } from './supabase';
 import type { Account, Country, Currency, Lease, Property } from './types';
 import type { PurchasePayment } from './purchase';
+import { taxIdChanges, type TaxId } from './taxIds';
 
 const LEASE_COLS = `id, property_id, start_date, end_date, rent_amount, rent_currency, deposit_amount, deposit_currency,
   brokerage_fee, brokerage_currency, collect_day, withholding_tax_pct, notes, tenant:parties(id, display_name)`;
@@ -55,7 +56,7 @@ export interface ClientRow {
   phone: string | null;
   phone_label?: string | null;
   extra_phones?: ExtraPhone[];
-  tax_id: string | null;
+  tax_ids?: TaxId[];   // one per country (decision 287)
   address: string | null;
   notes: string | null;
   referred_by: { id: string; display_name: string } | null;
@@ -65,7 +66,8 @@ export interface ClientRow {
 
 export interface ExtraPhone { phone: string; label: string | null }   // decision 154
 
-const CLIENT_COLS = `id, display_name, first_name, last_name, legal_name, kind, email, phone, phone_label, extra_phones, tax_id, address, notes,
+const CLIENT_COLS = `id, display_name, first_name, last_name, legal_name, kind, email, phone, phone_label, extra_phones, address, notes,
+  tax_ids:party_tax_ids(country_code, tax_id),
   identity:party_identity(id_number),
   referred_by:parties!referred_by_party_id(id, display_name),
   ownerships(valid_to, property:properties(id, country_code, status)), party_roles!inner(role)`;
@@ -187,6 +189,14 @@ export async function saveIdentity(partyId: string, idNumber: string | null, sou
     return must(await supabase.from('party_identity').delete().eq('party_id', partyId).is('passport_number', null));
   }
   return must(await supabase.from('party_identity').upsert({ party_id: partyId, id_number: idNumber, source, updated_at: new Date().toISOString() }));
+}
+
+// A client's tax numbers per country (decision 287): the changed ones, then the cleared ones.
+export async function saveTaxIds(partyId: string, saved: TaxId[], rows: { country: Country | null; value: string }[]) {
+  const { upsert, remove } = taxIdChanges(saved, rows);
+  const now = new Date().toISOString();
+  if (upsert.length) must(await supabase.from('party_tax_ids').upsert(upsert.map((t) => ({ party_id: partyId, ...t, updated_at: now })), { onConflict: 'party_id,country_code' }));
+  if (remove.length) must(await supabase.from('party_tax_ids').delete().eq('party_id', partyId).in('country_code', remove));
 }
 
 // A client's passport number (decision 273).
