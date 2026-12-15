@@ -31,7 +31,7 @@ const ASSIGNMENT_COLS = `id, role, country_code, property:properties(id, unit_no
 const scopeOf = (a: Assignment): Scope => (a.property ? 'property' : a.building ? 'building' : a.project ? 'project' : a.city ? 'city' : 'country');
 const placeOf = (a: Assignment) => a.property ? <PropertyAnchor id={a.property.id} size="sm">{propertyTitle(a.property)}</PropertyAnchor>
   : a.building ? <>{a.building.name}, <CityLink city={a.building.city.name_he} fz="inherit" /></>
-  : a.project ? <><ProjectLink project={a.project.name} city={a.project.city.name_he} fz="inherit" />, <CityLink city={a.project.city.name_he} fz="inherit" /></>
+  : a.project ? <><ProjectLink id={a.project.id} project={a.project.name} city={a.project.city.name_he} fz="inherit" />, <CityLink city={a.project.city.name_he} fz="inherit" /></>
   : a.city ? <><CityLink city={a.city.name_he} country={a.city.country_code} fz="inherit" />, {COUNTRY_HE[a.city.country_code]}</> : COUNTRY_HE[a.country_code!];
 
 function useGeo() {

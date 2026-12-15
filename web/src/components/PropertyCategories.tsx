@@ -21,7 +21,7 @@ export function PropertyCategories({ p, canEdit }: { p: Property; canEdit: boole
   return (
     <>
       <Group gap={4} wrap="nowrap">
-        <Text size="sm"><ProjectLink project={p.building.project?.name} city={p.building.city.name_he} country={p.country_code} /> · מנהל: <PartyLink party={manager} contact /></Text>
+        <Text size="sm"><ProjectLink id={p.building.project?.id} project={p.building.project?.name} city={p.building.city.name_he} country={p.country_code} /> · מנהל: <PartyLink party={manager} contact /></Text>
         {canEdit && <Tooltip label="שינוי פרויקט ומנהל נכס"><ActionIcon size="xs" variant="subtle" onClick={() => setOpen(true)} aria-label="שינוי"><IconPencil size={12} /></ActionIcon></Tooltip>}
       </Group>
       {open && <Edit p={p} onClose={() => setOpen(false)} onSaved={() => qc.invalidateQueries()} />}

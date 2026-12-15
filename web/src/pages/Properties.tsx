@@ -133,7 +133,7 @@ export function Properties() {
                     <Table.Tr key={p.id}>
                       <Table.Td><CountryBadge code={p.country_code} /></Table.Td>
                       <Table.Td><CityLink city={p.building.city.name_he} country={p.country_code} /></Table.Td>
-                      <Table.Td><ProjectLink project={projectOf(p)} city={p.building.city.name_he} country={p.country_code} /></Table.Td>
+                      <Table.Td><ProjectLink id={p.building.project?.id} project={projectOf(p)} city={p.building.city.name_he} country={p.country_code} /></Table.Td>
                       <Table.Td>{buildingLabel(p.building)}</Table.Td>
                       <Table.Td><PropertyAnchor id={p.id} fw={500}>{p.unit_no}</PropertyAnchor></Table.Td>
                       {georgia && <Table.Td c={p.rooms ? undefined : 'dimmed'}>{roomsLabel(p.rooms) ?? '—'}</Table.Td>}

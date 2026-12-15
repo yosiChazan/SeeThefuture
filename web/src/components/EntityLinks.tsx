@@ -22,7 +22,9 @@ export function cityHref(city: string, country?: Country | null): string {
   return `/properties?${q}`;
 }
 
-export function projectHref(project: string, city?: string | null, country?: Country | null): string {
+// With its id a project opens its card (decision 284); without, the properties list filtered to it.
+export function projectHref(project: string, city?: string | null, country?: Country | null, id?: string | null): string {
+  if (id) return `/projects/${id}`;
   const q = new URLSearchParams();
   if (country) q.set('country', country);
   if (city) q.set('city', city);
@@ -53,7 +55,7 @@ export function CityLink({ city, country, children, ...rest }: Base & { city: st
   return <Anchor component={Link} to={cityHref(city, country)} size="sm" onClick={stop} {...rest}>{children ?? city}</Anchor>;
 }
 
-export function ProjectLink({ project, city, country, children, ...rest }: Base & { project: string | null | undefined; city?: string | null; country?: Country | null }) {
+export function ProjectLink({ id, project, city, country, children, ...rest }: Base & { id?: string | null; project: string | null | undefined; city?: string | null; country?: Country | null }) {
   if (!project) return <>{children ?? '—'}</>;
-  return <Anchor component={Link} to={projectHref(project, city, country)} size="sm" onClick={stop} dir="auto" {...rest}>{children ?? project}</Anchor>;
+  return <Anchor component={Link} to={projectHref(project, city, country, id)} size="sm" onClick={stop} dir="auto" {...rest}>{children ?? project}</Anchor>;
 }
