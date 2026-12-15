@@ -26,7 +26,8 @@ interface Doc { id: string; file_name: string | null; storage_path: string; summ
 export const SUMMARY_COLUMN = 'summary:document_summaries(created_at)';
 
 // A button (full or a small icon) that opens the summary of a document.
-export function DocumentAiButton({ doc, compact = false }: { doc: Doc; compact?: boolean }) {
+// compact: an icon only; small: a small labelled button across a card (document inbox).
+export function DocumentAiButton({ doc, compact = false, small = false }: { doc: Doc; compact?: boolean; small?: boolean }) {
   const [open, setOpen] = useState(false);
   const qc = useQueryClient();
   const [ready, setReady] = useState(hasSummary(doc.summary));
@@ -36,14 +37,14 @@ export function DocumentAiButton({ doc, compact = false }: { doc: Doc; compact?:
   // A span that keeps clicks (also inside the modal, which React bubbles through) from reaching
   // a card that opens the document.
   return (
-    <span onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex' }}>
+    <span onClick={(e) => e.stopPropagation()} style={{ display: small ? 'block' : 'inline-flex' }}>
       {compact ? (
         <Tooltip label={tip}>
           <ActionIcon size="sm" variant={ready ? 'filled' : 'subtle'} color="violet" aria-label={tip} onClick={() => setOpen(true)}>
             <IconSparkles size={15} />
           </ActionIcon>
         </Tooltip>
-      ) : <Button variant={ready ? 'filled' : 'light'} color="violet" leftSection={<IconSparkles size={14} />} onClick={() => setOpen(true)}>{ready ? 'סיכום AI (מוכן)' : 'סיכום AI'}</Button>}
+      ) : <Button size={small ? 'compact-xs' : 'sm'} fullWidth={small} variant={ready ? 'filled' : 'light'} color="violet" leftSection={<IconSparkles size={small ? 12 : 14} />} onClick={() => setOpen(true)}>{ready ? 'סיכום AI (מוכן)' : 'סיכום AI'}</Button>}
       {open && <DocumentAiModal doc={doc} onClose={() => setOpen(false)} onSaved={(fresh) => {
         setReady(true);
         // A new summary: the lists refetch, so every button on this document turns filled.
