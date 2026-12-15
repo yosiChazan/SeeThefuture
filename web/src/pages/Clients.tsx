@@ -1,4 +1,4 @@
-import { Anchor, Badge, Button, Group, Paper, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core';
+import { Anchor, Badge, Button, Group, Paper, Stack, Switch, Table, Text, TextInput } from '@mantine/core';
 import { IconPlus, IconSearch } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { ClientForm } from '../components/ClientForm';
@@ -81,15 +81,14 @@ export function Clients() {
 
   return (
     <Stack>
-      <Group justify="space-between">
-        <Title order={2}>לקוחות</Title>
-        {canAdd && <Button leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>לקוח חדש</Button>}
-      </Group>
       {adding && <ClientForm opened onClose={() => setAdding(false)} />}
-      <Group>
-        <CountryFilter value={country} onChange={(v) => update('country', v)} />
-        <TextInput placeholder="חיפוש שם, ת.ז., מייל או טלפון" leftSection={<IconSearch size={16} />} value={search} onChange={(e) => update('q', e.currentTarget.value)} w={260} />
-        {formerCount > 0 && <Switch size="sm" label={`הסתרת לקוחות לשעבר (${formerCount})`} checked={hideFormer} onChange={(e) => setHideFormer(e.currentTarget.checked)} />}
+      <Group justify="space-between">
+        <Group>
+          <CountryFilter value={country} onChange={(v) => update('country', v)} />
+          <TextInput placeholder="חיפוש שם, ת.ז., מייל או טלפון" leftSection={<IconSearch size={16} />} value={search} onChange={(e) => update('q', e.currentTarget.value)} w={260} />
+          {formerCount > 0 && <Switch size="sm" label={`הסתרת לקוחות לשעבר (${formerCount})`} checked={hideFormer} onChange={(e) => setHideFormer(e.currentTarget.checked)} />}
+        </Group>
+        {canAdd && <Button leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>לקוח חדש</Button>}
       </Group>
       <QueryState q={q}>{() => (
         <Paper withBorder p="sm">
