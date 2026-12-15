@@ -1510,6 +1510,24 @@ exception when check_violation then raise notice 'ok - an AI call needs a known 
 end $$;
 delete from app.ai_calls where model = 'test';
 
+-- Year built and renovation (decision 281) -------------------------------
+
+update app.properties set year_built = 1975, renovated = true, renovation_notes = 'test'
+  where id = '30000000-0000-0000-0000-000000000002';
+select pg_temp.check((select year_built from app.properties where id = '30000000-0000-0000-0000-000000000002') = 1975, 'a property keeps its year built');
+do $$ begin
+  update app.properties set renovated = false where id = '30000000-0000-0000-0000-000000000002';
+  raise exception 'FAILED: a renovation description stayed on an apartment that was not renovated';
+exception when check_violation then raise notice 'ok - a renovation description needs a renovated apartment';
+end $$;
+do $$ begin
+  update app.properties set year_built = 3000 where id = '30000000-0000-0000-0000-000000000002';
+  raise exception 'FAILED: year built 3000 was accepted';
+exception when check_violation then raise notice 'ok - year built must be a real year';
+end $$;
+update app.properties set year_built = null, renovated = null, renovation_notes = null
+  where id = '30000000-0000-0000-0000-000000000002';
+
 -- Audit -----------------------------------------------------------------
 
 select pg_temp.check(

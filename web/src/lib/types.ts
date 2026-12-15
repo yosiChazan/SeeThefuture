@@ -45,6 +45,9 @@ export interface Property {
   floor: string | null;
   sqm: number | null;
   rooms?: 'studio' | '1' | '2' | '3' | null;   // Georgia only (decision 249)
+  year_built?: number | null;                  // decision 281
+  renovated?: boolean | null;
+  renovation_notes?: string | null;
   status: PropertyStatus;
   country_code: Country;
   notes: string | null;

@@ -11,6 +11,7 @@ import { COUNTRY_HE, statusOptions, ROOMS_OPTIONS } from '../lib/format';
 import { useClients } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 import type { Country, PropertyStatus } from '../lib/types';
+import { ageFrom, ageRow, ageValid, PropertyAgeFields } from './PropertyAge';
 
 const NEW = '__new__';
 // No purchase date: ownership counts from before any report (SPEC decision 60).
@@ -31,6 +32,7 @@ export function PropertyForm({ ownerId, onClose }: { ownerId?: string; onClose: 
   const [buildingId, setBuildingId] = useState<string | null>(null);
   const [building, setBuilding] = useState({ name: '', address: '' });
   const [v, setV] = useState({ unit_no: '', floor: '', sqm: '' as number | '', rooms: null as string | null, status: 'vacant' as PropertyStatus, notes: '' });
+  const [age, setAge] = useState(ageFrom({}));
   const [owners, setOwners] = useState<Owner[]>([{ party_id: ownerId ?? null, share: 100 }]);
   const [since, setSince] = useState<string | null>(null);
   const [unknownSince, setUnknownSince] = useState(true);
@@ -50,7 +52,7 @@ export function PropertyForm({ ownerId, onClose }: { ownerId?: string; onClose: 
   const shareSum = owners.reduce((a, o) => a + (o.share || 0), 0);
   const isNew = buildingId === NEW;
   const ready = country && cityId && buildingId && (!isNew || building.name.trim()) && v.unit_no.trim()
-    && owners.every((o) => o.party_id && o.share > 0) && Math.abs(shareSum - 100) < 0.01 && (unknownSince || since);
+    && owners.every((o) => o.party_id && o.share > 0) && Math.abs(shareSum - 100) < 0.01 && (unknownSince || since) && ageValid(age);
   const setOwner = (i: number, patch: Partial<Owner>) => setOwners((os) => os.map((o, j) => (j === i ? { ...o, ...patch } : o)));
 
   async function save() {
@@ -67,7 +69,7 @@ export function PropertyForm({ ownerId, onClose }: { ownerId?: string; onClose: 
       const id = crypto.randomUUID();
       const add = await supabase.from('properties').insert({
         id, building_id: bId, unit_no: v.unit_no.trim(), floor: v.floor.trim() || null, sqm: v.sqm === '' ? null : v.sqm, rooms: country === 'GE' ? v.rooms : null,
-        status: v.status, notes: v.notes.trim() || null,
+        status: v.status, notes: v.notes.trim() || null, ...ageRow(age),
       });
       if (add.error) throw new Error(add.error.code === '23505' ? `בבניין הזה כבר יש דירה ${v.unit_no.trim()}` : add.error.message);
       must(await supabase.from('ownerships').insert(owners.map((o) => ({
@@ -110,6 +112,7 @@ export function PropertyForm({ ownerId, onClose }: { ownerId?: string; onClose: 
           <Select label="סטטוס" allowDeselect={false} value={v.status} onChange={(x) => x && setV({ ...v, status: x as PropertyStatus })}
             data={statusOptions()} />
         </SimpleGrid>
+        <PropertyAgeFields value={age} onChange={setAge} />
 
         <Stack gap={6}>
           <Text size="sm" fw={500}>בעלים</Text>
