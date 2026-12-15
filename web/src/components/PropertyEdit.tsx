@@ -9,11 +9,12 @@ import { statusOptions, ROOMS_OPTIONS } from '../lib/format';
 import { useClients } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 import type { PropertyStatus } from '../lib/types';
+import { ageFrom, ageRow, ageValid, PropertyAgeFields } from './PropertyAge';
 
 const NEW = '__new__';
 
 interface Editable {
-  id: string; unit_no: string; floor: string | null; sqm: number | null; rooms?: string | null; country_code?: string; status: PropertyStatus; notes: string | null;
+  id: string; unit_no: string; floor: string | null; sqm: number | null; rooms?: string | null; year_built?: number | null; renovated?: boolean | null; renovation_notes?: string | null; country_code?: string; status: PropertyStatus; notes: string | null;
   building: { id: string; name: string; address: string | null; city: { id?: string; name_he: string } };
 }
 
@@ -23,6 +24,7 @@ interface Editable {
 export function PropertyEdit({ p, onClose }: { p: Editable; onClose: () => void }) {
   const qc = useQueryClient();
   const [v, setV] = useState({ unit_no: p.unit_no, floor: p.floor ?? '', sqm: (p.sqm ?? '') as number | '', rooms: p.rooms ?? null, status: p.status, notes: p.notes ?? '' });
+  const [age, setAge] = useState(ageFrom(p));
   const [buildingId, setBuildingId] = useState(p.building.id);
   const [b, setB] = useState({ name: p.building.name, address: p.building.address ?? '' });
   const [busy, setBusy] = useState(false);
@@ -52,7 +54,7 @@ export function PropertyEdit({ p, onClose }: { p: Editable; onClose: () => void 
         must(await supabase.from('buildings').update({ name: b.name.trim(), address: b.address.trim() || null }).eq('id', target));
       }
       const up = await supabase.from('properties').update({
-        building_id: target, unit_no: v.unit_no.trim(), floor: v.floor.trim() || null, sqm: v.sqm === '' ? null : v.sqm, rooms: p.country_code === 'GE' ? v.rooms : null, status: v.status, notes: v.notes.trim() || null,
+        building_id: target, unit_no: v.unit_no.trim(), floor: v.floor.trim() || null, sqm: v.sqm === '' ? null : v.sqm, rooms: p.country_code === 'GE' ? v.rooms : null, status: v.status, notes: v.notes.trim() || null, ...ageRow(age),
       }).eq('id', p.id).select('id');
       if (up.error) throw new Error(up.error.code === '23505' ? `בבניין הזה כבר יש דירה ${v.unit_no.trim()}` : up.error.message);
       if (!up.data?.length) throw new Error('אין הרשאה לערוך נכס במדינה הזו');
@@ -88,12 +90,13 @@ export function PropertyEdit({ p, onClose }: { p: Editable; onClose: () => void 
           <Select label="סטטוס" allowDeselect={false} value={v.status} onChange={(x) => x && setV({ ...v, status: x as PropertyStatus })}
             data={statusOptions()} />
         </SimpleGrid>
+        <PropertyAgeFields value={age} onChange={setAge} />
         <Textarea label="הערות" autosize minRows={2} maxRows={12} value={v.notes} onChange={(e) => setV({ ...v, notes: e.currentTarget.value })} />
         <Text size="xs" c="dimmed">כל שינוי נשמר ביומן הפעילות. הבעלים משתנים בכפתור "שינוי בעלות" בטבלת הבעלים.</Text>
         {error && <Alert color="red" title="הנכס לא עודכן">{error}</Alert>}
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>ביטול</Button>
-          <Button onClick={save} loading={busy} disabled={!v.unit_no.trim() || !b.name.trim()}>שמירה</Button>
+          <Button onClick={save} loading={busy} disabled={!v.unit_no.trim() || !b.name.trim() || !ageValid(age)}>שמירה</Button>
         </Group>
       </Stack>
     </Modal>
