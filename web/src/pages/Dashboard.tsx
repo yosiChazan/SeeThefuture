@@ -9,7 +9,6 @@ import { useLeases, useProperties } from '../lib/queries';
 import { supabase } from '../lib/supabase';
 import { filterLeases } from './Leases';
 import { TransferConfirmations } from '../components/TransferConfirmations';
-import { BankReceipts } from '../components/BankReceipts';
 import { PropertyAnchor } from '../components/PropertyAnchor';
 import { PartyLink } from '../components/EntityLinks';
 
@@ -80,7 +79,6 @@ export function Dashboard() {
       </SimpleGrid>
 
       <TransferConfirmations />
-      <BankReceipts />
 
       <Paper withBorder p="md">
         <Title order={4} mb="sm">לפי מדינה</Title>
