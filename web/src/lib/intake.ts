@@ -5,6 +5,7 @@ import { docFromDocx } from '../intake/docx';
 import { matchProperty, sameTenant, type PropertyForMatch } from '../intake/match';
 import type { ParseResult, ParsedLease, ParsedRow, ProposedTransaction } from '../intake/types';
 import { must, supabase } from './supabase';
+import { inList } from './pgfilter';
 import type { Country } from './types';
 
 export interface Source { id: string; name: string; adapter: string; country_code: Country; active: boolean; holder_party_id: string | null }
@@ -114,7 +115,7 @@ async function alreadyPosted(sourceId: string, result: ParseResult) {
   const exact = new Set<string>();
   for (let i = 0; i < fps.length; i += 40) {
     const rows = must(await supabase.from('import_rows').select(POSTED).eq('transaction.status', 'posted')
-      .in('fingerprint', fps.slice(i, i + 40))) as unknown as PostedRow[];
+      .filter('fingerprint', 'in', inList(fps.slice(i, i + 40)))) as unknown as PostedRow[];
     rows.forEach((r) => exact.add(r.fingerprint!));
   }
   const earlier: PostedRow[] = [];
@@ -136,6 +137,11 @@ async function alreadyPosted(sourceId: string, result: ParseResult) {
   }
   return { exact, byKey };
 }
+
+// A row without a date in the file (Itai) by what stays put between versions: the apartment,
+// the kind, the source's text and the amount. Its date is only the file's latest one, or the
+// one someone typed in review, so the date cannot tell it apart.
+const looseKey = (ref: string, p: ProposedTransaction, source?: unknown) => [ref, p.category, typeof source === 'string' ? source : p.description, amountOf(p)].join('|');
 
 // The source's own text when the adapter keeps it (Itai), so a translated description
 // still matches the row it describes.
@@ -193,6 +199,7 @@ export async function createBatch(source: Source, input: File | File[], result: 
   // An opening balance is proposed by every report but posted once (Gershon, SPEC decision 43).
   const fresh = result.rows.filter((r) => !(r.proposed?.category === 'opening_balance' && r.fingerprint && posted.exact.has(r.fingerprint)));
   type NewRow = Omit<ImportRow, 'id' | 'transaction_id'> & { batch_id: string; fingerprint: string | null };
+  const consumed = new Set<PostedRow>();
   const rows = fresh.map((r: ParsedRow): NewRow => {
     // A manual form names the property itself.
     if (!matches.has(r.property.ref)) {
@@ -203,10 +210,19 @@ export async function createBatch(source: Source, input: File | File[], result: 
     let status: RowStatus = !r.proposed ? 'ignored' : m.propertyId ? 'matched' : 'unmatched';
     const errors = [...r.errors];
     let replaces: string | undefined;
+    const loose = r.proposed && r.raw.undated
+      ? [...posted.byKey.values()].flat().find((x) => !consumed.has(x) && looseKey(x.raw.property_ref ?? '', x.proposed, (x.raw as Record<string, unknown>).source_text) === looseKey(r.property.ref, r.proposed!, r.raw.source_text))
+      : undefined;
     if (r.proposed && r.fingerprint && posted.exact.has(r.fingerprint)) status = 'duplicate';
-    else if (r.proposed) {
+    else if (loose) {
+      consumed.add(loose);
+      status = 'duplicate';
+      issues.push(`כבר נרשם מגרסה קודמת בתאריך ${loose.proposed.occurred_on.split('-').reverse().join('.')} (בקובץ אין לשורה תאריך)`);
+    } else if (r.proposed) {
       // The same row as in the earlier version, with a different amount: replace it.
-      const before = posted.byKey.get(identity(r.property.ref, r.proposed, r.raw.source_text))?.shift();
+      const list = posted.byKey.get(identity(r.property.ref, r.proposed, r.raw.source_text));
+      const at = list?.findIndex((x) => !consumed.has(x)) ?? -1;
+      const before = list && at >= 0 ? list.splice(at, 1)[0] : undefined;
       if (before) {
         replaces = before.transaction.id;
         errors.push(`השורה השתנתה מהגרסה הקודמת: היה ${amountOf(before.proposed)}, עכשיו ${amountOf(r.proposed)}. באישור, התנועה הקודמת תבוטל והחדשה תירשם`);
@@ -222,7 +238,7 @@ export async function createBatch(source: Source, input: File | File[], result: 
     };
   });
   // Posted from the earlier version and gone from this one: offered for voiding.
-  for (const old of [...posted.byKey.values()].flat()) {
+  for (const old of [...posted.byKey.values()].flat().filter((x) => !consumed.has(x))) {
     rows.push({
       batch_id: id, row_ref: `removed:${old.row_ref}`, proposed: null, fingerprint: null, issues: [],
       property_id: old.property_id, match_status: 'matched',
