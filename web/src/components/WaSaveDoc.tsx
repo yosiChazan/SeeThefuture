@@ -1,19 +1,21 @@
-import { Alert, Button, Checkbox, Group, Modal, Select, Stack, Text } from '@mantine/core';
+import { Alert, Button, Checkbox, Group, Modal, MultiSelect, Select, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
 import { useAccess } from '../lib/access';
 import { COUNTRY_HE, propertyTitle } from '../lib/format';
 import { useFileGroups } from '../lib/fileCategories';
-import { useClientProperties, useClients } from '../lib/queries';
-import { supabase } from '../lib/supabase';
+import { useClientProperties, useClients, useProperties } from '../lib/queries';
+import { must, supabase } from '../lib/supabase';
+import { PROJECT_DOC_TYPES } from '../pages/ProjectCard';
 import type { Country } from '../lib/types';
 
 // A picture or a document that came in WhatsApp, kept in the system (SPEC decision 195): on the
 // client (as one of its documents) and on any of its apartments (in a file group of the
 // apartment). The file is copied from the chat's storage to the documents' storage, with a row
 // in app.documents that guards it, like any upload. The same file on the same place twice is
-// added once.
+// added once. Also on any other apartment, and on a project's documents (decision 292), with or
+// without a client.
 
 const PARTY_TYPES = [
   { value: 'attachment', label: 'מסמך אחר' }, { value: 'passport', label: 'דרכון' }, { value: 'id_card', label: 'תעודת זהות וספח' }, { value: 'poa', label: 'ייפוי כוח' },
@@ -34,12 +36,30 @@ export function WaSaveDoc({ file, partyId, onClose }: { file: WaFile; partyId: s
   const [partyType, setPartyType] = useState('attachment');
   const [chosen, setChosen] = useState<string[]>([]);
   const [group, setGroup] = useState<string>(image ? 'photos' : 'other');
+  const allProps = useProperties();
+  const [otherProps, setOtherProps] = useState<string[]>([]);
+  const projects = useQuery({
+    queryKey: ['wa-projects'],
+    queryFn: async () => must(await supabase.from('projects').select('id, name, city:cities(name_he, country_code)').order('name')) as unknown as { id: string; name: string; city: { name_he: string; country_code: Country } | null }[],
+  });
+  const [chosenProjects, setChosenProjects] = useState<string[]>([]);
+  const [projectType, setProjectType] = useState('project_other');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const list = client ? props.data ?? [] : [];
   const name = file.file_name || file.media_path.split('/').pop()!;
   // The client's country: of its apartments, else the first the user may edit.
   const editable = (['UA', 'RO', 'GE', 'GR'] as Country[]).filter((c) => access.canEdit(c));
+  const editableProjects = (projects.data ?? []).filter((j) => j.city && editable.includes(j.city.country_code));
+  // The projects of the client's apartments come first.
+  const theirProjects = new Set(list.map((p) => p.building?.project?.id).filter(Boolean));
+  const projectOptions = [...editableProjects].sort((a, b) => Number(theirProjects.has(b.id)) - Number(theirProjects.has(a.id)))
+    .map((j) => ({ value: j.id, label: `${theirProjects.has(j.id) ? '★ ' : ''}${j.name} · ${j.city?.name_he ?? ''}` }));
+  const otherOptions = useMemo(() => (allProps.data ?? []).filter((p) => editable.includes(p.country_code as Country) && !list.some((x) => x.id === p.id))
+    .map((p) => ({ value: p.id, label: `${propertyTitle(p)}${p.building?.city?.name_he ? ` · ${p.building.city.name_he}` : ''}` }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'he', { numeric: true })),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [allProps.data, list, editable.join()]);
   const clientCountry = (list.map((p) => p.country_code as Country).find((c) => editable.includes(c)) ?? editable[0]) as Country | undefined;
 
   async function save() {
@@ -50,7 +70,9 @@ export function WaSaveDoc({ file, partyId, onClose }: { file: WaFile; partyId: s
       const g = groups.find((x) => x.key === group) ?? groups[groups.length - 1];
       const targets = [
         ...(onClient && client && clientCountry ? [{ type: 'party', id: client, country: clientCountry, docType: partyType, sensitive: true }] : []),
-        ...list.filter((p) => chosen.includes(p.id)).map((p) => ({ type: 'property', id: p.id, country: p.country_code as Country, docType: g.uploadType, sensitive: g.sensitive })),
+        ...[...list.filter((p) => chosen.includes(p.id)), ...(allProps.data ?? []).filter((p) => otherProps.includes(p.id))]
+          .map((p) => ({ type: 'property', id: p.id, country: p.country_code as Country, docType: g.uploadType, sensitive: g.sensitive })),
+        ...editableProjects.filter((j) => chosenProjects.includes(j.id)).map((j) => ({ type: 'project', id: j.id, country: j.city!.country_code, docType: projectType, sensitive: true })),
       ];
       let added = 0, there = 0;
       for (const t of targets) {
@@ -72,7 +94,7 @@ export function WaSaveDoc({ file, partyId, onClose }: { file: WaFile; partyId: s
     } catch (x) { setError((x as Error).message); setBusy(false); }
   }
 
-  const count = (onClient && client ? 1 : 0) + chosen.length;
+  const count = (onClient && client ? 1 : 0) + chosen.length + otherProps.length + chosenProjects.length;
   return (
     <Modal opened onClose={onClose} title="שמירה במערכת" size="lg">
       <Stack>
@@ -91,9 +113,16 @@ export function WaSaveDoc({ file, partyId, onClose }: { file: WaFile; partyId: s
                 <Checkbox key={p.id} label={`${propertyTitle(p)}${p.building?.city?.name_he ? ` · ${p.building.city.name_he}` : ''}`} checked={chosen.includes(p.id)}
                   onChange={(e) => setChosen(e.currentTarget.checked ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />
               ))}
-            {chosen.length > 0 && <Select size="xs" w={240} label="בקבוצה בנכס" data={groups.map((g) => ({ value: g.key, label: g.label }))} value={group} allowDeselect={false} onChange={(x) => x && setGroup(x)} />}
           </Stack>
         </>}
+        <Stack gap={4}>
+          <MultiSelect label={client ? 'נכס אחר' : 'בנכס'} placeholder="בחירת נכס" searchable clearable limit={80} data={otherOptions} value={otherProps} onChange={setOtherProps} />
+          {(chosen.length > 0 || otherProps.length > 0) && <Select size="xs" w={240} label="בקבוצה בנכס" data={groups.map((g) => ({ value: g.key, label: g.label }))} value={group} allowDeselect={false} onChange={(x) => x && setGroup(x)} />}
+        </Stack>
+        <Group align="flex-end">
+          <MultiSelect style={{ flex: 1 }} label="בפרויקט" placeholder="בחירת פרויקט" searchable clearable data={projectOptions} value={chosenProjects} onChange={setChosenProjects} />
+          {chosenProjects.length > 0 && <Select size="xs" w={180} label="סוג המסמך" data={PROJECT_DOC_TYPES} value={projectType} allowDeselect={false} onChange={(x) => x && setProjectType(x)} />}
+        </Group>
         {onClient && client && !clientCountry && <Alert color="orange">אין לך הרשאת עריכה לאף מדינה: אי אפשר לשמור על הלקוח.</Alert>}
         {error && <Alert color="red">{error}</Alert>}
         <Group justify="flex-end">
