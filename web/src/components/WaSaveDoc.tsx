@@ -38,6 +38,7 @@ export function WaSaveDoc({ file, partyId, onClose }: { file: WaFile; partyId: s
   const [group, setGroup] = useState<string>(image ? 'photos' : 'other');
   const allProps = useProperties();
   const [otherProps, setOtherProps] = useState<string[]>([]);
+  const [otherClients, setOtherClients] = useState<string[]>([]);
   const projects = useQuery({
     queryKey: ['wa-projects'],
     queryFn: async () => must(await supabase.from('projects').select('id, name, city:cities(name_he, country_code)').order('name')) as unknown as { id: string; name: string; city: { name_he: string; country_code: Country } | null }[],
@@ -60,6 +61,11 @@ export function WaSaveDoc({ file, partyId, onClose }: { file: WaFile; partyId: s
     .sort((a, b) => a.label.localeCompare(b.label, 'he', { numeric: true })),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [allProps.data, list, editable.join()]);
+  // Any other client, in the country of its apartments (else the first the user may edit).
+  const countryOf = (partyId: string) => ((allProps.data ?? []).filter((p) => p.ownerships.some((o) => o.party?.id === partyId))
+    .map((p) => p.country_code as Country).find((c) => editable.includes(c)) ?? editable[0]) as Country | undefined;
+  const clientOptions = (clients.data ?? []).filter((c) => c.id !== client).map((c) => ({ value: c.id, label: c.display_name }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'he'));
   const clientCountry = (list.map((p) => p.country_code as Country).find((c) => editable.includes(c)) ?? editable[0]) as Country | undefined;
 
   async function save() {
@@ -70,6 +76,8 @@ export function WaSaveDoc({ file, partyId, onClose }: { file: WaFile; partyId: s
       const g = groups.find((x) => x.key === group) ?? groups[groups.length - 1];
       const targets = [
         ...(onClient && client && clientCountry ? [{ type: 'party', id: client, country: clientCountry, docType: partyType, sensitive: true }] : []),
+        ...otherClients.map((id) => ({ id, country: countryOf(id) })).filter((x) => x.country)
+          .map((x) => ({ type: 'party', id: x.id, country: x.country!, docType: partyType, sensitive: true })),
         ...[...list.filter((p) => chosen.includes(p.id)), ...(allProps.data ?? []).filter((p) => otherProps.includes(p.id))]
           .map((p) => ({ type: 'property', id: p.id, country: p.country_code as Country, docType: g.uploadType, sensitive: g.sensitive })),
         ...editableProjects.filter((j) => chosenProjects.includes(j.id)).map((j) => ({ type: 'project', id: j.id, country: j.city!.country_code, docType: projectType, sensitive: true })),
@@ -94,7 +102,7 @@ export function WaSaveDoc({ file, partyId, onClose }: { file: WaFile; partyId: s
     } catch (x) { setError((x as Error).message); setBusy(false); }
   }
 
-  const count = (onClient && client ? 1 : 0) + chosen.length + otherProps.length + chosenProjects.length;
+  const count = (onClient && client ? 1 : 0) + chosen.length + otherProps.length + otherClients.length + chosenProjects.length;
   return (
     <Modal opened onClose={onClose} title="שמירה במערכת" size="lg">
       <Stack>
@@ -115,6 +123,10 @@ export function WaSaveDoc({ file, partyId, onClose }: { file: WaFile; partyId: s
               ))}
           </Stack>
         </>}
+        <Group align="flex-end">
+          <MultiSelect style={{ flex: 1 }} label={client ? 'לקוח אחר' : 'אצל לקוח'} placeholder="בחירת לקוח" searchable clearable limit={80} data={clientOptions} value={otherClients} onChange={setOtherClients} />
+          {!(onClient && client) && otherClients.length > 0 && <Select size="xs" w={180} label="סוג המסמך" data={PARTY_TYPES} value={partyType} allowDeselect={false} onChange={(x) => x && setPartyType(x)} />}
+        </Group>
         <Stack gap={4}>
           <MultiSelect label={client ? 'נכס אחר' : 'בנכס'} placeholder="בחירת נכס" searchable clearable limit={80} data={otherOptions} value={otherProps} onChange={setOtherProps} />
           {(chosen.length > 0 || otherProps.length > 0) && <Select size="xs" w={240} label="בקבוצה בנכס" data={groups.map((g) => ({ value: g.key, label: g.label }))} value={group} allowDeselect={false} onChange={(x) => x && setGroup(x)} />}
