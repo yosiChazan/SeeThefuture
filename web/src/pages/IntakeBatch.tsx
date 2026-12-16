@@ -9,6 +9,7 @@ import { CountryBadge, QueryState } from '../components/common';
 import { useAccess } from '../lib/access';
 import { CATEGORY_HE, date, money, owners, propertyTitle } from '../lib/format';
 import { batchFiles, batchNotes, useBatch, type ImportRow, type RowStatus } from '../lib/intake';
+import { inList } from '../lib/pgfilter';
 import { useProperties } from '../lib/queries';
 import { supabase } from '../lib/supabase';
 import type { Currency } from '../lib/types';
@@ -105,7 +106,7 @@ export function IntakeBatch() {
       const m = new Map<string, string>();   // fingerprint → when that intake was approved
       for (let i = 0; i < prints.length; i += 150) {
         const { data, error } = await supabase.from('import_rows').select('fingerprint, batch:import_batches!inner(status, reviewed_at, received_at)')
-          .in('fingerprint', prints.slice(i, i + 150)).eq('match_status', 'ignored').neq('batch_id', id!).eq('batch.status', 'committed');
+          .filter('fingerprint', 'in', inList(prints.slice(i, i + 150))).eq('match_status', 'ignored').neq('batch_id', id!).eq('batch.status', 'committed');
         if (error) throw error;
         for (const r of (data ?? []) as unknown as { fingerprint: string; batch: { reviewed_at: string | null; received_at: string } }[]) {
           const at = (r.batch.reviewed_at ?? r.batch.received_at).slice(0, 10);

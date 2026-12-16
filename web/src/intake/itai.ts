@@ -166,17 +166,19 @@ export function parseItai(book: Book, fileName = ''): ParseResult {
   // `source` is Itai's own text. The description shown is its Hebrew translation, so the
   // fingerprint (and the "changed since" comparison) use the original, which a better
   // translation never changes.
-  const push = (row: Omit<ParsedRow, 'fingerprint'> & { counterparty: string; source: string }) => {
+  // A row without a date in the file is shown on the file's latest date, which moves with
+  // every new version: its fingerprint leaves the date out, so the next version finds it.
+  const push = (row: Omit<ParsedRow, 'fingerprint'> & { counterparty: string; source: string; undated?: boolean }) => {
     const p = row.proposed!;
     if (p.occurred_on > latest) latest = p.occurred_on;
     const amount = p.entries[0].amount;
-    const { counterparty, source, ...rest } = row;
+    const { counterparty, source, undated, ...rest } = row;
     const translated = p.description !== source && source ? [`במקור: ${source}`] : [];
     // Two months are often paid on the same day for the same amount; the month and
     // the text tell them apart.
     rows.push({
-      ...rest, issues: [...rest.issues, ...translated], raw: { ...rest.raw, source_text: source },
-      fingerprint: [ADAPTER, row.property.ref, p.category, p.occurred_on, p.period, amount, counterparty, source].join('|'),
+      ...rest, issues: [...rest.issues, ...translated], raw: { ...rest.raw, source_text: source, ...(undated ? { undated: true } : {}) },
+      fingerprint: [ADAPTER, row.property.ref, p.category, undated ? 'undated' : p.occurred_on, undated ? '' : p.period, amount, counterparty, source].join('|'),
     });
   };
   const month = (d: string) => `${d.slice(0, 8)}01`;
@@ -316,7 +318,7 @@ export function parseItai(book: Book, fileName = ''): ParseResult {
             { amount: round2(amount), currency: 'RON', account: { kind: 'client_bank', holder: 'beneficiary' } },
           ],
         },
-        issues: note ? [itaiHebrew(note)] : [], errors, counterparty: 'paid to owner', source: what,
+        issues: note ? [itaiHebrew(note)] : [], errors, counterparty: 'paid to owner', source: what, undated: !date,
         raw: { sheet: g.sheet, row: r, property_ref: property.ref },
       });
     }
@@ -347,7 +349,7 @@ export function parseItai(book: Book, fileName = ''): ParseResult {
             { amount: -round2(amount), currency: 'RON', account: { kind: 'client_bank', holder: 'beneficiary' } },
           ],
         },
-        issues: [], errors, counterparty: `invoice ${invoice}`, source: details, raw,
+        issues: [], errors, counterparty: `invoice ${invoice}`, source: details, raw, undated: !date,
       });
       push({
         ref: `Received!R${r}`, property, kind: `מע"מ ${Math.round(vat * 100)}%`,
@@ -359,7 +361,7 @@ export function parseItai(book: Book, fileName = ''): ParseResult {
             { amount: vatPart, currency: 'RON', external: 'source' },
           ],
         },
-        issues: [`ההחזר ${round2(amount)} lei כולל מע"מ; ${round2(amount - vatPart)} lei מכסים הוצאות`], errors, counterparty: `vat ${invoice}`, source: details, raw,
+        issues: [`ההחזר ${round2(amount)} lei כולל מע"מ; ${round2(amount - vatPart)} lei מכסים הוצאות`], errors, counterparty: `vat ${invoice}`, source: details, raw, undated: !date,
       });
     }
   }

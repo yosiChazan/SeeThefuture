@@ -9,6 +9,7 @@ import { matchProperty, sameOwner, sameTenant, type PropertyForMatch } from './m
 import { FormatError } from './types.ts';
 import { dayMonth, findPeriod, num } from './util.ts';
 import { parseVitaly } from './vitaly.ts';
+import { inList } from '../lib/pgfilter.ts';
 
 // Fixtures are the real January 2026 reports with every owner name replaced.
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')) as GridJson;
@@ -160,6 +161,28 @@ test('Itai: the whole history, rent to the owner, expenses and repayments throug
   const undated = r.rows.find((x) => x.raw.sheet === 'Expenses' && /jul\.2024/.test(String(x.raw.source_text)) && x.issues.some((i) => /לפי החודש שבתיאור/.test(i)));
   assert.equal(undated?.proposed!.occurred_on, '2024-07-01');
   assert.deepEqual(undated?.errors, []);
+});
+
+test('Itai: a row without a date keeps its fingerprint when the file gets newer rows', () => {
+  const book = fixtureBook('itai_client.json');
+  const received = book.findIndex((g) => g.sheet === 'Received from owner');
+  const incomes = book.findIndex((g) => g.sheet === 'Incomes');
+  const undated = (newer?: string) => {
+    const copy = structuredClone(book);
+    delete (copy[received].cells as Record<string, unknown>)['2,2'];
+    // A newer version of the file: its latest income moves the file's latest date.
+    if (newer) (copy[incomes].cells as Record<string, unknown>)['114,2'] = newer;
+    return parseItai(bookFromJson(copy)).rows.filter((x) => x.ref === 'Received!R2');
+  };
+  const before = undated(), after = undated('2026-12-15');
+  assert.equal(before.length, 2, 'the repayment and its VAT');
+  assert.ok(before.every((x) => x.raw.undated === true && x.fingerprint!.includes('|undated|')));
+  assert.notEqual(before[0].proposed!.occurred_on, after[0].proposed!.occurred_on, 'shown on the latest date of each version');
+  assert.deepEqual(after.map((x) => x.fingerprint), before.map((x) => x.fingerprint));
+});
+
+test('PostgREST in-list: quotes and backslashes in a value are escaped', () => {
+  assert.equal(inList(['a', 'say "hi" (now)', 'back\\slash']), '("a","say \\"hi\\" (now)","back\\\\slash")');
 });
 
 test('Itai: a sheet the adapter does not read is named in a warning', () => {
