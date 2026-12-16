@@ -387,6 +387,12 @@ export function parseItai(book: Book, fileName = ''): ParseResult {
   else if (Math.abs(expected - ours) > 1) warnings.push(`נוסחת האיזון לא מתאימה: ${equation}, אבל לפי Totals של איתי ${fmt(round2(expected))} lei`);
   else checks.push(`נוסחת האיזון מול איתי מתאימה: ${equation}, ולפי Totals ${fmt(round2(expected))} lei (${meaning(expected)})`);
 
+  // A sheet we do not read (another year, another apartment, a second "paid" list) would
+  // drop its amounts without a word: name it, so someone opens it before approving.
+  const known = /^(incomes|expenses|received from owner|totals)$|paid to owner/i;
+  const unread = book.sheets.map((g) => g.sheet).filter((s) => !known.test(s.trim()));
+  if (unread.length) warnings.push(`בקובץ יש גיליונות שהקליטה לא קוראת: ${unread.map((s) => `"${s}"`).join(', ')}. לפתוח אותם בקובץ ולבדוק שאין בהם תשלומים או הוצאות`);
+
   if (!rows.length) warnings.push('לא נמצאו שורות בקובץ');
   return {
     period: month(latest || '2026-01-01'), rows, warnings, checks, scope: owner,

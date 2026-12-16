@@ -162,6 +162,15 @@ test('Itai: the whole history, rent to the owner, expenses and repayments throug
   assert.deepEqual(undated?.errors, []);
 });
 
+test('Itai: a sheet the adapter does not read is named in a warning', () => {
+  const plain = parseItai(bookFromJson(fixtureBook('itai_client.json')));
+  assert.ok(!plain.warnings.some((w) => /גיליונות שהקליטה לא קוראת/.test(w)), 'the known sheets raise nothing');
+  const book = fixtureBook('itai_client.json');
+  const extra = { ...book[2], sheet: 'Paid 2024' };
+  const r = parseItai(bookFromJson([...book, extra]));
+  assert.ok(r.warnings.some((w) => /גיליונות שהקליטה לא קוראת: "Paid 2024"/.test(w)));
+});
+
 test('Itai: a file without the expected sheets stops the import', () => {
   assert.throws(() => parseItai(bookFromJson(fixtureBook('itai_client.json').slice(0, 1))), FormatError);
 });
