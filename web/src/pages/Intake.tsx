@@ -1,9 +1,10 @@
 import { Alert, Anchor, Badge, Button, Chip, FileInput, Group, List, Modal, Paper, Select, Stack, Switch, Table, Text, Title } from '@mantine/core';
-import { IconBrandDropbox, IconFileSpreadsheet, IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconBrandDropbox, IconBuildingBank, IconFileSpreadsheet, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { BankStatementVerify } from '../components/BankStatementVerify';
 import { CountryBadge, QueryState } from '../components/common';
 import { DropboxPull } from '../components/DropboxPull';
 import { DeletePending } from '../components/DeletePending';
@@ -102,6 +103,7 @@ export function Intake() {
   const [adding, setAdding] = useState(false);
   const [pulling, setPulling] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   // By default only what waits for approval (SPEC decision 117); posted reports on a switch,
   // rejected and voided ones on another (decision 59).
   const [showPosted, setShowPosted] = useState(false);
@@ -123,6 +125,7 @@ export function Intake() {
             <Button variant="default" color="red" leftSection={<IconTrash size={16} />} onClick={() => setDeleting(true)}>מחיקת דוחות ממתינים</Button>
           )}
           {access.isAdmin && itai && <Button variant="default" leftSection={<IconBrandDropbox size={16} />} onClick={() => setPulling(true)}>משיכה מהדרופבוקס</Button>}
+          {access.countries.includes('RO') && <Button variant="default" leftSection={<IconBuildingBank size={16} />} onClick={() => setVerifying(true)}>אימות מול דף בנק</Button>}
           {canAdd && <Button leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>דוח חדש</Button>}
         </Group>
       </Group>
@@ -182,6 +185,7 @@ export function Intake() {
       }}</QueryState>
       {adding && <NewReport onClose={() => setAdding(false)} />}
       {pulling && itai && <DropboxPull source={itai} onClose={() => setPulling(false)} />}
+      {verifying && <BankStatementVerify onClose={() => setVerifying(false)} />}
       {deleting && batches.data && <DeletePending batches={batches.data} onClose={() => setDeleting(false)} />}
     </Stack>
   );

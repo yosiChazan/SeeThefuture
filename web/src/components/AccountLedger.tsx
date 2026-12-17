@@ -10,6 +10,7 @@ import type { EntryRow } from '../lib/queries';
 import { nextSort, sortLedger, type LedgerKey, type LedgerSort } from '../lib/ledgerSort';
 import { toggleRows, totalsByCurrency } from '../lib/selection';
 import { SourceBadge, useTransactionSources, type TxnSource } from './SourceBadge';
+import { VerifiedBadge, useVerifications, type Verification } from './TransferVerified';
 import { ExportButtons } from './ExportButtons';
 import type { Account, Currency } from '../lib/types';
 import { PartyLink } from './EntityLinks';
@@ -196,6 +197,12 @@ function Voided({ accountIds }: { accountIds: string[] }) {
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+// The verification of the transfers to owners among the rows shown (decision 293).
+type VerifiedRows = { map: Map<string, Verification>; entries: Set<string> };
+function Verified({ e, v }: { e: EntryRow; v?: VerifiedRows }) {
+  if (!v?.entries.has(e.id)) return null;
+  return <><br /><VerifiedBadge v={v.map.get(e.transaction.id)} /></>;
+}
 const typeOf = (e: EntryRow) => categoryLabel(e.transaction.category, e.property?.building?.city?.name_en);
 // The apartment a row belongs to (decision 155), on a client's card.
 const unitOf = (e: EntryRow) => (e.property?.building ? propertyTitle({ unit_no: e.property.unit_no, building: e.property.building }) : '');
@@ -230,6 +237,11 @@ export function AccountLedger({ accounts, entries, property = false, edit, title
   // The source column shows only for the viewer who may see a source here (decision 138).
   const sources = useTransactionSources(entries.map((e) => e.transaction.id));
   const showSrc = (sources.data?.size ?? 0) > 0;
+  // Transfers into an owner's own account show whether they were verified (decision 293).
+  const clientBank = new Set(accounts.filter((a) => a.kind === 'client_bank').map((a) => a.id));
+  const transfers = entries.filter((e) => e.transaction.category === 'transfer' && Number(e.amount) > 0 && clientBank.has(e.account_id ?? ''));
+  const verifications = useVerifications(transfers.map((e) => e.transaction.id));
+  const verified = verifications.data ? { map: verifications.data, entries: new Set(transfers.map((e) => e.id)) } : undefined;
   return (
     <Stack>
       <Group gap="sm">
@@ -261,7 +273,7 @@ export function AccountLedger({ accounts, entries, property = false, edit, title
       {voiding && <VoidTxn e={voiding} onClose={() => setVoiding(null)} />}
       {moving && <MoveToProperty entries={marked} all={entries} onClose={(done) => { setMoving(false); if (done) marks.clear(); }} />}
       {!shown.length && <Text c="dimmed" size="sm">עוד אין תנועות. הן ייכנסו עם קליטת הדוחות מהמנהלים המקומיים.</Text>}
-      {view === 'date' && !!shown.length && <ByDate title={title} accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} sources={showSrc ? sources.data : undefined} marks={marks} onVoid={setVoiding} />}
+      {view === 'date' && !!shown.length && <ByDate title={title} accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} sources={showSrc ? sources.data : undefined} verified={verified} marks={marks} onVoid={setVoiding} />}
       {view === 'both' && !!shown.length && <Combined title={title} accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} marks={marks} onVoid={setVoiding} />}
       {showVoid && <Voided accountIds={accounts.map((a) => a.id)} />}
       {marked.length > 0 && (
@@ -315,7 +327,7 @@ export function AccountLedger({ accounts, entries, property = false, edit, title
                       <Table.Tr key={e.id} onClick={rowClick(marks, order, e.id)} style={markStyle(marks.selected.has(e.id))}>
                         <MarkBox m={marks} order={order} id={e.id} />
                         <Table.Td>{date(e.transaction.occurred_on)}</Table.Td>
-                        <Table.Td>{typeOf(e)}</Table.Td>
+                        <Table.Td>{typeOf(e)}<Verified e={e} v={verified} /></Table.Td>
                         {!property && <Table.Td><Text size="xs">{unitOf(e)}</Text></Table.Td>}
                         <Table.Td><Text size="sm" lineClamp={2}>{descOf(e)}</Text></Table.Td>
                         {showSrc && <Table.Td>{sources.data?.get(e.transaction.id) && <SourceBadge src={sources.data.get(e.transaction.id)!} importBatchId={e.transaction.import_batch_id} country={e.transaction.country_code} />}</Table.Td>}
@@ -338,9 +350,9 @@ export function AccountLedger({ accounts, entries, property = false, edit, title
 const accountName = (a: Account, property: boolean) =>
   `${ACCOUNT_KIND_HE[a.kind] ?? a.kind} · ${a.holder.display_name}${property ? ` · של ${a.beneficiary.display_name}` : ''}`;
 
-function ByDate({ title, accounts, entries, from, property, edit, sources, marks, onVoid }: {
+function ByDate({ title, accounts, entries, from, property, edit, sources, verified, marks, onVoid }: {
   title: string; accounts: Account[]; entries: EntryRow[]; from: string | null; property: boolean; edit?: { can: (e: EntryRow) => boolean; open: (transactionId: string) => void };
-  sources?: Map<string, TxnSource>; marks: Marks; onVoid: (e: EntryRow) => void;
+  sources?: Map<string, TxnSource>; verified?: VerifiedRows; marks: Marks; onVoid: (e: EntryRow) => void;
 }) {
   const showSrc = !!sources;
   const [account, setAccount] = useState<string | null>(null);
@@ -380,7 +392,7 @@ function ByDate({ title, accounts, entries, from, property, edit, sources, marks
                 <Table.Tr key={e.id} onClick={rowClick(marks, order, e.id)} style={markStyle(marks.selected.has(e.id))}>
                   <MarkBox m={marks} order={order} id={e.id} />
                   <Table.Td>{date(e.transaction.occurred_on)}</Table.Td>
-                  <Table.Td>{typeOf(e)}</Table.Td>
+                  <Table.Td>{typeOf(e)}<Verified e={e} v={verified} /></Table.Td>
                   {!property && <Table.Td><Text size="xs">{unitOf(e)}</Text></Table.Td>}
                   <Table.Td><Text size="sm" lineClamp={2}>{descOf(e)}</Text></Table.Td>
                   <Table.Td><Text size="xs">{accountName(a, property)}</Text></Table.Td>

@@ -73,6 +73,9 @@
 - **שמות הם קישורים (החלטה 285):** `components/EntityLinks.tsx` (`PartyLink`, `OwnerLinks`, `CityLink`, `ProjectLink`); כל הכתובות נבנות שם.
 - **נקודה אדומה ברומניה (החלטה 286):** `red_dot` ב-`app.properties` (מיגרציה 118, רק RO, עם מילוי 34 הדירות האדומות); `components/RedDot.tsx`.
 - **מספרי מס לפי מדינה (החלטה 287):** `app.party_tax_ids` (מיגרציה 120, במקום `parties.tax_id`); `web/src/lib/taxIds.ts` (עם בדיקות), בטופס הלקוח ובכרטיס. מילוי מהמסמכים בעזרת AI (החלטה 288): `pages/TaxIdsFromDocs.tsx`, `lib/taxFromDocs.ts`.
+- **אימות העברות מול דף בנק (החלטה 293):** "אימות מול דף בנק" בקליטת דוחות. קורא דף חשבון Libra (PDF) ב-`web/src/intake/libra.ts`
+  (שורות מ-pdf.js: `intake/pdflines.ts`, `lib/pdftext.ts`), ההתאמה ב-`intake/verify.ts` (עם בדיקות), המסך `components/BankStatementVerify.tsx`,
+  התג בכרטיס החשבון `components/TransferVerified.tsx`. מיגרציה 121.
 - **פתקים בדף הראשי (החלטה 291):** `components/DashboardNotes.tsx` בלוח הבקרה, קריאה בלבד של כל הפתקים (`app.entity_notes`) עם קישור לכרטיס.
 - **שנת בנייה ושיפוץ (החלטה 281):** `year_built`, `renovated`, `renovation_notes` ב-`app.properties` (מיגרציה 115); השדות ב-`components/PropertyAge.tsx`.
 - **הגדרות (admin):** חיבור לדרופבוקס ומשיכת הקבצים של איתי; איפוס הדוחות של איתי (סיבה + קוד במייל
