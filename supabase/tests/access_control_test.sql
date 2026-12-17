@@ -1548,6 +1548,52 @@ reset role;
 select pg_temp.check((select count(*) from app.audit_log where table_name = 'party_tax_ids') >= 3, 'tax number changes are audited');
 delete from app.party_tax_ids;
 
+-- Verifying transfers against a bank statement (decision 293) -------------
+
+insert into app.accounts (id, holder_party_id, beneficiary_party_id, country_code, currency, kind) values
+  ('79200000-0000-0000-0000-000000000001', 'a0000000-0000-4000-8000-000000000001', '10000000-0000-0000-0000-000000000001', 'RO', 'RON', 'manager_cash'),
+  ('79200000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'RO', 'RON', 'client_bank');
+insert into app.transactions (id, country_code, occurred_on, period, category, description, status)
+  values ('79200000-0000-0000-0000-000000000003', 'RO', '2026-06-05', '2026-06-01', 'transfer', 'העברה לבעלים', 'draft'),
+         ('79200000-0000-0000-0000-000000000004', 'RO', '2026-09-15', '2026-09-01', 'transfer', 'העברה לבעלים', 'draft');
+insert into app.entries (transaction_id, account_id, amount, currency) values
+  ('79200000-0000-0000-0000-000000000003', '79200000-0000-0000-0000-000000000001', -280.60, 'RON'),
+  ('79200000-0000-0000-0000-000000000003', '79200000-0000-0000-0000-000000000002', 280.60, 'RON'),
+  ('79200000-0000-0000-0000-000000000004', '79200000-0000-0000-0000-000000000001', -1182.20, 'RON'),
+  ('79200000-0000-0000-0000-000000000004', '79200000-0000-0000-0000-000000000002', 1182.20, 'RON');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+update app.transactions set status = 'posted' where id in ('79200000-0000-0000-0000-000000000003', '79200000-0000-0000-0000-000000000004');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from app.client_transfers where owner_id = '10000000-0000-0000-0000-000000000001' and confirmed_at is null and occurred_on < '2026-11-26') = 2,
+  'old transfers are listed for verification, unverified');
+insert into app.transfer_confirmations (transaction_id, confirmed_by, method, bank_date, bank_amount, bank_ref, bank_iban, bank_details, note)
+  values ('79200000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-00000000000b', 'bank_statement', '2026-06-09', 280.60, 'FT261601TNW2', 'RO00BREL0000000000000001', 'chirie', 'דף חשבון Libra');
+select pg_temp.check((select method || ' ' || bank_date from app.client_transfers where transaction_id = '79200000-0000-0000-0000-000000000003') = 'bank_statement 2026-06-09',
+  'a Romania editor verifies a transfer from the statement, with the bank''s date');
+do $$ begin
+  insert into app.transfer_confirmations (transaction_id, confirmed_by, method, bank_date, bank_amount, bank_ref, bank_iban)
+    values ('79200000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-00000000000b', 'bank_statement', '2026-09-15', 1182.20, 'FT261601TNW2', 'RO00BREL0000000000000001');
+  raise exception 'FAILED: one bank credit verified two transfers';
+exception when unique_violation then raise notice 'ok - one bank credit verifies one transfer';
+end $$;
+do $$ begin
+  insert into app.transfer_confirmations (transaction_id, confirmed_by, method)
+    values ('79200000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-00000000000b', 'bank_statement');
+  raise exception 'FAILED: a statement verification without the bank''s details';
+exception when check_violation then raise notice 'ok - a statement verification keeps what the bank shows';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+do $$ begin
+  insert into app.transfer_confirmations (transaction_id, confirmed_by, method, bank_date, bank_amount, bank_ref, bank_iban)
+    values ('79200000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-00000000000c', 'bank_statement', '2026-09-15', 1182.20, 'FT26258NB7HW', 'RO00BREL0000000000000001');
+  raise exception 'FAILED: Ukraine finance verified a Romanian transfer';
+exception when insufficient_privilege then raise notice 'ok - verifying needs edit rights in the transfer''s country';
+end $$;
+reset role;
+delete from app.transfer_confirmations where transaction_id in ('79200000-0000-0000-0000-000000000003', '79200000-0000-0000-0000-000000000004');
+
 -- Audit -----------------------------------------------------------------
 
 select pg_temp.check(
