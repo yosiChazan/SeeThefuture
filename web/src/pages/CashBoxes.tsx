@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Collapse, Group, Modal, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Checkbox, Collapse, Group, Modal, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
@@ -301,17 +301,33 @@ function Divide({ box, sum, left, onClose }: { box: Box; sum: CashMovement; left
 
 // Editing a movement entered by hand (SPEC decision 119): date, amount and notes; its author
 // or an admin. A client's part is paid again with the new amount (app.cash_edit_movement).
-function EditMovement({ m, onClose }: { m: CashMovement; onClose: () => void }) {
+// A sum sent to us (decision 297): its parts can take the sum's date too, so that the transfers
+// in the clients' cards follow it; each part is paid again on that date.
+function EditMovement({ m, parts = [], onClose }: { m: CashMovement; parts?: CashMovement[]; onClose: () => void }) {
   const qc = useQueryClient();
   const [v, setV] = useState({ on: m.occurred_on as string | null, amount: Math.abs(Number(m.amount)) as number | '', notes: m.notes ?? '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [withParts, setWithParts] = useState(true);
+  const moving = m.kind === 'to_office' && withParts ? parts.filter((p) => !p.mirror_of && p.occurred_on !== v.on) : [];
   async function save() {
     setBusy(true); setError(null);
     const r = await supabase.rpc('cash_edit_movement', { p_movement: m.id, p_on: v.on, p_amount: Number(v.amount), p_notes: v.notes.trim() || null });
+    if (r.error) { setBusy(false); setError(r.error.message); return; }
+    let moved = 0;
+    for (const p of moving) {
+      const x = await supabase.rpc('cash_edit_movement', { p_movement: p.id, p_on: v.on, p_amount: Math.abs(Number(p.amount)), p_notes: p.notes });
+      if (x.error) {
+        setBusy(false);
+        setError(`הסכום עודכן, ו-${moved} מתוך ${moving.length} שורות החלוקה עברו לתאריך החדש. שורה נכשלה: ${x.error.message}`);
+        await qc.invalidateQueries();
+        return;
+      }
+      moved++;
+    }
     setBusy(false);
-    if (r.error) { setError(r.error.message); return; }
-    notifications.show({ color: 'teal', message: m.transaction_id ? 'עודכן; ההעברה ללקוח נרשמה מחדש בסכום החדש' : 'עודכן' });
+    notifications.show({ color: 'teal', message: moved ? `עודכן; ${moved} שורות החלוקה נרשמו מחדש בתאריך ${date(v.on!)}, גם בכרטיסי הלקוחות`
+      : m.transaction_id ? 'עודכן; ההעברה ללקוח נרשמה מחדש בסכום החדש' : 'עודכן' });
     await qc.invalidateQueries();
     onClose();
   }
@@ -322,6 +338,10 @@ function EditMovement({ m, onClose }: { m: CashMovement; onClose: () => void }) 
         <NumberInput label={`סכום (${m.currency})`} required min={0} thousandSeparator="," value={v.amount} onChange={(x) => setV({ ...v, amount: x === '' ? '' : Number(x) })} />
         <TextInput label="פירוט" value={v.notes} onChange={(e) => setV({ ...v, notes: e.currentTarget.value })} />
         {m.transaction_id && <Text size="xs" c="dimmed">ההעברה בכרטיס הלקוח תבוטל ותירשם מחדש בסכום ובתאריך החדשים.</Text>}
+        {m.kind === 'to_office' && parts.some((p) => !p.mirror_of) && (
+          <Checkbox checked={withParts} onChange={(e) => setWithParts(e.currentTarget.checked)} label="גם החלוקה עוברת לתאריך הזה"
+            description={moving.length ? `${moving.length} שורות בתאריך אחר: ההעברות בכרטיסי הלקוחות יבוטלו וירשמו מחדש בתאריך הזה, באותו סכום ובאותו שער` : 'כל שורות החלוקה כבר בתאריך הזה'} />
+        )}
         {error && <Alert color="red">{error}</Alert>}
         <Group justify="flex-end"><Button variant="default" onClick={onClose}>ביטול</Button><Button onClick={save} loading={busy} disabled={!v.on || !v.amount}>שמירה</Button></Group>
       </Stack>
@@ -433,7 +453,7 @@ export function CashBoxes() {
                             <Table.Tr key={p.id}>
                               <Table.Td>{p.kind === 'office_fee' ? 'המשרד (עמלות)' : nameOf(p)}</Table.Td>
                               <Table.Td style={{ whiteSpace: 'nowrap' }}>{money(-Number(p.amount), cur(p.currency))}</Table.Td>
-                              <Table.Td><Text size="xs" c="dimmed">{p.kind === 'to_client' ? (p.fx_transaction_id ? 'הומר והועבר, נרשם בכרטיס הלקוח' : 'נרשם בכרטיס הלקוח') : ''}</Text></Table.Td>
+                              <Table.Td><Text size="xs" c="dimmed">{p.kind === 'to_client' ? (p.fx_transaction_id ? 'הומר והועבר, נרשם בכרטיס הלקוח' : 'נרשם בכרטיס הלקוח') : ''}{p.occurred_on !== m.occurred_on ? ` · בתאריך ${date(p.occurred_on)}` : ''}</Text></Table.Td>
                               <Table.Td><Group gap={2} wrap="nowrap">
                                 {canEditM(p) && <Button size="compact-xs" variant="subtle" onClick={() => setEditingM(p)}>עריכה</Button>}
                                 {canWrite && <ActionIcon size="sm" variant="subtle" color="red" onClick={() => remove(p)} aria-label="מחיקה"><IconTrash size={12} /></ActionIcon>}
@@ -483,7 +503,7 @@ export function CashBoxes() {
           </Paper>
           {adding && <NewMovement box={box} onClose={() => setAdding(false)} />}
           {sending && <SendToOffice box={box} onClose={() => setSending(false)} />}
-          {editingM && <EditMovement m={editingM} onClose={() => setEditingM(null)} />}
+          {editingM && <EditMovement m={editingM} parts={parts.filter((p) => p.parent_id === editingM.id)} onClose={() => setEditingM(null)} />}
           {dividing && <Divide box={box} sum={dividing} left={division(dividing, parts).left} onClose={() => setDividing(null)} />}
         </>
       )}
