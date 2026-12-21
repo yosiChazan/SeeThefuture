@@ -1596,6 +1596,48 @@ delete from app.transfer_confirmations where transaction_id in ('79200000-0000-0
 
 -- Audit -----------------------------------------------------------------
 
+-- Personal agenda (decision 294) ------------------------------------------
+
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+insert into app.agenda_items (title, due_at, fixed_time, estimate_minutes) values ('פגישה עם רואה החשבון', now() + interval '2 hours', true, 45);
+insert into app.agenda_items (title, source_kind, source_id, source_label) values ('לענות ללקוח', 'chat', gen_random_uuid(), 'שיחה');
+select pg_temp.check((select count(*) from app.agenda_items) = 2, 'an employee adds lines to their own agenda');
+update app.agenda_items set started_at = now() - interval '20 minutes', done_at = now() where title = 'לענות ללקוח';
+select pg_temp.check((select done_at is not null from app.agenda_items where title = 'לענות ללקוח'), 'a line is checked off');
+do $$ begin
+  insert into app.agenda_items (title, fixed_time) values ('בלי שעה', true);
+  raise exception 'FAILED: a meeting without an hour was accepted';
+exception when check_violation then raise notice 'ok - a meeting needs an hour';
+end $$;
+do $$ begin
+  insert into app.agenda_items (user_id, title) values ('00000000-0000-0000-0000-00000000000c', 'לאחר');
+  raise exception 'FAILED: a line was added to someone else''s agenda';
+exception when insufficient_privilege then raise notice 'ok - nobody writes in another''s agenda';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.check(not exists (select 1 from app.agenda_items), 'not even an admin sees another''s agenda');
+update app.agenda_items set title = 'x';
+select pg_temp.check((select count(*) from app.agenda_items where title = 'x') = 0, 'an admin does not change another''s agenda');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+select pg_temp.check(not exists (select 1 from app.agenda_items), 'management does not see another''s agenda');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b', 'aal1');
+select pg_temp.check(not exists (select 1 from app.agenda_items), 'the agenda needs the second factor');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+do $$ begin
+  insert into app.agenda_items (title) values ('לקוח');
+  raise exception 'FAILED: a client user got an agenda';
+exception when insufficient_privilege then raise notice 'ok - the agenda is for staff';
+end $$;
+reset role;
+insert into app.ai_calls (kind, model) values ('agenda_propose', 'test'), ('agenda_plan', 'test');
+select pg_temp.check((select count(*) from app.ai_calls where kind like 'agenda_%') = 2, 'agenda AI calls are counted');
+delete from app.ai_calls where model = 'test';
+delete from app.agenda_items;
+
 select pg_temp.check(
   (select count(*) from app.audit_log where table_name = 'transactions') >= 2,
   'ledger changes are audited');

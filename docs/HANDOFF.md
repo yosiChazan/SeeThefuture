@@ -76,6 +76,8 @@
 - **אימות העברות מול דף בנק (החלטה 293):** "אימות מול דף בנק" בקליטת דוחות. קורא דף חשבון Libra (PDF) ב-`web/src/intake/libra.ts`
   (שורות מ-pdf.js: `intake/pdflines.ts`, `lib/pdftext.ts`), ההתאמה ב-`intake/verify.ts` (עם בדיקות), המסך `components/BankStatementVerify.tsx`,
   התג בכרטיס החשבון `components/TransferVerified.tsx`. מיגרציה 121.
+- **סדר יום אישי (החלטה 294):** `pages/Agenda.tsx` (`/agenda`, ו-`/agenda/mini` בלי התפריט), `components/Agenda.tsx` (הלוח, "הוסף לסדר יום", החלון הצף),
+  הסדר ב-`lib/agenda.ts` (עם בדיקות), ה-AI ב-`supabase/functions/agenda-ai`. מיגרציה 122.
 - **פתקים בדף הראשי (החלטה 291):** `components/DashboardNotes.tsx` בלוח הבקרה, קריאה בלבד של כל הפתקים (`app.entity_notes`) עם קישור לכרטיס.
 - **שנת בנייה ושיפוץ (החלטה 281):** `year_built`, `renovated`, `renovation_notes` ב-`app.properties` (מיגרציה 115); השדות ב-`components/PropertyAge.tsx`.
 - **הגדרות (admin):** חיבור לדרופבוקס ומשיכת הקבצים של איתי; איפוס הדוחות של איתי (סיבה + קוד במייל
