@@ -1633,6 +1633,11 @@ do $$ begin
 exception when insufficient_privilege then raise notice 'ok - the agenda is for staff';
 end $$;
 reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+update app.agenda_items set worked_minutes = worked_minutes + 25, started_at = null, done_at = null where title = 'פגישה עם רואה החשבון';
+select pg_temp.check((select worked_minutes = 25 and started_at is null and done_at is null from app.agenda_items where title = 'פגישה עם רואה החשבון'),
+  'a line is stopped to continue later, keeping the minutes worked');
+reset role;
 insert into app.ai_calls (kind, model) values ('agenda_propose', 'test'), ('agenda_plan', 'test');
 select pg_temp.check((select count(*) from app.ai_calls where kind like 'agenda_%') = 2, 'agenda AI calls are counted');
 delete from app.ai_calls where model = 'test';

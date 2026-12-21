@@ -1,12 +1,12 @@
-import { ActionIcon, Alert, Badge, Box, Button, Checkbox, Group, Loader, Modal, NumberInput, Paper, SegmentedControl, Stack, Switch, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Checkbox, Group, Loader, Modal, NumberInput, Paper, SegmentedControl, Stack, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconCalendarCheck, IconCalendarPlus, IconCheck, IconExternalLink, IconPlayerPlay, IconSparkles, IconTrash } from '@tabler/icons-react';
+import { IconCalendarCheck, IconCalendarPlus, IconCheck, IconExternalLink, IconPencil, IconPlayerPause, IconPlayerPlay, IconSparkles, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { agendaForAi, averageMinutes, doneToday, fmtMinutes, rankAgenda, type AgendaItem, type AgendaPriority, type AgendaSource, type Ranked, type Urgency } from '../lib/agenda';
+import { agendaForAi, averageMinutes, continueLater, doneToday, looksLikeMeeting, fmtMinutes, rankAgenda, type AgendaItem, type AgendaPriority, type AgendaSource, type ContinueWhen, type Ranked, type Urgency } from '../lib/agenda';
 import { must, supabase } from '../lib/supabase';
 
 // The personal agenda (decision 294): each employee's own checklist, ranked so that the line to do
@@ -14,7 +14,7 @@ import { must, supabase } from '../lib/supabase';
 // proposes the line; the person edits and approves it.
 
 const KEY = ['agenda'];
-const COLS = 'id, title, details, due_at, fixed_time, estimate_minutes, priority, source_kind, source_id, source_label, source_path, started_at, done_at, created_at';
+const COLS = 'id, title, details, due_at, fixed_time, estimate_minutes, priority, source_kind, source_id, source_label, source_path, started_at, done_at, created_at, worked_minutes';
 
 /** The person's own lines: every open one, and the done ones of the last 60 days (for the average). */
 export function useAgenda() {
@@ -45,7 +45,12 @@ const URGENCY: Record<Urgency, { color: string; label: string }> = {
 // ---- Adding a line --------------------------------------------------------------------------
 
 export interface LineDraft { title: string; details: string; due: string; fixed_time: boolean; estimate_minutes: number | ''; priority: AgendaPriority }
-const emptyDraft = (title = ''): LineDraft => ({ title, details: '', due: '', fixed_time: false, estimate_minutes: '', priority: 'medium' });
+// An hour is when the line starts (a meeting) unless the person says it is a deadline (decision 296).
+const emptyDraft = (title = ''): LineDraft => ({ title, details: '', due: '', fixed_time: true, estimate_minutes: '', priority: 'medium' });
+const draftOf = (i: AgendaItem): LineDraft => ({ title: i.title, details: i.details ?? '', due: toLocalInput(i.due_at), fixed_time: i.due_at ? i.fixed_time : true,
+  estimate_minutes: i.estimate_minutes ?? '', priority: i.priority });
+const lineFields = (d: LineDraft) => ({ title: d.title.trim(), details: d.details.trim() || null, due_at: d.due ? dayjs(d.due).toISOString() : null,
+  fixed_time: !!d.due && d.fixed_time, estimate_minutes: d.estimate_minutes === '' ? null : d.estimate_minutes, priority: d.priority });
 // A native date-and-time field works in the floating window too (no popover in another document).
 const toLocalInput = (iso: string | null | undefined) => (iso ? dayjs(iso).format('YYYY-MM-DDTHH:mm') : '');
 
@@ -57,7 +62,7 @@ async function propose(src: LineSource): Promise<{ draft: LineDraft; question: s
   });
   if (error || !data?.title) throw new Error(error?.message ?? 'ה-AI לא הציע שורה');
   return {
-    draft: { title: data.title, details: data.details ?? '', due: toLocalInput(data.due_at), fixed_time: !!data.fixed_time && !!data.due_at,
+    draft: { title: data.title, details: data.details ?? '', due: toLocalInput(data.due_at), fixed_time: !!data.due_at && (!!data.fixed_time || looksLikeMeeting(data.title)),
       estimate_minutes: data.estimate_minutes ?? '', priority: data.priority ?? 'medium' },
     question: data.question ?? null,
   };
@@ -66,8 +71,7 @@ async function propose(src: LineSource): Promise<{ draft: LineDraft; question: s
 export async function insertLine(d: LineDraft, src: LineSource) {
   const kind: AgendaSource = src.source === 'text' ? 'manual' : src.source;
   return must(await supabase.from('agenda_items').insert({
-    title: d.title.trim(), details: d.details.trim() || null, due_at: d.due ? dayjs(d.due).toISOString() : null,
-    fixed_time: !!d.due && d.fixed_time, estimate_minutes: d.estimate_minutes === '' ? null : d.estimate_minutes, priority: d.priority,
+    ...lineFields(d),
     source_kind: kind, source_id: kind === 'manual' ? null : src.id ?? null,
     source_label: kind === 'manual' ? null : src.label?.slice(0, 300) || null, source_path: kind === 'manual' ? null : sourcePath(src),
   }).select('id'));
@@ -75,14 +79,14 @@ export async function insertLine(d: LineDraft, src: LineSource) {
 
 /** The line to approve: what the AI proposed (or the label), editable. Inline, so it works in a
  *  modal and inside the floating window alike. */
-export function LineEditor({ src, ai = true, compact = false, onDone, onCancel }: { src: LineSource; ai?: boolean; compact?: boolean; onDone: () => void; onCancel: () => void }) {
+export function LineEditor({ src, item, ai = true, compact = false, onDone, onCancel }: { src: LineSource; item?: AgendaItem; ai?: boolean; compact?: boolean; onDone: () => void; onCancel: () => void }) {
   const qc = useQueryClient();
-  const [draft, setDraft] = useState<LineDraft | null>(ai ? null : emptyDraft(src.text ?? src.label ?? ''));
+  const [draft, setDraft] = useState<LineDraft | null>(item ? draftOf(item) : ai ? null : emptyDraft(src.text ?? src.label ?? ''));
   const [question, setQuestion] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!ai) return;
+    if (!ai || item) return;
     let live = true;
     propose(src).then((r) => { if (live) { setDraft(r.draft); setQuestion(r.question); } })
       .catch((e) => { if (live) { setFailed((e as Error).message); setDraft(emptyDraft(src.text ?? src.label ?? '')); } });
@@ -94,9 +98,10 @@ export function LineEditor({ src, ai = true, compact = false, onDone, onCancel }
     if (!draft?.title.trim()) return;
     setBusy(true);
     try {
-      await insertLine(draft, src);
+      if (item) must(await supabase.from('agenda_items').update(lineFields(draft)).eq('id', item.id).select('id'));
+      else await insertLine(draft, src);
       await qc.invalidateQueries({ queryKey: KEY });
-      notifications.show({ color: 'teal', message: 'נוסף לסדר היום' });
+      notifications.show({ color: 'teal', message: item ? 'נשמר' : 'נוסף לסדר היום' });
       onDone();
     } catch (e) { notifications.show({ color: 'red', message: (e as Error).message }); } finally { setBusy(false); }
   }
@@ -109,15 +114,16 @@ export function LineEditor({ src, ai = true, compact = false, onDone, onCancel }
       <Textarea label={compact ? undefined : 'פרטים'} placeholder="פרטים (לא חובה)" autosize minRows={compact ? 1 : 2} maxRows={6} value={draft.details} size={compact ? 'xs' : 'sm'}
         onChange={(e) => set({ details: e.currentTarget.value })} />
       <Group gap="xs" align="flex-end" wrap="wrap">
-        <TextInput type="datetime-local" label="מתי" size="xs" w={190} value={draft.due} onChange={(e) => set({ due: e.currentTarget.value, fixed_time: e.currentTarget.value ? draft.fixed_time : false })} />
+        <TextInput type="datetime-local" label="מתי" size="xs" w={190} value={draft.due} onChange={(e) => set({ due: e.currentTarget.value })} />
         <NumberInput label="כמה זמן (דק׳)" size="xs" w={110} min={1} max={1440} value={draft.estimate_minutes} onChange={(v) => set({ estimate_minutes: typeof v === 'number' ? v : '' })} />
       </Group>
-      <Switch size="xs" label="פגישה / שיחה בשעה קבועה" checked={draft.fixed_time} disabled={!draft.due} onChange={(e) => set({ fixed_time: e.currentTarget.checked })} />
+      {draft.due && <SegmentedControl size="xs" value={draft.fixed_time ? 'start' : 'end'} onChange={(v) => set({ fixed_time: v === 'start' })}
+        data={[{ value: 'start', label: 'מתחיל בשעה הזו (פגישה)' }, { value: 'end', label: 'צריך להסתיים עד' }]} />}
       <SegmentedControl size="xs" value={draft.priority} onChange={(v) => set({ priority: v as AgendaPriority })}
         data={[{ value: 'high', label: 'דחוף' }, { value: 'medium', label: 'רגיל' }, { value: 'low', label: 'יכול לחכות' }]} />
       <Group justify="flex-end" gap="xs">
         <Button size="xs" variant="default" onClick={onCancel}>ביטול</Button>
-        <Button size="xs" onClick={save} loading={busy} disabled={!draft.title.trim()} leftSection={<IconCheck size={14} />}>אישור והוספה</Button>
+        <Button size="xs" onClick={save} loading={busy} disabled={!draft.title.trim()} leftSection={<IconCheck size={14} />}>{item ? 'שמירה' : 'אישור והוספה'}</Button>
       </Group>
     </Stack>
   );
@@ -162,6 +168,39 @@ const timeOf = (r: Ranked) => {
   return d.isSame(dayjs(), 'day') ? d.format('HH:mm') : d.isSame(dayjs().add(1, 'day'), 'day') ? `מחר ${d.format('HH:mm')}` : d.format('DD.MM HH:mm');
 };
 
+/** "המשך אחר כך" (decision 295): where I stopped, and when to go on. The line stays open. */
+function ContinueEditor({ item, compact, onDone }: { item: AgendaItem; compact: boolean; onDone: () => void }) {
+  const qc = useQueryClient();
+  const [note, setNote] = useState('');
+  const [when, setWhen] = useState<ContinueWhen>('none');
+  const [custom, setCustom] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true);
+    await patch(item.id, continueLater(item, new Date(), note, when, custom));
+    await qc.invalidateQueries({ queryKey: KEY });
+    setBusy(false);
+    notifications.show({ color: 'teal', message: 'נשמר. השורה נשארת בסדר היום' });
+    onDone();
+  }
+  return (
+    <Paper withBorder p="xs" mt={6} bg="white">
+      <Stack gap={6}>
+        <Text size="xs" fw={600}>המשך אחר כך: {item.title}</Text>
+        <Textarea size="xs" autosize minRows={1} maxRows={4} placeholder="איפה עצרתי / מה נשאר (לא חובה)" value={note} data-autofocus
+          onChange={(e) => setNote(e.currentTarget.value)} />
+        <SegmentedControl size="xs" value={when} onChange={(v) => setWhen(v as ContinueWhen)} fullWidth={compact}
+          data={[{ value: 'none', label: 'בלי שעה' }, { value: 'hour', label: 'בעוד שעה' }, { value: 'tomorrow', label: 'מחר 9:00' }, { value: 'custom', label: 'שעה אחרת' }]} />
+        {when === 'custom' && <TextInput type="datetime-local" size="xs" w={200} value={custom} onChange={(e) => setCustom(e.currentTarget.value)} />}
+        <Group justify="flex-end" gap="xs">
+          <Button size="compact-xs" variant="default" onClick={onDone}>ביטול</Button>
+          <Button size="compact-xs" color="orange" loading={busy} disabled={when === 'custom' && !custom} onClick={save}>שמירה</Button>
+        </Group>
+      </Stack>
+    </Paper>
+  );
+}
+
 interface Plan { now_id: string | null; reason: string; next: { id: string; note: string }[]; tip: string | null }
 
 /** The agenda: the line to do now on top, then the rest, the quick add, and what was done today.
@@ -180,6 +219,10 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
   const [plan, setPlan] = useState<Plan | null>(null);
   const [planning, setPlanning] = useState(false);
   const [showDone, setShowDone] = useState(false);
+  const [pausing, setPausing] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editor = (i: AgendaItem) => editingId === i.id && (
+    <Paper withBorder p="xs" mt={6} bg="white"><LineEditor compact={compact} item={i} src={{ source: 'text' }} onDone={() => setEditingId(null)} onCancel={() => setEditingId(null)} /></Paper>);
   const refresh = () => qc.invalidateQueries({ queryKey: KEY });
   const open = (path: string) => (onOpenPath ? onOpenPath(path) : navigate(path));
 
@@ -217,16 +260,20 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
       <Box style={{ flex: 1, minWidth: 0 }}>
         <Group gap={6} wrap="wrap">
           <Text size={compact ? 'xs' : 'sm'} fw={r.item.started_at ? 700 : 500} style={{ overflowWrap: 'anywhere' }}>{r.item.title}</Text>
-          {timeOf(r) && <Badge size="xs" variant="light" color={URGENCY[r.urgency].color}>{r.item.fixed_time ? '🕑 ' : 'עד '}{timeOf(r)}</Badge>}
+          {timeOf(r) && <Badge size="xs" variant="light" color={URGENCY[r.urgency].color}>{r.item.fixed_time ? '🕑 מתחיל ' : 'עד '}{timeOf(r)}</Badge>}
           {r.item.priority === 'high' && <Badge size="xs" color="red" variant="dot">דחוף</Badge>}
           {r.item.started_at && <Badge size="xs" color="teal" variant="light">בעבודה</Badge>}
         </Group>
         {(r.reason || noteOf(r.item.id)) && <Text size="xs" c={r.urgency === 'now' || r.urgency === 'overdue' ? 'red.7' : 'dimmed'}>{noteOf(r.item.id) ?? r.reason}</Text>}
         {!compact && r.item.details && <Text size="xs" c="dimmed" style={{ whiteSpace: 'pre-wrap' }}>{r.item.details}</Text>}
         {sourceLink(r.item)}
+        {pausing === r.item.id && <ContinueEditor item={r.item} compact={compact} onDone={() => setPausing(null)} />}
+        {editor(r.item)}
       </Box>
       <Group gap={0} wrap="nowrap">
         <ActionIcon size="sm" variant="subtle" color={r.item.started_at ? 'teal' : 'gray'} onClick={() => start(r.item)} aria-label="התחלתי" title={r.item.started_at ? 'ביטול התחלה' : 'התחלתי (למדידת הזמן)'}><IconPlayerPlay size={14} /></ActionIcon>
+        <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => setEditingId(editingId === r.item.id ? null : r.item.id)} aria-label="עריכה" title="עריכה"><IconPencil size={14} /></ActionIcon>
+        <ActionIcon size="sm" variant="subtle" color="orange" onClick={() => setPausing(pausing === r.item.id ? null : r.item.id)} aria-label="המשך אחר כך" title="עבדתי על זה, אמשיך אחר כך"><IconPlayerPause size={14} /></ActionIcon>
         <ActionIcon size="sm" variant="subtle" color="red" onClick={() => remove(r.item)} aria-label="מחיקה" title="מחיקה"><IconTrash size={14} /></ActionIcon>
       </Group>
     </Group>
@@ -241,7 +288,7 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
               <Text size="xs" c="violet.8" fw={700}>עכשיו</Text>
               <Text fw={700} size={compact ? 'sm' : 'lg'} style={{ overflowWrap: 'anywhere' }}>{top.item.title}</Text>
               <Group gap={6}>
-                {timeOf(top) && <Badge size="sm" variant="light" color={URGENCY[top.urgency].color}>{top.item.fixed_time ? '🕑 ' : 'עד '}{timeOf(top)}</Badge>}
+                {timeOf(top) && <Badge size="sm" variant="light" color={URGENCY[top.urgency].color}>{top.item.fixed_time ? '🕑 מתחיל ' : 'עד '}{timeOf(top)}</Badge>}
                 {top.item.estimate_minutes && <Badge size="sm" variant="light" color="gray">~{fmtMinutes(top.item.estimate_minutes)}</Badge>}
               </Group>
               {plan?.now_id === top.item.id ? <Text size="xs" c="violet.9" mt={4}>✨ {plan.reason}</Text> : top.reason && <Text size="xs" c="dimmed" mt={4}>{top.reason}</Text>}
@@ -252,8 +299,12 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
               <Button size="compact-sm" color="teal" leftSection={<IconCheck size={14} />} onClick={() => toggle(top.item)}>בוצע</Button>
               <Button size="compact-sm" variant={top.item.started_at ? 'filled' : 'light'} color="violet" leftSection={<IconPlayerPlay size={14} />} onClick={() => start(top.item)}>
                 {top.item.started_at ? 'בעבודה' : 'התחלתי'}</Button>
+              <Button size="compact-sm" variant="subtle" color="gray" leftSection={<IconPencil size={14} />} onClick={() => setEditingId(editingId === top.item.id ? null : top.item.id)}>עריכה</Button>
+              <Button size="compact-sm" variant="light" color="orange" leftSection={<IconPlayerPause size={14} />} onClick={() => setPausing(pausing === top.item.id ? null : top.item.id)}>המשך אחר כך</Button>
             </Stack>
           </Group>
+          {pausing === top.item.id && <ContinueEditor item={top.item} compact={compact} onDone={() => setPausing(null)} />}
+          {editor(top.item)}
         </Paper>
       ) : q.isLoading ? <Loader size="sm" /> : <Text c="dimmed" size="sm">סדר היום ריק. מה הדבר הבא?</Text>}
 

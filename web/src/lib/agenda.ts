@@ -23,6 +23,8 @@ export interface AgendaItem {
   started_at: string | null;
   done_at: string | null;
   created_at: string;
+  /** Minutes already worked before the person stopped to continue later (decision 295). */
+  worked_minutes?: number;
 }
 
 export type Urgency = 'overdue' | 'now' | 'soon' | 'today' | 'later';
@@ -36,8 +38,8 @@ const MIN = 60_000;
  *  left open overnight). With fewer than 3 lines, their estimates; then 30 minutes. */
 export function averageMinutes(items: AgendaItem[]): { minutes: number; basis: 'history' | 'estimates' | 'default'; count: number } {
   const timed = items
-    .filter((i) => i.started_at && i.done_at)
-    .map((i) => ({ at: Date.parse(i.done_at!), m: (Date.parse(i.done_at!) - Date.parse(i.started_at!)) / MIN }))
+    .filter((i) => i.done_at && (i.started_at || (i.worked_minutes ?? 0) > 0))
+    .map((i) => ({ at: Date.parse(i.done_at!), m: workedMinutes(i, new Date(i.done_at!)) }))
     .filter((x) => x.m >= 2 && x.m <= 480)
     .sort((a, b) => b.at - a.at)
     .slice(0, 50);
@@ -46,6 +48,32 @@ export function averageMinutes(items: AgendaItem[]): { minutes: number; basis: '
   if (est.length >= 3) return { minutes: Math.round(mean(est)), basis: 'estimates', count: est.length };
   return { minutes: DEFAULT_MINUTES, basis: 'default', count: 0 };
 }
+
+/** Minutes worked on a line so far: the stretches before (continued later) and the one running now. */
+export function workedMinutes(i: AgendaItem, now: Date): number {
+  const running = i.started_at ? Math.max(0, (now.getTime() - Date.parse(i.started_at)) / MIN) : 0;
+  return (i.worked_minutes ?? 0) + running;
+}
+
+export type ContinueWhen = 'none' | 'hour' | 'tomorrow' | 'custom';
+/** "Continue later" (decision 295): the minutes worked are kept, the running stretch stops, what is
+ *  left is added to the details, and the line gets a new time to continue (a deadline, not a meeting). */
+export function continueLater(i: AgendaItem, now: Date, note: string, when: ContinueWhen, custom?: string | null) {
+  const stamp = now.toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const due = when === 'hour' ? new Date(now.getTime() + 60 * MIN)
+    : when === 'tomorrow' ? new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0)
+    : when === 'custom' && custom ? new Date(custom) : null;
+  const line = `⏸ ${stamp}${note.trim() ? `: ${note.trim()}` : ''}`;
+  return {
+    worked_minutes: Math.round(workedMinutes(i, now)),
+    started_at: null,
+    details: (i.details ? `${i.details}\n${line}` : line).slice(-5000),
+    ...(when === 'none' ? {} : { due_at: due && !isNaN(due.getTime()) ? due.toISOString() : null, fixed_time: false }),
+  };
+}
+
+/** A line that is an appointment (decision 296): its hour is when it starts, not a deadline. */
+export const looksLikeMeeting = (title: string) => /פגיש|ישיב|שיחה|שיחת|זום|zoom|meet|call|ראיון|ביקור/i.test(title);
 
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const BASE: Record<AgendaPriority, number> = { high: 600, medium: 400, low: 200 };
@@ -67,7 +95,8 @@ export function rankItem(item: AgendaItem, now: Date, avg: number): Ranked {
   if (!item.due_at) {
     const waitDays = Math.min(7, Math.max(0, (t - Date.parse(item.created_at)) / (24 * 60 * MIN)));
     const score = BASE[item.priority] + waitDays * 10 + started;
-    return { item, score, urgency: 'today', minutesLeft: null, reason: item.started_at ? 'כבר התחלת' : '' };
+    const worked = item.worked_minutes ? `עבדת עליה ${fmtMinutes(item.worked_minutes)}` : '';
+    return { item, score: score + (item.worked_minutes ? 100 : 0), urgency: 'today', minutesLeft: null, reason: item.started_at ? 'כבר התחלת' : worked };
   }
   const left = (Date.parse(item.due_at) - t) / MIN;
   const lead = item.fixed_time ? avg : item.estimate_minutes ?? avg;

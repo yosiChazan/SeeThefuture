@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { agendaForAi, averageMinutes, doneToday, fmtMinutes, rankAgenda, type AgendaItem } from './agenda.ts';
+import { agendaForAi, averageMinutes, continueLater, doneToday, fmtMinutes, looksLikeMeeting, rankAgenda, type AgendaItem } from './agenda.ts';
 
 const NOW = new Date('2026-12-21T10:00:00+02:00');
 const at = (min: number) => new Date(NOW.getTime() + min * 60_000).toISOString();
@@ -75,4 +75,28 @@ test('done today, minutes in words, and the text for the AI', () => {
   const text = agendaForAi(rankAgenda([it('x', { title: 'פגישה', due_at: at(20), fixed_time: true })], NOW, 30), NOW, 30);
   assert.match(text, /זמן ממוצע למשימה: 30/);
   assert.match(text, /\[x\] פגישה · פגישה\/שעה קבועה/);
+});
+
+test('continue later keeps the minutes worked, and the average counts the whole line', () => {
+  const line = it('x', { started_at: at(-40), details: 'פרטים', worked_minutes: 20 });
+  const p = continueLater(line, NOW, 'נשאר לשלוח את הקובץ', 'hour');
+  assert.equal(p.worked_minutes, 60);
+  assert.equal(p.started_at, null);
+  assert.match(p.details, /^פרטים\n⏸ .*: נשאר לשלוח את הקובץ$/);
+  assert.equal(p.due_at, at(60));
+  assert.equal(p.fixed_time, false);
+  const tomorrow = continueLater(line, NOW, '', 'tomorrow');
+  assert.equal(new Date(tomorrow.due_at!).getHours(), 9);
+  assert.equal(new Date(tomorrow.due_at!).getDate(), NOW.getDate() + 1);
+  assert.ok(!('due_at' in continueLater(line, NOW, '', 'none')));
+  // Done after two stretches: 25 minutes before, 10 now; three such lines average 35.
+  const done = (id: string) => it(id, { worked_minutes: 25, started_at: at(-10), done_at: at(0) });
+  assert.deepEqual(averageMinutes([done('a'), done('b'), done('c')]), { minutes: 35, basis: 'history', count: 3 });
+  // A line continued later stays above a fresh one of the same priority.
+  assert.deepEqual(order([it('fresh'), it('cont', { worked_minutes: 15 })]), ['cont', 'fresh']);
+});
+
+test('a meeting, a call or a visit is recognised as an appointment', () => {
+  for (const t of ['פגישת הנהלה', 'פגישה עם דוד', 'שיחה עם גרשון', 'ישיבת צוות', 'Zoom with Itai']) assert.ok(looksLikeMeeting(t), t);
+  for (const t of ['לשלוח דוח לאיתי', 'לבדוק העברות']) assert.ok(!looksLikeMeeting(t), t);
 });
