@@ -12,6 +12,7 @@ const KIND_HE: Record<string, string> = {
   chat_summary: 'סיכום שיחה', chat_reply: 'תשובת AI ללקוח', chat_question: 'שאלת המשך על שיחה',
   task_summary: 'סיכום משימה', task_question: 'שאלת המשך על משימה',
   document_summary: 'סיכום מסמך', document_question: 'שאלת המשך על מסמך',
+  agenda_propose: 'שורה לסדר יום', agenda_plan: 'סדר יום: מה עכשיו',
 };
 interface Call { at: string; kind: string; user_id: string | null; input_tokens: number; output_tokens: number; cache_tokens: number }
 const n = (x: number) => x.toLocaleString('he-IL');

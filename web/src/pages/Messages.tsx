@@ -21,6 +21,7 @@ import { MANUAL } from '../lib/manual';
 import { toE164 } from '../lib/phone';
 import { useAiGuides } from '../components/AiGuidesSettings';
 import { ChatSummary } from '../components/ChatSummary';
+import { AddToAgendaButton } from '../components/Agenda';
 import { must, supabase } from '../lib/supabase';
 
 // The shared WhatsApp inbox (SPEC §6.5, decisions 135, 139), laid out like WhatsApp: chats on
@@ -429,6 +430,7 @@ export function Messages() {
                   </Box>
                 </Group>
                 <Group gap={4} wrap="nowrap">
+                  <AddToAgendaButton variant="icon" src={{ source: 'chat', id: current.id, label: who(current) ?? current.wa_phone }} />
                   <Badge variant="light" color={current.status === 'open' ? 'green' : current.status === 'waiting' ? 'yellow' : 'gray'}>{STATUS_HE[current.status]}</Badge>
                   <Menu position="bottom-end" withinPortal>
                     <Menu.Target><ActionIcon variant="subtle" color="gray" aria-label="אפשרויות"><IconDotsVertical size={20} /></ActionIcon></Menu.Target>

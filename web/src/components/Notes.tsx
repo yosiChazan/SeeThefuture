@@ -9,6 +9,7 @@ import { useAccess } from '../lib/access';
 import { must, supabase } from '../lib/supabase';
 import type { Country } from '../lib/types';
 import { useMe, useStaff } from './ManualTopics';
+import { AddToAgendaButton, AgendaLineModal, type LineSource } from './Agenda';
 
 // Notes on a card (decision 239): sticky notes of the office on an apartment or a client, each
 // with who wrote it and when; pinned ones first, then the newest. Only staff see them.
@@ -38,6 +39,10 @@ export function Notes({ entityType, entityId, country }: { entityType: 'property
   const canAdd = country ? access.canEdit(country) : access.isAdmin || access.countries.some((c) => access.canEdit(c));
   const [draft, setDraft] = useState<{ id?: string; body: string; color: Color } | null>(null);
   const [busy, setBusy] = useState(false);
+  // A note can go to the writer's agenda (decision 294): from the note, or right when saving it.
+  const [toAgenda, setToAgenda] = useState<LineSource | null>(null);
+  const path = entityType === 'property' ? `/properties/${entityId}` : `/clients/${entityId}`;
+  const agendaSrc = (id: string, body: string): LineSource => ({ source: 'note', id, label: body.replace(/\s+/g, ' ').slice(0, 60), path });
   const name = (id: string) => staff.data?.find((s) => s.user_id === id)?.display_name ?? '';
   const mine = (n: Note) => n.created_by === me || access.isAdmin;
   const done = async (error: { message: string } | null) => {
@@ -46,14 +51,18 @@ export function Notes({ entityType, entityId, country }: { entityType: 'property
     return true;
   };
 
-  async function save() {
+  async function save(agenda = false) {
     if (!draft?.body.trim()) return;
     setBusy(true);
-    const { error } = draft.id
-      ? await supabase.from('entity_notes').update({ body: draft.body.trim(), color: draft.color, updated_at: new Date().toISOString() }).eq('id', draft.id)
-      : await supabase.from('entity_notes').insert({ entity_type: entityType, entity_id: entityId, country_code: country ?? null, body: draft.body.trim(), color: draft.color });
+    const body = draft.body.trim();
+    const { data, error } = draft.id
+      ? await supabase.from('entity_notes').update({ body, color: draft.color, updated_at: new Date().toISOString() }).eq('id', draft.id).select('id').single()
+      : await supabase.from('entity_notes').insert({ entity_type: entityType, entity_id: entityId, country_code: country ?? null, body, color: draft.color }).select('id').single();
     setBusy(false);
-    if (await done(error)) setDraft(null);
+    if (await done(error)) {
+      setDraft(null);
+      if (agenda && data) setToAgenda(agendaSrc(data.id, body));
+    }
   }
   const pin = async (n: Note) => done((await supabase.from('entity_notes').update({ pinned: !n.pinned }).eq('id', n.id)).error);
   const remove = (n: Note) => modals.openConfirmModal({
@@ -71,7 +80,8 @@ export function Notes({ entityType, entityId, country }: { entityType: 'property
           <ColorPick value={draft.color} onChange={(color) => setDraft({ ...draft, color })} />
           <Group gap={6}>
             <Button size="compact-xs" variant="default" onClick={() => setDraft(null)}>ביטול</Button>
-            <Button size="compact-xs" onClick={save} loading={busy} disabled={!draft.body.trim()}>שמירה</Button>
+            <Button size="compact-xs" variant="light" color="violet" onClick={() => save(true)} loading={busy} disabled={!draft.body.trim()}>שמירה + לסדר יום</Button>
+            <Button size="compact-xs" onClick={() => save()} loading={busy} disabled={!draft.body.trim()}>שמירה</Button>
           </Group>
         </Group>
       </Stack>
@@ -92,6 +102,7 @@ export function Notes({ entityType, entityId, country }: { entityType: 'property
             <Group justify="space-between" mt={8} gap={4} wrap="nowrap">
               <Text size="xs" c="dimmed">{name(n.created_by)}{name(n.created_by) ? ' · ' : ''}{dayjs(n.created_at).format('DD.MM.YYYY')}{n.updated_at ? ' · נערך' : ''}</Text>
               <Group gap={0} wrap="nowrap">
+                <AddToAgendaButton variant="icon" src={agendaSrc(n.id, n.body)} />
                 {canAdd && <Tooltip label={n.pinned ? 'ביטול הצמדה' : 'הצמדה למעלה'}><ActionIcon size="sm" variant="subtle" color={n.pinned ? 'orange' : 'gray'} onClick={() => pin(n)} aria-label="הצמדה">{n.pinned ? <IconPinnedOff size={14} /> : <IconPin size={14} />}</ActionIcon></Tooltip>}
                 {mine(n) && <Tooltip label="עריכה"><ActionIcon size="sm" variant="subtle" color="gray" onClick={() => setDraft({ id: n.id, body: n.body, color: n.color })} aria-label="עריכה"><IconPencil size={14} /></ActionIcon></Tooltip>}
                 {mine(n) && <Tooltip label="מחיקה"><ActionIcon size="sm" variant="subtle" color="red" onClick={() => remove(n)} aria-label="מחיקה"><IconTrash size={14} /></ActionIcon></Tooltip>}
@@ -101,6 +112,7 @@ export function Notes({ entityType, entityId, country }: { entityType: 'property
         ))}
       </SimpleGrid>
       {!q.data?.length && !draft && <Text c="dimmed" size="sm">אין פתקים</Text>}
+      {toAgenda && <AgendaLineModal opened onClose={() => setToAgenda(null)} src={toAgenda} />}
     </Paper>
   );
 }

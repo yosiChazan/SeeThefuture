@@ -2,6 +2,7 @@ import { ActionIcon, Alert, Table, Anchor, Badge, Box, Button, Card, FileButton,
 import { DateInput } from '@mantine/dates';
 import { modals } from '@mantine/modals';
 import { AiFollowUp } from '../components/AiFollowUp';
+import { AddToAgendaButton } from '../components/Agenda';
 import dayjs from 'dayjs';
 import { notifications } from '@mantine/notifications';
 import { IconCheck, IconSearch, IconFile, IconFileTypePdf, IconMail, IconPencil, IconPhoto, IconPlus, IconRepeat, IconTrash, IconX } from '@tabler/icons-react';
@@ -379,6 +380,7 @@ function TaskView({ task, dir, onClose }: { task: OfficeTask; dir: Directory; on
                 {task.kind !== 'question' && <Select size="xs" w={150} label="מצב" data={STATUSES} value={status} allowDeselect={false} onChange={(x) => x && setStatus(x as TaskStatus)} />}
               </Group>
               <Group gap="xs">
+                {!access.isClient && <AddToAgendaButton src={{ source: 'task', id: task.id, label: task.subject }} />}
                 <Button size="xs" variant="default" leftSection={<IconFileTypePdf size={14} />} loading={exporting} onClick={async () => {
                   // The window opens on the click itself, or the browser blocks it.
                   const w = window.open('', '_blank');

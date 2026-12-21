@@ -24,6 +24,7 @@ import { DropboxCallback } from './pages/DropboxCallback';
 import { Settings } from './pages/Settings';
 import { Users } from './pages/Users';
 import { Privacy } from './pages/Privacy';
+import { Agenda, AgendaMini } from './pages/Agenda';
 
 export function App() {
   // The privacy policy is public (decision 180): Meta's reviewers open it without signing in.
@@ -32,8 +33,11 @@ export function App() {
     <AuthGate>
       <BrowserRouter>
         <Routes>
+          {/* The agenda alone, for a separate window, an installed app or a phone (decision 294). */}
+          <Route path="agenda/mini" element={<AgendaMini />} />
           <Route element={<Layout />}>
             <Route index element={<Dashboard />} />
+            <Route path="agenda" element={<Agenda />} />
             <Route path="properties" element={<PropertiesHub />} />
             <Route path="projects" element={<PropertiesHub />} />
             <Route path="projects/:id" element={<ProjectCard />} />

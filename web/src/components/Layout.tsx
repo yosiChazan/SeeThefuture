@@ -1,17 +1,19 @@
-import { AppShell, Badge, Burger, Button, Center, Group, Loader, Image, NavLink, ScrollArea, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, AppShell, Badge, Burger, Button, Center, Group, Loader, Image, NavLink, ScrollArea, Stack, Text, Tooltip } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
-  IconBuildingCommunity, IconChecklist, IconFileImport, IconFileText, IconHome, IconLogout, IconMessages, IconSettings, IconSignature, IconUserShield, IconUsers, IconChartBar, IconCash, IconListCheck, IconInbox } from '@tabler/icons-react';
+  IconBuildingCommunity, IconChecklist, IconFileImport, IconFileText, IconHome, IconLogout, IconMessages, IconSettings, IconSignature, IconUserShield, IconUsers, IconChartBar, IconCash, IconListCheck, IconInbox, IconCalendarTime, IconPictureInPictureOn } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Navigate, NavLink as RouterLink, Outlet, useLocation } from 'react-router-dom';
 import { useAccess } from '../lib/access';
 import { COUNTRY_HE } from '../lib/format';
 import { WhatsAppHeartbeat } from './WhatsAppHeartbeat';
+import { AgendaFloatProvider, useAgendaFloat } from './Agenda';
 import { supabase } from '../lib/supabase';
 import { usePropertyStatuses } from '../lib/usePropertyStatuses';
 
 const NAV = [
   { to: '/', label: 'לוח ראשי', icon: IconHome },
+  { to: '/agenda', label: 'סדר יום', icon: IconCalendarTime },
   { to: '/properties', label: 'נכסים ופרויקטים', icon: IconBuildingCommunity, also: ['/projects'] },
   // One screen with two tabs (decision 283); the item stays lit on a contact too.
   { to: '/clients', label: 'לקוחות ואנשי קשר', icon: IconUsers, also: ['/contacts'] },
@@ -35,7 +37,24 @@ const LATER = [
 const VIEW_KEY = 'management-view';
 const readView = () => { try { return localStorage.getItem(VIEW_KEY) === 'full' ? 'full' : 'stats'; } catch { return 'stats'; } };
 
+// The floating agenda lives with the layout, so it stays open while moving between screens.
 export function Layout() {
+  return <AgendaFloatProvider><Shell /></AgendaFloatProvider>;
+}
+
+function FloatButton() {
+  const float = useAgendaFloat();
+  if (!float) return null;
+  return (
+    <Tooltip label={float.isOpen ? 'סגירת סדר היום הצף' : 'סדר היום בחלון צף, מעל כל החלונות'}>
+      <ActionIcon variant={float.isOpen ? 'filled' : 'light'} color="violet" onClick={() => (float.isOpen ? float.close() : float.open())} aria-label="סדר יום צף">
+        <IconPictureInPictureOn size={18} />
+      </ActionIcon>
+    </Tooltip>
+  );
+}
+
+function Shell() {
   const [opened, { toggle, close }] = useDisclosure();
   const access = useAccess();
   const { pathname } = useLocation();
@@ -44,7 +63,7 @@ export function Layout() {
   const statuses = usePropertyStatuses();
   const statsOnly = access.isManagement && !access.isAdmin && view === 'stats';
   const switchView = (v: 'stats' | 'full') => { setView(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ } };
-  if (statsOnly && pathname !== '/stats' && pathname !== '/tasks') return <Navigate to="/stats" replace />;
+  if (statsOnly && pathname !== '/stats' && pathname !== '/tasks' && pathname !== '/agenda') return <Navigate to="/stats" replace />;
   const role = access.isAdmin ? 'מנהל מערכת' : access.isManagement ? 'הנהלה' : access.countries.map((c) => COUNTRY_HE[c]).join(', ');
 
   return (
@@ -64,6 +83,7 @@ export function Layout() {
             {access.isManagement && !access.isAdmin && (statsOnly
               ? <Button size="xs" variant="light" onClick={() => switchView('full')}>לאתר המלא</Button>
               : <Button size="xs" variant="light" component={RouterLink} to="/stats" onClick={() => switchView('stats')}>לסטטיסטיקות בלבד</Button>)}
+            {!access.isClient && <FloatButton />}
             <Text size="sm">{access.displayName}</Text>
             <Badge variant="light" visibleFrom="xs">{role}</Badge>
           </Group>
@@ -72,7 +92,7 @@ export function Layout() {
       <AppShell.Navbar p="xs">
         <AppShell.Section grow component={ScrollArea}>
           <Stack gap={2}>
-            {(statsOnly ? NAV.filter((n) => n.to === '/stats' || n.to === '/tasks') : NAV).map((n) => (
+            {(statsOnly ? NAV.filter((n) => n.to === '/stats' || n.to === '/tasks' || n.to === '/agenda') : NAV).map((n) => (
               <NavLink key={n.to} component={RouterLink} to={n.to} label={n.label} onClick={close}
                 leftSection={<n.icon size={18} />} active={n.to === '/' ? pathname === '/' : pathname.startsWith(n.to) || ('also' in n && !!n.also?.some((a) => pathname.startsWith(a)))} />
             ))}
