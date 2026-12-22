@@ -238,7 +238,7 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
       setPlan(data as Plan);
     } catch (e) { notifications.show({ color: 'red', message: `ה-AI לא ענה: ${(e as Error).message}` }); } finally { setPlanning(false); }
   }
-  // A checklist, not a calendar (decision 297): one list of checkboxes in the app's order, the first
+  // A checklist, not a calendar (decision 299): one list of checkboxes in the app's order, the first
   // one marked "now"; lines set for the coming days folded away; what was done today stays below,
   // struck through. The AI's pick goes first while it is open.
   const pick = (plan?.now_id && ranked.find((r) => r.item.id === plan.now_id)) || null;
