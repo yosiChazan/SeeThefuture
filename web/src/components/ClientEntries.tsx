@@ -1,3 +1,4 @@
+import { categoryOptions, useTxnCategories } from '../lib/txnCategories';
 import { Alert, Badge, Button, Checkbox, Group, Modal, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, TextInput, Title } from '@mantine/core';
 import { DateInput, MonthPickerInput } from '@mantine/dates';
 import { modals } from '@mantine/modals';
@@ -80,7 +81,8 @@ function NewClientEntry({ clientId, clientName, accounts, properties, countries,
   const isFx = v.dir === 'fx';
   const isTransfer = v.dir === 'out' && v.category === 'transfer';
   const rate = isFx && Number(v.amount) > 0 && Number(fx.toAmount) > 0 ? Number(v.amount) / Number(fx.toAmount) : null;
-  const cats = (v.dir === 'in' ? INCOME : EXPENSE).map((c) => ({ value: c, label: c === 'transfer' ? 'העברה ללקוח' : CATEGORY_HE[c] ?? c }));
+  const txnCats = useTxnCategories();
+  const cats = categoryOptions(txnCats.data, v.dir === 'in' ? 'in' : 'out', v.dir === 'in' ? INCOME : EXPENSE);
   const ready = v.on && v.period && Number(v.amount) > 0 && v.where
     && (isFx ? Number(fx.toAmount) > 0 && fx.toCurrency !== v.currency : !!v.category)
     && (!isTransfer || (!!v.toWhere && v.toWhere !== v.where));

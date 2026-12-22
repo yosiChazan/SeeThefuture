@@ -1643,6 +1643,48 @@ select pg_temp.check((select count(*) from app.ai_calls where kind like 'agenda_
 delete from app.ai_calls where model = 'test';
 delete from app.agenda_items;
 
+-- Income and expense categories in Settings (decision 301) ----------------
+
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from app.txn_categories where builtin) = 20, 'staff see the built-in categories');
+do $$ begin
+  insert into app.txn_categories (label, expense) values ('ניקיון', true);
+  raise exception 'FAILED: an editor added a category';
+exception when insufficient_privilege then raise notice 'ok - only an admin adds a category';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+insert into app.txn_categories (label, expense, position) values ('ניקיון', true, 95);
+update app.txn_categories set label = 'שכר דירה' where code = 'rent';
+do $$ begin
+  update app.txn_categories set expense = true where code = 'rent';
+  raise exception 'FAILED: a built-in category changed direction';
+exception when insufficient_privilege then raise notice 'ok - a built-in category is only renamed or moved';
+end $$;
+delete from app.txn_categories where code = 'repair';
+select pg_temp.check(exists (select 1 from app.txn_categories where code = 'repair'), 'a built-in category is not removed');
+reset role;
+insert into app.transactions (id, country_code, occurred_on, period, category, status)
+  values ('74000000-0000-0000-0000-000000000001', 'RO', '2026-12-01', '2026-12-01', (select code from app.txn_categories where label = 'ניקיון'), 'draft');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+do $$ begin
+  delete from app.txn_categories where label = 'ניקיון';
+  raise exception 'FAILED: a category with movements was removed';
+exception when foreign_key_violation then raise notice 'ok - a category with movements is not removed';
+end $$;
+reset role;
+delete from app.transactions where id = '74000000-0000-0000-0000-000000000001';
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+delete from app.txn_categories where label = 'ניקיון';
+select pg_temp.check(not exists (select 1 from app.txn_categories where label = 'ניקיון'), 'an admin removes an unused category of their own');
+update app.txn_categories set label = 'שכירות' where code = 'rent';
+reset role;
+do $$ begin
+  insert into app.transactions (country_code, occurred_on, period, category, status) values ('RO', '2026-12-01', '2026-12-01', 'nonsense', 'draft');
+  raise exception 'FAILED: a movement took a category that is not in the list';
+exception when foreign_key_violation then raise notice 'ok - a movement takes only a listed category';
+end $$;
+
 select pg_temp.check(
   (select count(*) from app.audit_log where table_name = 'transactions') >= 2,
   'ledger changes are audited');

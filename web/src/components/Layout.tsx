@@ -10,6 +10,7 @@ import { WhatsAppHeartbeat } from './WhatsAppHeartbeat';
 import { AgendaFloatProvider, useAgendaFloat } from './Agenda';
 import { supabase } from '../lib/supabase';
 import { usePropertyStatuses } from '../lib/usePropertyStatuses';
+import { useTxnCategories } from '../lib/txnCategories';
 
 const NAV = [
   { to: '/', label: 'לוח ראשי', icon: IconHome },
@@ -61,6 +62,8 @@ function Shell() {
   const [view, setView] = useState<'stats' | 'full'>(readView);
   // The office's property statuses (decision 276); every screen reads their labels. On an error the defaults stay.
   const statuses = usePropertyStatuses();
+  // The names of the income and expense categories (decision 301), the same way.
+  const txnCats = useTxnCategories();
   const statsOnly = access.isManagement && !access.isAdmin && view === 'stats';
   const switchView = (v: 'stats' | 'full') => { setView(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ } };
   if (statsOnly && pathname !== '/stats' && pathname !== '/tasks' && pathname !== '/agenda') return <Navigate to="/stats" replace />;
@@ -116,7 +119,7 @@ function Shell() {
       </AppShell.Navbar>
       <AppShell.Main bg="gray.0">
         <WhatsAppHeartbeat />
-        {statuses.isLoading ? <Center p="xl"><Loader /></Center> : <Outlet />}
+        {statuses.isLoading || txnCats.isLoading ? <Center p="xl"><Loader /></Center> : <Outlet />}
       </AppShell.Main>
     </AppShell>
   );

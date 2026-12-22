@@ -21,7 +21,7 @@
 
 | רכיב | איפה | הערות |
 |---|---|---|
-| מסד נתונים | Supabase, project ref `oqvanprfxsdonzldgtnq` | סכמה `app` (חשופה ב-API). מיגרציות עד 119 הוחלו (וגם 120: מספרי מס לפי מדינה) |
+| מסד נתונים | Supabase, project ref `oqvanprfxsdonzldgtnq` | סכמה `app` (חשופה ב-API). מיגרציות עד 123 הוחלו; 124 (קטגוריות הכנסות והוצאות) ממתינה לאישור |
 | ממשק המשרד | https://seethefuture-office.pages.dev | Cloudflare Pages, נבנה אוטומטית מ-`main`. משתנים: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `NODE_VERSION=22` |
 | כניסה | מייל + סיסמה, ואז TOTP חובה לעובדים (aal2) | הרשמה עצמית כבויה. משתמש חדש: admin נותן שורה ב-`app.profiles` ו-`app.user_country_roles` |
 | דרופבוקס של איתי | אפליקציית Dropbox ציבורית (PKCE), App key `b7vd5tnnmgj61op`, redirect `/dropbox` | ה-refresh token והקישור לתיקייה ב-`app.integrations` (admin בלבד) |
@@ -80,6 +80,7 @@
   הסדר ב-`lib/agenda.ts` (עם בדיקות), ה-AI ב-`supabase/functions/agenda-ai`. מיגרציה 122. "המשך אחר כך" (החלטה 295, מיגרציה 123). פגישה = שעת התחלה, ועריכת שורה (החלטה 296). תצוגת צ'ק ליסט (החלטה 299).
 - **פתקים בדף הראשי (החלטה 291):** `components/DashboardNotes.tsx` בלוח הבקרה, קריאה בלבד של כל הפתקים (`app.entity_notes`) עם קישור לכרטיס.
 - **שנת בנייה ושיפוץ (החלטה 281):** `year_built`, `renovated`, `renovation_notes` ב-`app.properties` (מיגרציה 115); השדות ב-`components/PropertyAge.tsx`.
+- **קטגוריות הכנסות והוצאות (החלטה 301):** טאב "הכנסות והוצאות" בהגדרות (`components/TxnCategoriesSettings.tsx`, `lib/txnCategories.ts`), טבלה `app.txn_categories` (מיגרציה 124); `transactions.category` הוא text עם מפתח זר.
 - **הגדרות (admin):** חיבור לדרופבוקס ומשיכת הקבצים של איתי; איפוס הדוחות של איתי (סיבה + קוד במייל
   + TOTP + הקלדת "איפוס").
 
