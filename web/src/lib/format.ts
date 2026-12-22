@@ -17,7 +17,7 @@ export const ACCOUNT_KIND_HE: Record<string, string> = {
 };
 
 export const CATEGORY_HE: Record<string, string> = {
-  rent: 'שכירות', mgmt_fee: 'דמי ניהול מנהל', office_fee: 'דמי ניהול משרד', utilities: 'חשבונות', building_fees: 'הוצאות בניין', legal_fees: 'שכ"ט עו"ד',
+  rent: 'שכירות', mgmt_fee: 'דמי ניהול מנהל', office_fee: 'דמי ניהול משרד', fee: 'דמי ניהול', utilities: 'חשבונות', building_fees: 'הוצאות בניין', legal_fees: 'שכ"ט עו"ד',
   repair: 'תיקונים', brokerage: 'תיווך', fx: 'המרת מטבע', deposit: 'פיקדון', opening_balance: 'יתרת פתיחה', vat: 'מע"מ',
   transfer: 'העברה', other: 'אחר', tax_withheld: 'מס במקור', hotel_share: 'חלק המלון', loan: 'הלוואה',
   purchase_installment: 'תשלום רכישה', deal_fee: 'דמי עסקה', commission: 'עמלה',

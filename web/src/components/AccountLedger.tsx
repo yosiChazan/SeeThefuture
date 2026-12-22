@@ -14,6 +14,7 @@ import { VerifiedBadge, useVerifications, type Verification } from './TransferVe
 import { ExportButtons } from './ExportButtons';
 import type { Account, Currency } from '../lib/types';
 import { PartyLink } from './EntityLinks';
+import { censorEntries, isMerged } from '../lib/censor';
 
 const FROM = '2026-01-01';
 
@@ -57,8 +58,9 @@ function MarkBox({ m, order, id }: { m: Marks; order: string[]; id: string }) {
 
 // Editing (an entry made by hand) and voiding (any posted transaction, by finance; decision 153).
 type Edit = { can: (e: EntryRow) => boolean; open: (transactionId: string) => void };
-function Actions({ e, edit, onVoid }: { e: EntryRow; edit?: Edit; onVoid: (e: EntryRow) => void }) {
+function Actions({ e, edit, onVoid }: { e: EntryRow; edit?: Edit; onVoid?: (e: EntryRow) => void }) {
   const access = useAccess();
+  if (isMerged(e) || !onVoid) return <Table.Td />;
   const canVoid = access.isAdmin || (!!e.transaction.country_code && access.canApprove(e.transaction.country_code as never));
   return (
     <Table.Td style={{ whiteSpace: 'nowrap' }}>
@@ -217,9 +219,17 @@ const descOf = (e: EntryRow) => e.memo ?? e.transaction.description ?? '';
 // card per account as above.
 // `edit`: an edit button on a row the user may edit (SPEC decision 119: a movement entered by
 // hand, by its author or an admin).
-export function AccountLedger({ accounts, entries, property = false, edit, title = 'תנועות' }: {
-  accounts: Account[]; entries: EntryRow[]; property?: boolean; edit?: { can: (e: EntryRow) => boolean; open: (transactionId: string) => void }; title?: string;
+// `clientIds`: on a property's card, its owners; the censored view keeps only their accounts.
+export function AccountLedger({ accounts, entries: all, property = false, edit: editAll, title = 'תנועות', clientIds }: {
+  accounts: Account[]; entries: EntryRow[]; property?: boolean; edit?: { can: (e: EntryRow) => boolean; open: (transactionId: string) => void }; title?: string; clientIds?: string[];
 }) {
+  // Censored (decision 303): as the client sees it, to print or export; read only.
+  const [censored, setCensored] = useState(false);
+  const owners = clientIds ? new Set(clientIds) : null;
+  const beneficiary = new Map(accounts.map((a) => [a.id, a.beneficiary?.id]));
+  const entries = censored ? censorEntries(all, (id) => !owners || owners.has(beneficiary.get(id) ?? '')) : all;
+  const edit = censored ? undefined : editAll;
+  const onVoid = censored ? undefined : (e: EntryRow) => setVoiding(e);
   const [range, setRange] = useState<'2026' | 'all'>('2026');
   const [view, setView] = useState<'date' | 'account' | 'both'>('date');
   const [sortA, setSortA] = useState<LedgerSort>({ key: 'date', desc: false });
@@ -229,17 +239,17 @@ export function AccountLedger({ accounts, entries, property = false, edit, title
   const [moving, setMoving] = useState(false);
   const access = useAccess();
   // Moving marked movements to another apartment (decision 238): finance of their country, or an admin.
-  const canMove = (es: EntryRow[]) => es.length > 0 && es.every((e) => e.transaction.status === 'posted' && !!e.property
+  const canMove = (es: EntryRow[]) => !censored && es.length > 0 && es.every((e) => e.transaction.status === 'posted' && !!e.property
     && (access.isAdmin || (!!e.transaction.country_code && access.canApprove(e.transaction.country_code as never) && e.transaction.import_batch_id === null)));
   const marked = entries.filter((e) => marks.selected.has(e.id));
   const sums = totalsByCurrency(marked.map((e) => ({ amount: Number(e.amount), currency: e.currency })));
   const shown = accounts.filter((a) => entries.some((e) => e.account_id === a.id));
   // The source column shows only for the viewer who may see a source here (decision 138).
-  const sources = useTransactionSources(entries.map((e) => e.transaction.id));
-  const showSrc = (sources.data?.size ?? 0) > 0;
+  const sources = useTransactionSources(all.map((e) => e.transaction.id));
+  const showSrc = !censored && (sources.data?.size ?? 0) > 0;
   // Transfers into an owner's own account show whether they were verified (decision 293).
   const clientBank = new Set(accounts.filter((a) => a.kind === 'client_bank').map((a) => a.id));
-  const transfers = entries.filter((e) => e.transaction.category === 'transfer' && Number(e.amount) > 0 && clientBank.has(e.account_id ?? ''));
+  const transfers = all.filter((e) => e.transaction.category === 'transfer' && Number(e.amount) > 0 && clientBank.has(e.account_id ?? ''));
   const verifications = useVerifications(transfers.map((e) => e.transaction.id));
   const verified = verifications.data ? { map: verifications.data, entries: new Set(transfers.map((e) => e.id)) } : undefined;
   return (
@@ -250,6 +260,7 @@ export function AccountLedger({ accounts, entries, property = false, edit, title
         <SegmentedControl value={range} onChange={(v) => setRange(v as '2026' | 'all')} w="fit-content"
           data={[{ value: '2026', label: 'מתחילת 2026' }, { value: 'all', label: 'כל התנועות' }]} />
         <Switch size="sm" label="הצגת מבוטלות" checked={showVoid} onChange={(x) => setShowVoid(x.currentTarget.checked)} />
+        <Switch size="sm" label="מצונזר (כמו בדוח ללקוח)" checked={censored} onChange={(x) => { setCensored(x.currentTarget.checked); marks.clear(); }} />
         {view === 'account' && !!shown.length && (
           // Every account as shown: its rows in the order chosen, with the running total (decision 230).
           <ExportButtons title={title} subtitle={`לפי קופה · ${range === '2026' ? 'מתחילת 2026' : 'כל התנועות'}`}
@@ -273,9 +284,9 @@ export function AccountLedger({ accounts, entries, property = false, edit, title
       {voiding && <VoidTxn e={voiding} onClose={() => setVoiding(null)} />}
       {moving && <MoveToProperty entries={marked} all={entries} onClose={(done) => { setMoving(false); if (done) marks.clear(); }} />}
       {!shown.length && <Text c="dimmed" size="sm">עוד אין תנועות. הן ייכנסו עם קליטת הדוחות מהמנהלים המקומיים.</Text>}
-      {view === 'date' && !!shown.length && <ByDate title={title} accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} sources={showSrc ? sources.data : undefined} verified={verified} marks={marks} onVoid={setVoiding} />}
-      {view === 'both' && !!shown.length && <Combined title={title} accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} marks={marks} onVoid={setVoiding} />}
-      {showVoid && <Voided accountIds={accounts.map((a) => a.id)} />}
+      {view === 'date' && !!shown.length && <ByDate title={title} accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} sources={showSrc ? sources.data : undefined} verified={verified} marks={marks} onVoid={onVoid} />}
+      {view === 'both' && !!shown.length && <Combined title={title} accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} marks={marks} onVoid={onVoid} />}
+      {showVoid && !censored && <Voided accountIds={accounts.map((a) => a.id)} />}
       {marked.length > 0 && (
         <Affix position={{ bottom: 16, left: 16, right: 16 }}>
           <Paper withBorder shadow="md" p="xs" radius="md" maw={640} mx="auto">
@@ -333,7 +344,7 @@ export function AccountLedger({ accounts, entries, property = false, edit, title
                         {showSrc && <Table.Td>{sources.data?.get(e.transaction.id) && <SourceBadge src={sources.data.get(e.transaction.id)!} importBatchId={e.transaction.import_batch_id} country={e.transaction.country_code} />}</Table.Td>}
                         <Table.Td style={{ whiteSpace: 'nowrap' }} c={Number(e.amount) < 0 ? 'red.7' : undefined}>{money(Number(e.amount), e.currency as Currency)}</Table.Td>
                         <Table.Td style={{ whiteSpace: 'nowrap' }}>{money(totals.get(e.id) ?? 0, a.currency)}</Table.Td>
-                        <Actions e={e} edit={edit} onVoid={setVoiding} />
+                        <Actions e={e} edit={edit} onVoid={onVoid} />
                       </Table.Tr>
                     );
                   })}
@@ -352,7 +363,7 @@ const accountName = (a: Account, property: boolean) =>
 
 function ByDate({ title, accounts, entries, from, property, edit, sources, verified, marks, onVoid }: {
   title: string; accounts: Account[]; entries: EntryRow[]; from: string | null; property: boolean; edit?: { can: (e: EntryRow) => boolean; open: (transactionId: string) => void };
-  sources?: Map<string, TxnSource>; verified?: VerifiedRows; marks: Marks; onVoid: (e: EntryRow) => void;
+  sources?: Map<string, TxnSource>; verified?: VerifiedRows; marks: Marks; onVoid?: (e: EntryRow) => void;
 }) {
   const showSrc = !!sources;
   const [account, setAccount] = useState<string | null>(null);
@@ -450,7 +461,7 @@ function ColumnOrder({ cols, all, label, onChange }: { cols: Account[]; all: Acc
 // account in bold, the others carried over. The totals follow the date, oldest first; the list is
 // shown newest first.
 function Combined({ title, accounts, entries, from, property, edit, marks, onVoid }: {
-  title: string; accounts: Account[]; entries: EntryRow[]; from: string | null; property: boolean; edit?: Edit; marks: Marks; onVoid: (e: EntryRow) => void;
+  title: string; accounts: Account[]; entries: EntryRow[]; from: string | null; property: boolean; edit?: Edit; marks: Marks; onVoid?: (e: EntryRow) => void;
 }) {
   // The columns, in the order chosen (dragged), kept in this browser for this set of accounts.
   const storeKey = `ledger-cols-v2:${accounts.map((a) => a.id).sort().join(',')}`;
