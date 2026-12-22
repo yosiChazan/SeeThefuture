@@ -1,9 +1,9 @@
 import { ActionIcon, Alert, Badge, Box, Button, Checkbox, Group, Loader, Menu, Modal, NumberInput, Paper, Progress, SegmentedControl, Stack, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconCalendarCheck, IconCalendarPlus, IconCheck, IconDotsVertical, IconExternalLink, IconPencil, IconPlus, IconPlayerPause, IconPlayerPlay, IconSparkles, IconTrash } from '@tabler/icons-react';
+import { IconArrowsMaximize, IconArrowsMinimize, IconCalendarCheck, IconCalendarPlus, IconCheck, IconDotsVertical, IconExternalLink, IconPencil, IconPlus, IconPlayerPause, IconPlayerPlay, IconSparkles, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { agendaForAi, averageMinutes, continueLater, doneToday, looksLikeMeeting, splitPauses, fmtMinutes, rankAgenda, type AgendaItem, type AgendaPriority, type AgendaSource, type ContinueWhen, type Ranked } from '../lib/agenda';
@@ -376,6 +376,52 @@ export function openMiniWindow() {
   window.open('/agenda/mini', 'agenda-mini', 'popup,width=380,height=620');
 }
 
+const SMALL = { width: 320, height: 130 };
+const LARGE = { width: 380, height: 600 };
+
+/** The floating window (decision 302): small, with only the line to do now, until the mouse is over
+ *  it; then the whole checklist (scrolling inside the window). A browser lets a page resize its
+ *  floating window only on a click, so "⤢" makes the window itself bigger, and "⤡" small again. */
+function FloatingAgenda({ win, onOpenPath }: { win: Window; onOpenPath: (path: string) => void }) {
+  const qc = useQueryClient();
+  const q = useAgenda();
+  const now = useNow();
+  const ranked = useMemo(() => rankAgenda(q.data ?? [], now), [q.data, now]);
+  const [hover, setHover] = useState(false);
+  const [big, setBig] = useState(false);
+  const leave = useRef<number | null>(null);
+  const enter = () => { if (leave.current) win.clearTimeout(leave.current); setHover(true); };
+  // A short delay, so that moving to a menu or across the edge does not fold the list.
+  const out = () => { leave.current = win.setTimeout(() => setHover(false), 600); };
+  const resize = () => {
+    const to = big ? SMALL : LARGE;
+    try { win.resizeTo(to.width, to.height); } catch { /* not allowed: the list still opens on hover */ }
+    setBig(!big);
+  };
+  const top = ranked[0];
+  const time = top?.item.due_at ? dayjs(top.item.due_at).format('HH:mm') : null;
+  const done = async () => { if (!top) return; await patch(top.item.id, { done_at: new Date().toISOString() }); await qc.invalidateQueries({ queryKey: KEY }); };
+  return (
+    <Box p="xs" dir="rtl" mih="100vh" onMouseEnter={enter} onMouseLeave={out}>
+      <Group justify="space-between" mb={4} wrap="nowrap">
+        <Text fw={700} size="xs" c="dimmed">סדר יום · {ranked.length ? `${ranked.length} פתוחות` : 'ריק'}</Text>
+        <ActionIcon size="sm" variant="subtle" color="gray" onClick={resize} aria-label={big ? 'הקטנה' : 'הגדלה'} title={big ? 'להקטין את החלון' : 'להגדיל את החלון'}>
+          {big ? <IconArrowsMinimize size={14} /> : <IconArrowsMaximize size={14} />}</ActionIcon>
+      </Group>
+      {hover || big ? <AgendaBoard compact onOpenPath={onOpenPath} /> : top ? (
+        <Group gap="xs" wrap="nowrap" align="flex-start">
+          <Checkbox mt={2} size="sm" radius="xl" color="teal" checked={false} onChange={done} aria-label="בוצע" />
+          <Box style={{ minWidth: 0 }}>
+            <Text size="sm" fw={600} lineClamp={2}>{top.item.priority === 'high' && <Text span c="red.7" fw={700}>! </Text>}{top.item.title}</Text>
+            <Text size="xs" c={top.urgency === 'now' || top.urgency === 'overdue' ? 'red.7' : 'dimmed'} lineClamp={1}>
+              {time ? (top.item.fixed_time ? `ב-${time}` : `עד ${time}`) : 'עכשיו'}{ranked.length > 1 ? ` · ועוד ${ranked.length - 1}` : ''}</Text>
+          </Box>
+        </Group>
+      ) : <Text size="sm" c="dimmed">אין משימות פתוחות ✓</Text>}
+    </Box>
+  );
+}
+
 export function AgendaFloatProvider({ children }: { children: ReactNode }) {
   const [win, setWin] = useState<Window | null>(null);
   const navigate = useNavigate();
@@ -384,7 +430,8 @@ export function AgendaFloatProvider({ children }: { children: ReactNode }) {
     if (!pip) { openMiniWindow(); return; }
     if (win) { win.focus(); return; }
     try {
-      const w = await pip.requestWindow({ width: 380, height: 600 });
+      // Small at first (decision 302): only the line to do now; the whole list on hover.
+      const w = await pip.requestWindow({ width: SMALL.width, height: SMALL.height });
       // The app's styles and the page's direction, so that it looks the same.
       for (const node of document.head.querySelectorAll('style, link[rel="stylesheet"]')) w.document.head.appendChild(node.cloneNode(true));
       for (const a of document.documentElement.attributes) w.document.documentElement.setAttribute(a.name, a.value);
@@ -401,11 +448,7 @@ export function AgendaFloatProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={{ open, close, isOpen: !!win, supported: !!pip }}>
       {children}
-      {win && createPortal(
-        <Box p="xs" dir="rtl">
-          <Group justify="space-between" mb={6}><Text fw={700} size="sm">סדר יום</Text><Text size="xs" c="dimmed">{dayjs().format('DD.MM')}</Text></Group>
-          <AgendaBoard compact onOpenPath={openPath} />
-        </Box>, win.document.body)}
+      {win && createPortal(<FloatingAgenda win={win} onOpenPath={openPath} />, win.document.body)}
     </Ctx.Provider>
   );
 }
