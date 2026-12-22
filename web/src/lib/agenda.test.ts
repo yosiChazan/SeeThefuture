@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { agendaForAi, averageMinutes, continueLater, doneToday, fmtMinutes, looksLikeMeeting, rankAgenda, type AgendaItem } from './agenda.ts';
+import { agendaForAi, averageMinutes, continueLater, doneToday, fmtMinutes, looksLikeMeeting, rankAgenda, splitPauses, type AgendaItem } from './agenda.ts';
 
 const NOW = new Date('2026-12-21T10:00:00+02:00');
 const at = (min: number) => new Date(NOW.getTime() + min * 60_000).toISOString();
@@ -99,4 +99,10 @@ test('continue later keeps the minutes worked, and the average counts the whole 
 test('a meeting, a call or a visit is recognised as an appointment', () => {
   for (const t of ['פגישת הנהלה', 'פגישה עם דוד', 'שיחה עם גרשון', 'ישיבת צוות', 'Zoom with Itai']) assert.ok(looksLikeMeeting(t), t);
   for (const t of ['לשלוח דוח לאיתי', 'לבדוק העברות']) assert.ok(!looksLikeMeeting(t), t);
+});
+
+test('the last "continue later" note is found apart from the details', () => {
+  assert.deepEqual(splitPauses('פרטים\n⏸ 21.12 11:40: נשאר הקובץ\nעוד שורה\n⏸ 22.12 09:00: חיכיתי לתשובה'),
+    { text: 'פרטים\nעוד שורה', last: '⏸ 22.12 09:00: חיכיתי לתשובה', count: 2 });
+  assert.deepEqual(splitPauses(null), { text: '', last: null, count: 0 });
 });

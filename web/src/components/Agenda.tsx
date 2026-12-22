@@ -6,7 +6,7 @@ import dayjs from 'dayjs';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { agendaForAi, averageMinutes, continueLater, doneToday, looksLikeMeeting, fmtMinutes, rankAgenda, type AgendaItem, type AgendaPriority, type AgendaSource, type ContinueWhen, type Ranked } from '../lib/agenda';
+import { agendaForAi, averageMinutes, continueLater, doneToday, looksLikeMeeting, splitPauses, fmtMinutes, rankAgenda, type AgendaItem, type AgendaPriority, type AgendaSource, type ContinueWhen, type Ranked } from '../lib/agenda';
 import { must, supabase } from '../lib/supabase';
 
 // The personal agenda (decision 294): each employee's own checklist, ranked so that the line to do
@@ -282,7 +282,10 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
               {note && <Text span size="xs" c={plan && noteOf(r.item.id) ? 'violet.8' : 'dimmed'}>{plan && noteOf(r.item.id) ? '✨ ' : ''}{note}</Text>}
               {sourceLink(r.item)}
             </Group>
-            {!compact && first && r.item.details && <Text size="xs" c="dimmed" mt={2} style={{ whiteSpace: 'pre-wrap' }}>{r.item.details}</Text>}
+            {!compact && first && splitPauses(r.item.details).text && <Text size="xs" c="dimmed" mt={2} style={{ whiteSpace: 'pre-wrap' }}>{splitPauses(r.item.details).text}</Text>}
+            {/* The last "continue later" note, small, on every line (decision 300); all of them in the edit form. */}
+            {splitPauses(r.item.details).last && <Text size="xs" c="orange.8" mt={2} style={{ overflowWrap: 'anywhere' }}>
+              {splitPauses(r.item.details).last}{splitPauses(r.item.details).count > 1 ? ` (+${splitPauses(r.item.details).count - 1} קודמות)` : ''}</Text>}
             {pausing === r.item.id && <ContinueEditor item={r.item} compact={compact} onDone={() => setPausing(null)} />}
             {editor(r.item)}
           </Box>
