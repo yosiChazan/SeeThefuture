@@ -205,6 +205,40 @@ function SendToOffice({ box, onClose }: { box: Box; onClose: () => void }) {
 const OFFICE = '__office__';
 interface Part { to: string | null; amount: number | ''; account: string | null; uah: number | ''; on: string }
 
+// The clients' money held in this box that a part of a sum can be paid from: in the sum's
+// currency, or in hryvnia when the sum has a rate (decision 123); with the balance.
+function useBoxAccounts(box: Box, sum: CashMovement, clientIds: string[]) {
+  const rate = sum.fx_rate ? Number(sum.fx_rate) : null;
+  const from = rate ? 'UAH' : sum.currency;
+  return useQuery({
+    queryKey: ['box-accounts', box.id, clientIds, from], enabled: clientIds.length > 0,
+    queryFn: async () => {
+      const rows = must(await supabase.from('accounts').select('id, kind, currency, beneficiary_party_id, holder_party_id, holder:parties!accounts_holder_party_id_fkey(display_name), entries(amount, transactions!inner(status))')
+        .in('beneficiary_party_id', clientIds).in('kind', rate ? ['manager_cash'] : ['manager_cash', 'rent_pool']).eq('currency', from)) as unknown as
+        { id: string; kind: string; beneficiary_party_id: string; holder_party_id: string; holder: { display_name: string }; entries: { amount: number; transactions: { status: string } }[] }[];
+      return rows.filter((a) => (a.kind === 'manager_cash' && (box.linked_manager_ids.includes(a.holder_party_id) || a.holder_party_id === box.holder_party_id)) || (a.kind === 'rent_pool' && a.holder_party_id === box.holder_party_id))
+        .map((a) => ({ id: a.id, client: a.beneficiary_party_id, label: a.holder_party_id === box.holder_party_id ? (a.kind === 'rent_pool' ? `שכירות מירח אצל ${holderOf(box)}` : `קופה אצל ${holderOf(box)}`) : `קופה אצל ${a.holder.display_name}`,
+          balance: Math.round(a.entries.filter((e) => e.transactions.status === 'posted').reduce((x, e) => x + Number(e.amount), 0) * 100) / 100 }))
+        .sort((a, b) => b.balance - a.balance);
+    },
+  });
+}
+
+// Writes one part of a sum: to a client (out of the client's money in the box, converted first
+// when the sum has a rate) or to the office as fees. Returns nothing; throws on error.
+async function payPart(box: Box, sum: CashMovement, p: { to: string; account?: string; amount: number; uah: number | null; on: string; notes: string | null }) {
+  if (p.to === OFFICE && box.holder_party_id) {
+    // The office's money at the holder (STF fees, decision 146) moves to the office.
+    must(await supabase.rpc('cash_office_fee', { p_box: box.id, p_amount: p.amount, p_uah: p.uah, p_on: p.on, p_notes: p.notes, p_parent: sum.id }));
+  } else if (p.to === OFFICE) {
+    must(await supabase.from('cash_movements').insert({ box_id: box.id, occurred_on: p.on, amount: -p.amount, currency: sum.currency, kind: 'office_fee', party_name: 'המשרד', parent_id: sum.id, notes: p.notes }));
+  } else if (sum.fx_rate) {
+    must(await supabase.rpc('cash_pay_client_fx', { p_box: box.id, p_from: p.account, p_amount: p.amount, p_uah: p.uah, p_on: p.on, p_notes: p.notes, p_parent: sum.id }));
+  } else {
+    must(await supabase.rpc('cash_pay_client', { p_box: box.id, p_from_account: p.account, p_amount: p.amount, p_on: p.on, p_notes: p.notes, p_parent: sum.id }));
+  }
+}
+
 // Dividing a sum sent to us: each line goes to a client (out of the client's money in the
 // box, posted to the client's accounts) or to the office as fees. A sum with a rate
 // (decision 123): the client's part is converted from the client's hryvnia in the box at the
@@ -218,19 +252,7 @@ function Divide({ box, sum, left, onClose }: { box: Box; sum: CashMovement; left
   const rate = sum.fx_rate ? Number(sum.fx_rate) : null;
   const from = rate ? 'UAH' : sum.currency;
   const clientIds = [...new Set(parts.map((p) => p.to).filter((x): x is string => !!x && x !== OFFICE))];
-  // The clients' money held in this box, in the sum's currency, with the balance.
-  const accounts = useQuery({
-    queryKey: ['box-accounts', box.id, clientIds, from], enabled: clientIds.length > 0,
-    queryFn: async () => {
-      const rows = must(await supabase.from('accounts').select('id, kind, currency, beneficiary_party_id, holder_party_id, holder:parties!accounts_holder_party_id_fkey(display_name), entries(amount, transactions!inner(status))')
-        .in('beneficiary_party_id', clientIds).in('kind', rate ? ['manager_cash'] : ['manager_cash', 'rent_pool']).eq('currency', from)) as unknown as
-        { id: string; kind: string; beneficiary_party_id: string; holder_party_id: string; holder: { display_name: string }; entries: { amount: number; transactions: { status: string } }[] }[];
-      return rows.filter((a) => (a.kind === 'manager_cash' && (box.linked_manager_ids.includes(a.holder_party_id) || a.holder_party_id === box.holder_party_id)) || (a.kind === 'rent_pool' && a.holder_party_id === box.holder_party_id))
-        .map((a) => ({ id: a.id, client: a.beneficiary_party_id, label: a.holder_party_id === box.holder_party_id ? (a.kind === 'rent_pool' ? `שכירות מירח אצל ${holderOf(box)}` : `קופה אצל ${holderOf(box)}`) : `קופה אצל ${a.holder.display_name}`,
-          balance: Math.round(a.entries.filter((e) => e.transactions.status === 'posted').reduce((x, e) => x + Number(e.amount), 0) * 100) / 100 }))
-        .sort((a, b) => b.balance - a.balance);
-    },
-  });
+  const accounts = useBoxAccounts(box, sum, clientIds);
   const accountsOf = (c: string) => (accounts.data ?? []).filter((a) => a.client === c);
   const accountFor = (p: Part) => (p.to && p.to !== OFFICE ? accountsOf(p.to).find((a) => a.id === p.account) ?? accountsOf(p.to)[0] : undefined);
   const total = parts.reduce((a, p) => a + (Number(p.amount) || 0), 0);
@@ -243,15 +265,7 @@ function Divide({ box, sum, left, onClose }: { box: Box; sum: CashMovement; left
     const done: string[] = [];
     try {
       for (const p of parts) {
-        if (p.to === OFFICE && box.holder_party_id) {
-          // The office's money at the holder (STF fees, decision 146) moves to the office.
-          must(await supabase.rpc('cash_office_fee', { p_box: box.id, p_amount: Number(p.amount), p_uah: p.uah === '' ? null : Number(p.uah), p_on: p.on, p_notes: null, p_parent: sum.id }));
-        } else if (p.to === OFFICE) {
-          must(await supabase.from('cash_movements').insert({ box_id: box.id, occurred_on: p.on, amount: -Number(p.amount), currency: sum.currency, kind: 'office_fee', party_name: 'המשרד', parent_id: sum.id }));
-        } else {
-          if (rate) must(await supabase.rpc('cash_pay_client_fx', { p_box: box.id, p_from: accountFor(p)!.id, p_amount: Number(p.amount), p_uah: p.uah === '' ? null : Number(p.uah), p_on: p.on, p_notes: null, p_parent: sum.id }));
-          else must(await supabase.rpc('cash_pay_client', { p_box: box.id, p_from_account: accountFor(p)!.id, p_amount: Number(p.amount), p_on: p.on, p_notes: null, p_parent: sum.id }));
-        }
+        await payPart(box, sum, { to: p.to!, account: accountFor(p)?.id, amount: Number(p.amount), uah: p.uah === '' ? null : Number(p.uah), on: p.on, notes: null });
         done.push(p.to!);
       }
       notifications.show({ color: 'teal', message: `נרשמו ${done.length} חלקים` });
@@ -303,8 +317,20 @@ function Divide({ box, sum, left, onClose }: { box: Box; sum: CashMovement; left
 // or an admin. A client's part is paid again with the new amount (app.cash_edit_movement).
 // A sum sent to us (decision 297): its parts can take the sum's date too, so that the transfers
 // in the clients' cards follow it; each part is paid again on that date.
-function EditMovement({ m, parts = [], onClose }: { m: CashMovement; parts?: CashMovement[]; onClose: () => void }) {
+// A part of a sum (decision 298): its recipient can be changed, client to client or between a
+// client and the office; the new part is written first, then the old one is removed.
+function EditMovement({ m, box, sum, parts = [], onClose }: { m: CashMovement; box: Box; sum?: CashMovement; parts?: CashMovement[]; onClose: () => void }) {
   const qc = useQueryClient();
+  const clients = useClients();
+  const wasTo = m.kind === 'office_fee' ? OFFICE : m.party_id;
+  const [to, setTo] = useState<string | null>(wasTo);
+  const [account, setAccount] = useState<string | null>(null);
+  const changing = !!sum && !!to && to !== wasTo;
+  const accounts = useBoxAccounts(box, sum ?? m, changing && to !== OFFICE ? [to!] : []);
+  const accs = changing && to !== OFFICE ? accounts.data ?? [] : [];
+  const acc = accs.find((a) => a.id === account) ?? accs[0];
+  const from = sum?.fx_rate ? 'UAH' : sum?.currency ?? m.currency;
+  const recipients = [{ value: OFFICE, label: 'המשרד (עמלות)' }, ...(clients.data ?? []).map((c) => ({ value: c.id, label: c.display_name })).sort((a, b) => a.label.localeCompare(b.label))];
   const [v, setV] = useState({ on: m.occurred_on as string | null, amount: Math.abs(Number(m.amount)) as number | '', notes: m.notes ?? '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -312,6 +338,19 @@ function EditMovement({ m, parts = [], onClose }: { m: CashMovement; parts?: Cas
   const moving = m.kind === 'to_office' && withParts ? parts.filter((p) => !p.mirror_of && p.occurred_on !== v.on) : [];
   async function save() {
     setBusy(true); setError(null);
+    if (changing) {
+      try {
+        await payPart(box, sum!, { to: to!, account: acc?.id, amount: Number(v.amount), uah: null, on: v.on!, notes: v.notes.trim() || null });
+        must(await supabase.rpc('cash_remove_movement', { p_movement: m.id }));
+      } catch (e) {
+        setBusy(false); setError((e as Error).message); await qc.invalidateQueries(); return;
+      }
+      setBusy(false);
+      notifications.show({ color: 'teal', message: `השורה עברה ל${recipients.find((x) => x.value === to)?.label ?? 'מקבל אחר'}; ההעברה הקודמת בוטלה` });
+      await qc.invalidateQueries();
+      onClose();
+      return;
+    }
     const r = await supabase.rpc('cash_edit_movement', { p_movement: m.id, p_on: v.on, p_amount: Number(v.amount), p_notes: v.notes.trim() || null });
     if (r.error) { setBusy(false); setError(r.error.message); return; }
     let moved = 0;
@@ -334,16 +373,21 @@ function EditMovement({ m, parts = [], onClose }: { m: CashMovement; parts?: Cas
   return (
     <Modal opened onClose={onClose} title={`עריכה: ${KIND_HE[m.kind] ?? m.kind}`} size="sm">
       <Stack>
+        {sum && <Select label="למי" searchable allowDeselect={false} data={recipients} value={to} onChange={(x) => { setTo(x); setAccount(null); }} nothingFoundMessage="לא נמצא" />}
+        {changing && to !== OFFICE && (accs.length > 1
+          ? <Select label="מאיזה כסף" allowDeselect={false} value={acc?.id ?? null} onChange={setAccount} data={accs.map((a) => ({ value: a.id, label: `${a.label} · ${money(a.balance, from as Currency)}` }))} />
+          : <Text size="xs" c={acc ? 'dimmed' : 'red'}>{acc ? `${acc.label} · יתרה ${money(acc.balance, from as Currency)}` : accounts.isLoading ? 'בודק…' : `אין ללקוח כסף ב-${from} בקופה`}</Text>)}
         <DateInput label="תאריך" required value={v.on} onChange={(d) => setV({ ...v, on: d ? dayjs(d).format('YYYY-MM-DD') : null })} valueFormat="DD.MM.YYYY" />
         <NumberInput label={`סכום (${m.currency})`} required min={0} thousandSeparator="," value={v.amount} onChange={(x) => setV({ ...v, amount: x === '' ? '' : Number(x) })} />
         <TextInput label="פירוט" value={v.notes} onChange={(e) => setV({ ...v, notes: e.currentTarget.value })} />
-        {m.transaction_id && <Text size="xs" c="dimmed">ההעברה בכרטיס הלקוח תבוטל ותירשם מחדש בסכום ובתאריך החדשים.</Text>}
+        {changing ? <Text size="xs" c="dimmed">{wasTo === OFFICE ? 'העמלה למשרד תבוטל' : 'ההעברה בכרטיס של הלקוח הקודם תבוטל'}, והשורה תירשם מחדש {to === OFFICE ? 'כעמלה למשרד' : 'בכרטיס של הלקוח שנבחר'}{sum?.fx_rate ? `, בהמרה בשער ${Number(sum.fx_rate)}` : ''}.</Text>
+          : m.transaction_id && <Text size="xs" c="dimmed">ההעברה בכרטיס הלקוח תבוטל ותירשם מחדש בסכום ובתאריך החדשים.</Text>}
         {m.kind === 'to_office' && parts.some((p) => !p.mirror_of) && (
           <Checkbox checked={withParts} onChange={(e) => setWithParts(e.currentTarget.checked)} label="גם החלוקה עוברת לתאריך הזה"
             description={moving.length ? `${moving.length} שורות בתאריך אחר: ההעברות בכרטיסי הלקוחות יבוטלו וירשמו מחדש בתאריך הזה, באותו סכום ובאותו שער` : 'כל שורות החלוקה כבר בתאריך הזה'} />
         )}
         {error && <Alert color="red">{error}</Alert>}
-        <Group justify="flex-end"><Button variant="default" onClick={onClose}>ביטול</Button><Button onClick={save} loading={busy} disabled={!v.on || !v.amount}>שמירה</Button></Group>
+        <Group justify="flex-end"><Button variant="default" onClick={onClose}>ביטול</Button><Button onClick={save} loading={busy} disabled={!v.on || !v.amount || (changing && to !== OFFICE && !acc)}>שמירה</Button></Group>
       </Stack>
     </Modal>
   );
@@ -503,7 +547,7 @@ export function CashBoxes() {
           </Paper>
           {adding && <NewMovement box={box} onClose={() => setAdding(false)} />}
           {sending && <SendToOffice box={box} onClose={() => setSending(false)} />}
-          {editingM && <EditMovement m={editingM} parts={parts.filter((p) => p.parent_id === editingM.id)} onClose={() => setEditingM(null)} />}
+          {editingM && box && <EditMovement m={editingM} box={box} sum={editingM.parent_id ? movements.find((x) => x.id === editingM.parent_id) : undefined} parts={parts.filter((p) => p.parent_id === editingM.id)} onClose={() => setEditingM(null)} />}
           {dividing && <Divide box={box} sum={dividing} left={division(dividing, parts).left} onClose={() => setDividing(null)} />}
         </>
       )}
