@@ -75,6 +75,14 @@ export function continueLater(i: AgendaItem, now: Date, note: string, when: Cont
 /** A line that is an appointment (decision 296): its hour is when it starts, not a deadline. */
 export const looksLikeMeeting = (title: string) => /פגיש|ישיב|שיחה|שיחת|זום|zoom|meet|call|ראיון|ביקור/i.test(title);
 
+/** The details split into the person's own text and the "continue later" notes (⏸ lines), so the
+ *  last note can be shown small on the line (decision 300). */
+export function splitPauses(details: string | null | undefined): { text: string; last: string | null; count: number } {
+  const lines = (details ?? '').split('\n');
+  const pauses = lines.filter((l) => l.startsWith('⏸'));
+  return { text: lines.filter((l) => !l.startsWith('⏸')).join('\n').trim(), last: pauses.at(-1) ?? null, count: pauses.length };
+}
+
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const BASE: Record<AgendaPriority, number> = { high: 600, medium: 400, low: 200 };
 
