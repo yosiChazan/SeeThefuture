@@ -1,12 +1,12 @@
-import { ActionIcon, Alert, Badge, Box, Button, Checkbox, Group, Loader, Modal, NumberInput, Paper, SegmentedControl, Stack, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Checkbox, Group, Loader, Menu, Modal, NumberInput, Paper, Progress, SegmentedControl, Stack, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconCalendarCheck, IconCalendarPlus, IconCheck, IconExternalLink, IconPencil, IconPlayerPause, IconPlayerPlay, IconSparkles, IconTrash } from '@tabler/icons-react';
+import { IconCalendarCheck, IconCalendarPlus, IconCheck, IconDotsVertical, IconExternalLink, IconPencil, IconPlus, IconPlayerPause, IconPlayerPlay, IconSparkles, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { agendaForAi, averageMinutes, continueLater, doneToday, looksLikeMeeting, fmtMinutes, rankAgenda, type AgendaItem, type AgendaPriority, type AgendaSource, type ContinueWhen, type Ranked, type Urgency } from '../lib/agenda';
+import { agendaForAi, averageMinutes, continueLater, doneToday, looksLikeMeeting, fmtMinutes, rankAgenda, type AgendaItem, type AgendaPriority, type AgendaSource, type ContinueWhen, type Ranked } from '../lib/agenda';
 import { must, supabase } from '../lib/supabase';
 
 // The personal agenda (decision 294): each employee's own checklist, ranked so that the line to do
@@ -37,10 +37,6 @@ export function useNow(ms = 30_000) {
 export const sourcePath = (src: LineSource): string | null =>
   src.source === 'task' ? `/tasks?task=${src.id}` : src.source === 'chat' ? `/messages?c=${src.id}` : src.source === 'note' ? src.path ?? null : null;
 const SOURCE_HE: Record<AgendaSource, string> = { manual: '', task: 'משימה', chat: 'שיחה', note: 'פתק' };
-const URGENCY: Record<Urgency, { color: string; label: string }> = {
-  overdue: { color: 'red', label: 'באיחור' }, now: { color: 'red', label: 'עכשיו' }, soon: { color: 'orange', label: 'מתקרב' },
-  today: { color: 'blue', label: 'היום' }, later: { color: 'gray', label: 'בהמשך' },
-};
 
 // ---- Adding a line --------------------------------------------------------------------------
 
@@ -218,7 +214,7 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
   const [editing, setEditing] = useState<LineSource & { ai: boolean } | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [planning, setPlanning] = useState(false);
-  const [showDone, setShowDone] = useState(false);
+  const [showLater, setShowLater] = useState(false);
   const [pausing, setPausing] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const editor = (i: AgendaItem) => editingId === i.id && (
@@ -242,10 +238,15 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
       setPlan(data as Plan);
     } catch (e) { notifications.show({ color: 'red', message: `ה-AI לא ענה: ${(e as Error).message}` }); } finally { setPlanning(false); }
   }
-  // The AI's pick goes first while it is still open; otherwise the app's own order.
-  const top = (plan?.now_id && ranked.find((r) => r.item.id === plan.now_id)) || ranked[0];
-  const rest = ranked.filter((r) => r !== top);
-  const noteOf = (id: string) => plan?.next.find((n) => n.id === id)?.note;
+  // A checklist, not a calendar (decision 297): one list of checkboxes in the app's order, the first
+  // one marked "now"; lines set for the coming days folded away; what was done today stays below,
+  // struck through. The AI's pick goes first while it is open.
+  const pick = (plan?.now_id && ranked.find((r) => r.item.id === plan.now_id)) || null;
+  const ordered = pick ? [pick, ...ranked.filter((r) => r !== pick)] : ranked;
+  const list = ordered.filter((r) => r.urgency !== 'later');
+  const later = ordered.filter((r) => r.urgency === 'later');
+  const noteOf = (id: string) => (plan?.now_id === id ? plan.reason : plan?.next.find((n) => n.id === id)?.note);
+  const total = list.length + done.length;
 
   const sourceLink = (i: AgendaItem) => {
     const path = i.source_path;
@@ -253,96 +254,107 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
     return <Text size="xs" c="dimmed" component="span" style={{ cursor: 'pointer', textDecoration: 'underline dotted' }} onClick={() => open(path)}>
       {SOURCE_HE[i.source_kind]}{i.source_label ? `: ${i.source_label}` : ''} <IconExternalLink size={11} style={{ verticalAlign: 'middle' }} /></Text>;
   };
+  // A time is a quiet note on the line; it turns red only when it is close.
+  const timeNote = (r: Ranked) => {
+    const t = timeOf(r);
+    if (!t) return null;
+    const hot = r.urgency === 'now' || r.urgency === 'overdue';
+    return <Text span size="xs" c={hot ? 'red.7' : 'dimmed'} fw={hot ? 600 : 400}>{r.item.fixed_time ? `ב-${t}` : `עד ${t}`}</Text>;
+  };
 
-  const row = (r: Ranked) => (
-    <Group key={r.item.id} gap="xs" wrap="nowrap" align="flex-start" py={4} style={{ borderBottom: '1px solid var(--mantine-color-gray-2)' }}>
-      <Checkbox mt={2} size={compact ? 'xs' : 'sm'} checked={false} onChange={() => toggle(r.item)} aria-label="בוצע" />
-      <Box style={{ flex: 1, minWidth: 0 }}>
-        <Group gap={6} wrap="wrap">
-          <Text size={compact ? 'xs' : 'sm'} fw={r.item.started_at ? 700 : 500} style={{ overflowWrap: 'anywhere' }}>{r.item.title}</Text>
-          {timeOf(r) && <Badge size="xs" variant="light" color={URGENCY[r.urgency].color}>{r.item.fixed_time ? '🕑 מתחיל ' : 'עד '}{timeOf(r)}</Badge>}
-          {r.item.priority === 'high' && <Badge size="xs" color="red" variant="dot">דחוף</Badge>}
-          {r.item.started_at && <Badge size="xs" color="teal" variant="light">בעבודה</Badge>}
+  const row = (r: Ranked, first: boolean) => {
+    const note = noteOf(r.item.id) ?? (first || r.urgency === 'now' || r.urgency === 'overdue' || r.urgency === 'soon' ? r.reason : '');
+    return (
+      <Box key={r.item.id} py={compact ? 4 : 8} px={6} style={{
+        borderBottom: '1px solid var(--mantine-color-gray-2)',
+        ...(first ? { background: 'var(--mantine-color-violet-0)', borderInlineStart: '3px solid var(--mantine-color-violet-5)', borderRadius: 4 } : {}),
+      }}>
+        <Group gap="sm" wrap="nowrap" align="flex-start">
+          <Checkbox mt={2} size={compact ? 'sm' : 'md'} radius="xl" color="teal" checked={false} onChange={() => toggle(r.item)} aria-label="בוצע" />
+          <Box style={{ flex: 1, minWidth: 0 }}>
+            <Text size={compact ? 'sm' : 'md'} fw={first || r.item.started_at ? 600 : 400} style={{ overflowWrap: 'anywhere' }}>
+              {r.item.priority === 'high' && <Text span c="red.7" fw={700}>! </Text>}{r.item.title}
+            </Text>
+            <Group gap={8} wrap="wrap">
+              {first && <Badge size="xs" color="violet" variant="filled">עכשיו</Badge>}
+              {r.item.started_at && <Badge size="xs" color="teal" variant="light">בעבודה</Badge>}
+              {timeNote(r)}
+              {note && <Text span size="xs" c={plan && noteOf(r.item.id) ? 'violet.8' : 'dimmed'}>{plan && noteOf(r.item.id) ? '✨ ' : ''}{note}</Text>}
+              {sourceLink(r.item)}
+            </Group>
+            {!compact && first && r.item.details && <Text size="xs" c="dimmed" mt={2} style={{ whiteSpace: 'pre-wrap' }}>{r.item.details}</Text>}
+            {pausing === r.item.id && <ContinueEditor item={r.item} compact={compact} onDone={() => setPausing(null)} />}
+            {editor(r.item)}
+          </Box>
+          <Menu position="bottom-end" withinPortal={false} shadow="md">
+            <Menu.Target><ActionIcon size="sm" variant="subtle" color="gray" aria-label="פעולות"><IconDotsVertical size={16} /></ActionIcon></Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item leftSection={<IconPlayerPlay size={14} />} onClick={() => start(r.item)}>{r.item.started_at ? 'ביטול "התחלתי"' : 'התחלתי (מודד זמן)'}</Menu.Item>
+              <Menu.Item leftSection={<IconPlayerPause size={14} />} color="orange" onClick={() => setPausing(r.item.id)}>המשך אחר כך</Menu.Item>
+              <Menu.Item leftSection={<IconPencil size={14} />} onClick={() => setEditingId(r.item.id)}>עריכה</Menu.Item>
+              <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={() => remove(r.item)}>מחיקה</Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
         </Group>
-        {(r.reason || noteOf(r.item.id)) && <Text size="xs" c={r.urgency === 'now' || r.urgency === 'overdue' ? 'red.7' : 'dimmed'}>{noteOf(r.item.id) ?? r.reason}</Text>}
-        {!compact && r.item.details && <Text size="xs" c="dimmed" style={{ whiteSpace: 'pre-wrap' }}>{r.item.details}</Text>}
-        {sourceLink(r.item)}
-        {pausing === r.item.id && <ContinueEditor item={r.item} compact={compact} onDone={() => setPausing(null)} />}
-        {editor(r.item)}
       </Box>
-      <Group gap={0} wrap="nowrap">
-        <ActionIcon size="sm" variant="subtle" color={r.item.started_at ? 'teal' : 'gray'} onClick={() => start(r.item)} aria-label="התחלתי" title={r.item.started_at ? 'ביטול התחלה' : 'התחלתי (למדידת הזמן)'}><IconPlayerPlay size={14} /></ActionIcon>
-        <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => setEditingId(editingId === r.item.id ? null : r.item.id)} aria-label="עריכה" title="עריכה"><IconPencil size={14} /></ActionIcon>
-        <ActionIcon size="sm" variant="subtle" color="orange" onClick={() => setPausing(pausing === r.item.id ? null : r.item.id)} aria-label="המשך אחר כך" title="עבדתי על זה, אמשיך אחר כך"><IconPlayerPause size={14} /></ActionIcon>
-        <ActionIcon size="sm" variant="subtle" color="red" onClick={() => remove(r.item)} aria-label="מחיקה" title="מחיקה"><IconTrash size={14} /></ActionIcon>
-      </Group>
-    </Group>
-  );
+    );
+  };
 
   return (
-    <Stack gap={compact ? 'xs' : 'md'}>
-      {top ? (
-        <Paper p={compact ? 'xs' : 'md'} radius="md" withBorder style={{ borderColor: 'var(--mantine-color-violet-4)', background: 'var(--mantine-color-violet-0)' }}>
-          <Group justify="space-between" wrap="nowrap" align="flex-start">
-            <Box style={{ minWidth: 0 }}>
-              <Text size="xs" c="violet.8" fw={700}>עכשיו</Text>
-              <Text fw={700} size={compact ? 'sm' : 'lg'} style={{ overflowWrap: 'anywhere' }}>{top.item.title}</Text>
-              <Group gap={6}>
-                {timeOf(top) && <Badge size="sm" variant="light" color={URGENCY[top.urgency].color}>{top.item.fixed_time ? '🕑 מתחיל ' : 'עד '}{timeOf(top)}</Badge>}
-                {top.item.estimate_minutes && <Badge size="sm" variant="light" color="gray">~{fmtMinutes(top.item.estimate_minutes)}</Badge>}
-              </Group>
-              {plan?.now_id === top.item.id ? <Text size="xs" c="violet.9" mt={4}>✨ {plan.reason}</Text> : top.reason && <Text size="xs" c="dimmed" mt={4}>{top.reason}</Text>}
-              {!compact && top.item.details && <Text size="sm" mt={4} style={{ whiteSpace: 'pre-wrap' }}>{top.item.details}</Text>}
-              {sourceLink(top.item)}
-            </Box>
-            <Stack gap={4}>
-              <Button size="compact-sm" color="teal" leftSection={<IconCheck size={14} />} onClick={() => toggle(top.item)}>בוצע</Button>
-              <Button size="compact-sm" variant={top.item.started_at ? 'filled' : 'light'} color="violet" leftSection={<IconPlayerPlay size={14} />} onClick={() => start(top.item)}>
-                {top.item.started_at ? 'בעבודה' : 'התחלתי'}</Button>
-              <Button size="compact-sm" variant="subtle" color="gray" leftSection={<IconPencil size={14} />} onClick={() => setEditingId(editingId === top.item.id ? null : top.item.id)}>עריכה</Button>
-              <Button size="compact-sm" variant="light" color="orange" leftSection={<IconPlayerPause size={14} />} onClick={() => setPausing(pausing === top.item.id ? null : top.item.id)}>המשך אחר כך</Button>
-            </Stack>
-          </Group>
-          {pausing === top.item.id && <ContinueEditor item={top.item} compact={compact} onDone={() => setPausing(null)} />}
-          {editor(top.item)}
-        </Paper>
-      ) : q.isLoading ? <Loader size="sm" /> : <Text c="dimmed" size="sm">סדר היום ריק. מה הדבר הבא?</Text>}
-
-      {plan?.tip && <Alert color="violet" p="xs" icon={<IconSparkles size={16} />} withCloseButton onClose={() => setPlan({ ...plan, tip: null })}><Text size="xs">{plan.tip}</Text></Alert>}
-
+    <Stack gap={compact ? 6 : 'sm'}>
       {editing ? (
         <Paper withBorder p="xs"><LineEditor compact={compact} ai={editing.ai} src={editing} onDone={() => { setEditing(null); setText(''); }} onCancel={() => setEditing(null)} /></Paper>
       ) : (
         <Group gap={4} wrap="nowrap">
-          <TextInput style={{ flex: 1 }} size="xs" placeholder="להוסיף לסדר היום… (Enter)" value={text}
+          <TextInput style={{ flex: 1 }} size={compact ? 'xs' : 'sm'} leftSection={<IconPlus size={16} />} placeholder="משימה חדשה… (Enter)" value={text}
             onChange={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter') quickAdd(); }} />
           <Tooltip label="ה-AI יבין מתי ולכמה זמן, ותאשר לפני שמוסיפים" disabled={compact}>
-            <ActionIcon size="lg" variant="light" color="violet" disabled={!text.trim()} onClick={() => setEditing({ source: 'text', text: text.trim(), ai: true })} aria-label="הוספה עם AI"><IconSparkles size={16} /></ActionIcon>
+            <ActionIcon size={compact ? 'md' : 'lg'} variant="light" color="violet" disabled={!text.trim()} onClick={() => setEditing({ source: 'text', text: text.trim(), ai: true })} aria-label="הוספה עם AI"><IconSparkles size={16} /></ActionIcon>
           </Tooltip>
           <Tooltip label="הוספה עם שעה, משך ועדיפות" disabled={compact}>
-            <ActionIcon size="lg" variant="default" onClick={() => setEditing({ source: 'text', text: text.trim(), ai: false })} aria-label="הוספה מפורטת"><IconCalendarPlus size={16} /></ActionIcon>
+            <ActionIcon size={compact ? 'md' : 'lg'} variant="default" onClick={() => setEditing({ source: 'text', text: text.trim(), ai: false })} aria-label="הוספה מפורטת"><IconCalendarPlus size={16} /></ActionIcon>
           </Tooltip>
         </Group>
       )}
 
-      {rest.length > 0 && <Box>{rest.map(row)}</Box>}
+      {total > 0 && (
+        <Group gap="xs" wrap="nowrap">
+          <Progress value={(done.length / total) * 100} color="teal" size="sm" style={{ flex: 1 }} />
+          <Text size="xs" c="dimmed">{done.length}/{total} היום</Text>
+        </Group>
+      )}
+
+      {q.isError && <Alert color="red" p="xs"><Text size="xs">סדר היום לא נטען: {(q.error as Error).message}</Text></Alert>}
+      {plan?.tip && <Alert color="violet" p="xs" icon={<IconSparkles size={16} />} withCloseButton onClose={() => setPlan({ ...plan, tip: null })}><Text size="xs">{plan.tip}</Text></Alert>}
+
+      {list.length > 0 ? <Box>{list.map((r, i) => row(r, i === 0))}</Box>
+        : q.isLoading ? <Loader size="sm" /> : !q.isError && <Text c="dimmed" size="sm" ta="center" py="sm">{done.length ? 'הכול בוצע להיום ✓' : 'אין משימות. מה הדבר הבא?'}</Text>}
+
+      {done.length > 0 && (
+        <Box>
+          {done.map((i) => (
+            <Group key={i.id} gap="sm" wrap="nowrap" py={3} px={6}>
+              <Checkbox size={compact ? 'sm' : 'md'} radius="xl" color="teal" checked onChange={() => toggle(i)} aria-label="החזרה לפתוחות" />
+              <Text size={compact ? 'xs' : 'sm'} td="line-through" c="dimmed" style={{ flex: 1 }}>{i.title}</Text>
+              <Text size="xs" c="dimmed">{dayjs(i.done_at).format('HH:mm')}</Text>
+            </Group>
+          ))}
+        </Box>
+      )}
+
+      {later.length > 0 && (
+        <Box>
+          <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setShowLater(!showLater)}>{showLater ? '▾' : '▸'} בימים הבאים ({later.length})</Button>
+          {showLater && later.map((r) => row(r, false))}
+        </Box>
+      )}
 
       <Group justify="space-between" gap="xs">
         <Text size="xs" c="dimmed">
-          זמן ממוצע למשימה: {fmtMinutes(avg.minutes)}{avg.basis === 'history' ? ` (לפי ${avg.count} שסיימת)` : avg.basis === 'estimates' ? ' (לפי ההערכות)' : ' (ברירת מחדל, עד שיצטברו משימות עם "התחלתי")'}
+          זמן ממוצע למשימה: {fmtMinutes(avg.minutes)}{avg.basis === 'history' ? ` (לפי ${avg.count} שסיימת)` : avg.basis === 'estimates' ? ' (לפי ההערכות)' : ''}
         </Text>
-        <Group gap={4}>
-          {done.length > 0 && <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setShowDone(!showDone)}>בוצעו היום: {done.length}</Button>}
-          <Button size="compact-xs" variant="light" color="violet" leftSection={<IconSparkles size={12} />} loading={planning} disabled={!ranked.length} onClick={askAi}>מה עכשיו?</Button>
-        </Group>
+        <Button size="compact-xs" variant="light" color="violet" leftSection={<IconSparkles size={12} />} loading={planning} disabled={!ranked.length} onClick={askAi}>מה עכשיו?</Button>
       </Group>
-      {showDone && done.map((i) => (
-        <Group key={i.id} gap="xs" wrap="nowrap">
-          <Checkbox size="xs" checked onChange={() => toggle(i)} aria-label="החזרה לפתוחות" />
-          <Text size="xs" td="line-through" c="dimmed" style={{ flex: 1 }}>{i.title}</Text>
-          <Text size="xs" c="dimmed">{dayjs(i.done_at).format('HH:mm')}</Text>
-        </Group>
-      ))}
     </Stack>
   );
 }
