@@ -177,7 +177,7 @@ export function PropertyCard() {
             </Tabs.Panel>
             <Tabs.Panel value="entries">
               <PropertyEntries propertyId={p.id} country={p.country_code} accounts={ledger.data?.accounts ?? []}>
-                <QueryState q={ledger}>{(m) => <EditableLedger accounts={m.accounts} entries={m.entries} property title={`תנועות ${propertyTitle(p)}`} />}</QueryState>
+                <QueryState q={ledger}>{(m) => <EditableLedger accounts={m.accounts} entries={m.entries} property title={`תנועות ${propertyTitle(p)}`} clientIds={p.ownerships.map((o) => o.party.id)} />}</QueryState>
               </PropertyEntries>
             </Tabs.Panel>
             <Tabs.Panel value="documents">

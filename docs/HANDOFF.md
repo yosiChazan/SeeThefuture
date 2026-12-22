@@ -78,6 +78,7 @@
   התג בכרטיס החשבון `components/TransferVerified.tsx`. מיגרציה 121.
 - **סדר יום אישי (החלטה 294):** `pages/Agenda.tsx` (`/agenda`, ו-`/agenda/mini` בלי התפריט), `components/Agenda.tsx` (הלוח, "הוסף לסדר יום", החלון הצף),
   הסדר ב-`lib/agenda.ts` (עם בדיקות), ה-AI ב-`supabase/functions/agenda-ai`. מיגרציה 122. "המשך אחר כך" (החלטה 295, מיגרציה 123). פגישה = שעת התחלה, ועריכת שורה (החלטה 296). תצוגת צ'ק ליסט (החלטה 299).
+- **תנועות מצונזרות (החלטה 303):** מתג "מצונזר" בטבלת התנועות (`components/AccountLedger.tsx`), הלוגיקה ב-`lib/censor.ts` (עם בדיקות).
 - **פתקים בדף הראשי (החלטה 291):** `components/DashboardNotes.tsx` בלוח הבקרה, קריאה בלבד של כל הפתקים (`app.entity_notes`) עם קישור לכרטיס.
 - **שנת בנייה ושיפוץ (החלטה 281):** `year_built`, `renovated`, `renovation_notes` ב-`app.properties` (מיגרציה 115); השדות ב-`components/PropertyAge.tsx`.
 - **קטגוריות הכנסות והוצאות (החלטה 301):** טאב "הכנסות והוצאות" בהגדרות (`components/TxnCategoriesSettings.tsx`, `lib/txnCategories.ts`), טבלה `app.txn_categories` (מיגרציה 124); `transactions.category` הוא text עם מפתח זר.
