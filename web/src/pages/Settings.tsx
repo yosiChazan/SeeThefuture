@@ -4,6 +4,7 @@ import { ResetItai } from '../components/ResetItai';
 import { FileCategoriesSettings } from '../components/FileCategoriesSettings';
 import { FeeRatesSettings } from '../components/FeeRatesSettings';
 import { ManagersSettings } from '../components/ManagersSettings';
+import { TxnCategoriesSettings } from '../components/TxnCategoriesSettings';
 import { TaskCategoriesSettings } from '../components/TaskCategoriesSettings';
 import { PropertyStatusesSettings } from '../components/PropertyStatusesSettings';
 import { SplitNames } from '../components/SplitNames';
@@ -19,6 +20,7 @@ const TABS = [
   { value: 'connections', label: 'חיבורים' },
   { value: 'ai', label: 'AI' },
   { value: 'properties', label: 'נכסים' },
+  { value: 'money', label: 'הכנסות והוצאות' },
   { value: 'clients', label: 'לקוחות ומשימות' },
   { value: 'maintenance', label: 'תחזוקה' },
 ] as const;
@@ -52,6 +54,9 @@ export function Settings() {
           <PropertyStatusesSettings />
           <FileCategoriesSettings />
           <FeeRatesSettings />
+        </Stack></Tabs.Panel>
+        <Tabs.Panel value="money"><Stack>
+          <TxnCategoriesSettings />
         </Stack></Tabs.Panel>
         <Tabs.Panel value="clients"><Stack>
           <FileCategoriesSettings appliesTo="party" />

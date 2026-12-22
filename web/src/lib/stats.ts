@@ -10,10 +10,13 @@ import { isInactiveStatus } from './propertyStatuses.ts';
 export type Flow = 'income' | 'expense';
 const INCOME = new Set(['rent', 'hotel_share']);
 const NOT_COUNTED = new Set(['transfer', 'fx', 'deposit', 'opening_balance', 'purchase_installment', 'deal_fee']);
+// Categories added in Settings that are income only (decision 301); any other one is an expense.
+let customIncome = new Set<string>();
+export function setCustomIncome(codes: Iterable<string>) { customIncome = new Set(codes); }
 
 export function flowOf(category: string): Flow | null {
   if (NOT_COUNTED.has(category)) return null;
-  return INCOME.has(category) ? 'income' : 'expense';
+  return INCOME.has(category) || customIncome.has(category) ? 'income' : 'expense';
 }
 
 export interface StatEntry { amount: number; currency: string; property_id: string | null; period: string; category: string }
