@@ -14,6 +14,9 @@ export const ACCOUNT_KIND_HE: Record<string, string> = {
   rent_pool: 'שכירות אצל המנהל (מירח)', expense_pool: 'הקופה הקטנה (הוצאות בניין)', manager_cash: 'קופה אצל מנהל',
   hotel_balance: 'יתרה במלון', client_bank: 'חשבון בנק של הלקוח', company: 'חשבון חברה', legacy_card: 'כרטיס ישן',
   deposit_held: 'פיקדון שוכר אצל המנהל',
+  // A loan from the office (decision 305): on the client's side, held by the office, negative = owed;
+  // on the office's side, held by the client, positive = owed to the office.
+  loan: 'הלוואה',
 };
 
 export const CATEGORY_HE: Record<string, string> = {

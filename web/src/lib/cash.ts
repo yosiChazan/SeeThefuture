@@ -10,7 +10,11 @@ export interface CashMovement {
 export const KIND_HE: Record<string, string> = {
   from_manager: 'התקבל ממנהל', to_office: 'הועבר אלינו (למשרד)', to_client: 'ללקוח', office_fee: 'למשרד (עמלות)',
   expense: 'הוצאה', income: 'הכנסה', transfer: 'העברה בין קופות', other: 'אחר',
+  loan: 'הלוואה ללקוח', loan_repay: 'החזר הלוואה',
 };
+
+// A loan or its repayment (decision 305) is removed and entered again, never edited.
+export const isLoanKind = (kind: string) => kind === 'loan' || kind === 'loan_repay';
 
 // fx: a currency conversion in the box's accounts (decision 124), shown on its own line, not
 // as money received from the managers.
@@ -68,14 +72,31 @@ export function summarize(ms: CashMovement[], nameOf: (m: CashMovement) => strin
   }).sort((a, b) => a.currency.localeCompare(b.currency));
 }
 
-// A sum sent to the office and where it went: to clients, to the office's fees, and what
-// is not divided yet.
-export interface Division { total: number; toClients: number; officeFees: number; other: number; left: number }
+// A sum sent to the office and where it went: to clients, to the office's fees, back to the office
+// as repayments of loans (decision 305), and what is not divided yet.
+export interface Division { total: number; toClients: number; officeFees: number; loanRepaid: number; other: number; left: number }
 export function division(sum: CashMovement, parts: CashMovement[]): Division {
   const mine = parts.filter((p) => p.parent_id === sum.id);
   const of = (k: string) => -mine.filter((p) => p.kind === k).reduce((a, p) => a + Number(p.amount), 0);
   const total = -Number(sum.amount);
-  const toClients = of('to_client'), officeFees = of('office_fee');
-  const other = -mine.filter((p) => p.kind !== 'to_client' && p.kind !== 'office_fee').reduce((a, p) => a + Number(p.amount), 0);
-  return { total: r2(total), toClients: r2(toClients), officeFees: r2(officeFees), other: r2(other), left: r2(total - toClients - officeFees - other) };
+  const toClients = of('to_client'), officeFees = of('office_fee'), loanRepaid = of('loan_repay');
+  const other = -mine.filter((p) => !['to_client', 'office_fee', 'loan_repay'].includes(p.kind)).reduce((a, p) => a + Number(p.amount), 0);
+  return { total: r2(total), toClients: r2(toClients), officeFees: r2(officeFees), loanRepaid: r2(loanRepaid), other: r2(other), left: r2(total - toClients - officeFees - loanRepaid - other) };
+}
+
+// The office's loans to clients (decision 305), from the office's side of each loan account
+// (holder: the client, beneficiary: the office): lent (+), repaid (−) and what is still owed, per
+// client and currency. Voided transactions are left out by the caller.
+export interface LoanLine { client: string; currency: string; lent: number; repaid: number; owed: number }
+export function loans(entries: { client: string; currency: string; amount: number }[]): LoanLine[] {
+  const by = new Map<string, LoanLine>();
+  for (const e of entries) {
+    const k = `${e.client}|${e.currency}`;
+    const l = by.get(k) ?? by.set(k, { client: e.client, currency: e.currency, lent: 0, repaid: 0, owed: 0 }).get(k)!;
+    const n = Number(e.amount);
+    if (n > 0) l.lent += n; else l.repaid -= n;
+    l.owed += n;
+  }
+  return [...by.values()].map((l) => ({ ...l, lent: r2(l.lent), repaid: r2(l.repaid), owed: r2(l.owed) }))
+    .sort((a, b) => b.owed - a.owed || a.currency.localeCompare(b.currency));
 }

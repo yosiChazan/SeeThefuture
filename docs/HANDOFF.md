@@ -76,6 +76,7 @@
 - **אימות העברות מול דף בנק (החלטה 293):** "אימות מול דף בנק" בקליטת דוחות. קורא דף חשבון Libra (PDF) ב-`web/src/intake/libra.ts`
   (שורות מ-pdf.js: `intake/pdflines.ts`, `lib/pdftext.ts`), ההתאמה ב-`intake/verify.ts` (עם בדיקות), המסך `components/BankStatementVerify.tsx`,
   התג בכרטיס החשבון `components/TransferVerified.tsx`. מיגרציה 121.
+- **הלוואות מהמשרד ללקוחות (החלטה 305):** בקופת המשרד (`OfficeLoans` ב-`pages/CashBoxes.tsx`), החזר בחלוקה של קופת מנהל; `app.cash_loan_give`, `app.cash_loan_repay`, חשבונות `loan` כפולים (לקוח ומשרד). מיגרציה 126.
 - **סדר יום אישי (החלטה 294):** `pages/Agenda.tsx` (`/agenda`, ו-`/agenda/mini` בלי התפריט), `components/Agenda.tsx` (הלוח, "הוסף לסדר יום", החלון הצף),
   הסדר ב-`lib/agenda.ts` (עם בדיקות), ה-AI ב-`supabase/functions/agenda-ai`. מיגרציה 122. "המשך אחר כך" (החלטה 295, מיגרציה 123). פגישה = שעת התחלה, ועריכת שורה (החלטה 296). תצוגת צ'ק ליסט (החלטה 299).
 - **חלון AI בכל מסך (החלטה 304):** `components/AskAi.tsx` (לשונית בקצה המסך, בתוך `Layout`), פונקציית Edge `supabase/functions/ask-ai`, שאילתות קריאה בלבד בהרשאות המשתמש דרך `app.ai_read` (מיגרציה 125).

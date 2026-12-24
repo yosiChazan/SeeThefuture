@@ -365,6 +365,8 @@ export function useCanEditEntry() {
     && !!e.property
     // A payment made from a box ("העברה ללקוח מקופת…") is edited in the box; one entered on a card here (decision 152).
     && !(e.transaction.category === 'transfer' && (e.transaction.description ?? '').startsWith('העברה ללקוח מ'))
+    // A loan and its repayment (decision 305) are removed in the office's box or in the division, not edited.
+    && e.transaction.category !== 'loan' && !(e.transaction.description ?? '').startsWith('החזר הלוואה')
     && (access.isAdmin || (!!me && e.transaction.created_by === me && !!e.transaction.country_code && access.canApprove(e.transaction.country_code as Country)));
 }
 

@@ -1731,6 +1731,90 @@ exception when insufficient_privilege then raise notice 'ok - the AI window need
 end $$;
 reset role;
 
+-- Loans from the office to clients (decision 305) ----------------------------
+
+insert into app.parties (id, kind, display_name) values ('f0000000-0000-0000-0000-000000000001', 'company', 'SEE THE FUTURE LTD');
+update app.cash_boxes set holder_party_id = 'f0000000-0000-0000-0000-000000000001' where is_office;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+do $$ begin
+  perform app.cash_loan_give('10000000-0000-0000-0000-000000000002', 5000, 'USD', '2026-12-01', 'manager_cash', 'a0000000-0000-4000-8000-000000000001', 'UA', null, null);
+  raise exception 'FAILED: finance of a country lent the office''s money';
+exception when insufficient_privilege then raise notice 'ok - only who writes to the office box lends';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select app.cash_loan_give('10000000-0000-0000-0000-000000000002', 5000, 'USD', '2026-12-01', 'manager_cash', 'a0000000-0000-4000-8000-000000000001', 'UA',
+                          '30000000-0000-0000-0000-000000000003', 'שיפוץ');
+reset role;
+select pg_temp.check(
+  app.loan_debt('10000000-0000-0000-0000-000000000002', 'USD') = 5000
+  and (select b.balance from app.account_balances b where b.kind = 'loan' and b.beneficiary_party_id = '10000000-0000-0000-0000-000000000002') = -5000
+  and (select b.balance from app.account_balances b where b.kind = 'manager_cash' and b.currency = 'USD' and b.beneficiary_party_id = '10000000-0000-0000-0000-000000000002') = 5000
+  and (select b.balance from app.account_balances b where b.kind = 'company' and b.currency = 'USD' and b.beneficiary_party_id = 'f0000000-0000-0000-0000-000000000001') = -5000
+  and (select m.amount from app.cash_movements m join app.cash_boxes x on x.id = m.box_id where x.is_office and m.kind = 'loan') = -5000
+  and (select sum(e.amount) from app.entries e join app.transactions t on t.id = e.transaction_id where t.category = 'loan') = 0,
+  'a loan: out of the office, into the client''s money, the debt on both sides, balanced');
+
+-- Repaid from a sum Gershon sent, with and without a rate.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+insert into app.cash_movements (id, box_id, occurred_on, amount, currency, kind, party_name)
+  select '7a000000-0000-0000-0000-000000000001', id, '2026-12-10', -3000, 'USD', 'to_office', 'המשרד' from app.cash_boxes where country_code = 'UA';
+select app.cash_loan_repay((select id from app.cash_boxes where country_code = 'UA'),
+  (select account_id from app.account_balances where kind = 'manager_cash' and currency = 'USD' and beneficiary_party_id = '10000000-0000-0000-0000-000000000002'),
+  2000, null, '2026-12-10', null, '7a000000-0000-0000-0000-000000000001');
+do $$ begin
+  perform app.cash_loan_repay((select id from app.cash_boxes where country_code = 'UA'),
+    (select account_id from app.account_balances where kind = 'manager_cash' and currency = 'USD' and beneficiary_party_id = '10000000-0000-0000-0000-000000000002'),
+    3001, null, '2026-12-10', null, '7a000000-0000-0000-0000-000000000001');
+  raise exception 'FAILED: repaid more than the debt';
+exception when raise_exception then raise notice 'ok - a repayment is never more than the debt';
+end $$;
+insert into app.accounts (id, holder_party_id, beneficiary_party_id, country_code, currency, kind) values
+  ('7a000000-0000-0000-0000-000000000002', 'a0000000-0000-4000-8000-000000000001', '10000000-0000-0000-0000-000000000002', 'UA', 'UAH', 'manager_cash');
+insert into app.transactions (id, country_code, occurred_on, period, category, status)
+  values ('7a000000-0000-0000-0000-000000000003', 'UA', '2026-12-05', '2026-12-01', 'rent', 'draft');
+insert into app.entries (transaction_id, account_id, property_id, amount, currency)
+  values ('7a000000-0000-0000-0000-000000000003', '7a000000-0000-0000-0000-000000000002', '30000000-0000-0000-0000-000000000003', 10000, 'UAH');
+update app.transactions set status = 'posted' where id = '7a000000-0000-0000-0000-000000000003';
+insert into app.cash_movements (id, box_id, occurred_on, amount, currency, kind, party_name, fx_rate)
+  select '7a000000-0000-0000-0000-000000000004', id, '2026-12-20', -100, 'USD', 'to_office', 'המשרד', 40 from app.cash_boxes where country_code = 'UA';
+select app.cash_loan_repay((select id from app.cash_boxes where country_code = 'UA'), '7a000000-0000-0000-0000-000000000002', 100, null, '2026-12-20', null, '7a000000-0000-0000-0000-000000000004');
+reset role;
+select pg_temp.check(
+  app.loan_debt('10000000-0000-0000-0000-000000000002', 'USD') = 2900
+  and (select b.balance from app.account_balances b where b.account_id = '7a000000-0000-0000-0000-000000000002') = 6000
+  and (select b.balance from app.account_balances b where b.kind = 'manager_cash' and b.currency = 'USD' and b.beneficiary_party_id = '10000000-0000-0000-0000-000000000002') = 3000
+  and (select b.balance from app.account_balances b where b.kind = 'company' and b.currency = 'USD' and b.beneficiary_party_id = 'f0000000-0000-0000-0000-000000000001') = -2900
+  and (select sum(m.amount) from app.cash_movements m join app.cash_boxes x on x.id = m.box_id where x.is_office and m.kind = 'loan_repay') = 2100,
+  'repaid from Gershon''s sums: in dollars, and converted from hryvnia at the rate; the office''s box gets it too');
+
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+do $$ begin
+  perform app.cash_edit_movement((select id from app.cash_movements where parent_id = '7a000000-0000-0000-0000-000000000001'), '2026-12-11', 1000, null);
+  raise exception 'FAILED: a repayment was edited';
+exception when raise_exception then raise notice 'ok - a repayment is removed and entered again, not edited';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+do $$ begin
+  perform app.cash_remove_movement((select m.id from app.cash_movements m join app.cash_boxes x on x.id = m.box_id where x.is_office and m.kind = 'loan'));
+  raise exception 'FAILED: a loan that was partly repaid was removed';
+exception when raise_exception then raise notice 'ok - a partly repaid loan is not removed';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select app.cash_remove_movement('7a000000-0000-0000-0000-000000000001');
+select app.cash_remove_movement('7a000000-0000-0000-0000-000000000004');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select app.cash_remove_movement((select m.id from app.cash_movements m join app.cash_boxes x on x.id = m.box_id where x.is_office and m.kind = 'loan'));
+reset role;
+select pg_temp.check(
+  app.loan_debt('10000000-0000-0000-0000-000000000002', 'USD') = 0
+  and not exists (select 1 from app.cash_movements where kind in ('loan', 'loan_repay'))
+  and (select b.balance from app.account_balances b where b.account_id = '7a000000-0000-0000-0000-000000000002') = 10000,
+  'removing the repayments and then the loan voids them all');
+
 select pg_temp.check(
   (select count(*) from app.audit_log where table_name = 'transactions') >= 2,
   'ledger changes are audited');
