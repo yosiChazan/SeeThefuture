@@ -8,10 +8,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { division, KIND_HE, summarize, type AutoIn, type CashMovement } from '../lib/cash';
+import { division, isLoanKind, KIND_HE, loans, summarize, type AutoIn, type CashMovement, type LoanLine } from '../lib/cash';
 import { ExportButtons } from '../components/ExportButtons';
-import { date, money, propertyTitle } from '../lib/format';
-import { useClients, useContacts } from '../lib/queries';
+import { COUNTRIES, COUNTRY_HE, date, money, propertyTitle } from '../lib/format';
+import { useClientAccounts, useClientProperties, useClients, useContacts } from '../lib/queries';
 import { must, supabase } from '../lib/supabase';
 import type { Country, Currency } from '../lib/types';
 import { useAccess } from '../lib/access';
@@ -203,6 +203,29 @@ function SendToOffice({ box, onClose }: { box: Box; onClose: () => void }) {
 }
 
 const OFFICE = '__office__';
+// A part that repays a client's loan to the office (decision 305): "loan:" and the client.
+const LOAN = 'loan:';
+const clientOf = (to: string | null) => (to && to !== OFFICE ? (to.startsWith(LOAN) ? to.slice(LOAN.length) : to) : null);
+
+// The office's loans to clients (decision 305): per client and currency, lent, repaid and owed.
+function useLoans() {
+  return useQuery({
+    queryKey: ['office-loans'],
+    queryFn: async () => {
+      const office = must(await supabase.rpc('office_party')) as string | null;
+      if (!office) return [] as LoanLine[];
+      const rows: { amount: number; currency: string; accounts: { holder_party_id: string } }[] = [];
+      for (let at = 0; ; at += 1000) {
+        const page = must(await supabase.from('entries').select('amount, currency, accounts!inner(kind, holder_party_id, beneficiary_party_id), transactions!inner(status)')
+          .eq('accounts.kind', 'loan').eq('accounts.beneficiary_party_id', office).eq('transactions.status', 'posted').order('id').range(at, at + 999)) as unknown as typeof rows;
+        rows.push(...page);
+        if (page.length < 1000) break;
+      }
+      return loans(rows.map((r) => ({ client: r.accounts.holder_party_id, currency: r.currency, amount: Number(r.amount) })));
+    },
+  });
+}
+
 interface Part { to: string | null; amount: number | ''; account: string | null; uah: number | ''; on: string }
 
 // The clients' money held in this box that a part of a sum can be paid from: in the sum's
@@ -227,7 +250,10 @@ function useBoxAccounts(box: Box, sum: CashMovement, clientIds: string[]) {
 // Writes one part of a sum: to a client (out of the client's money in the box, converted first
 // when the sum has a rate) or to the office as fees. Returns nothing; throws on error.
 async function payPart(box: Box, sum: CashMovement, p: { to: string; account?: string; amount: number; uah: number | null; on: string; notes: string | null }) {
-  if (p.to === OFFICE && box.holder_party_id) {
+  if (p.to.startsWith(LOAN)) {
+    // Back to the office, out of the client's money in the box; the client's debt goes down (decision 305).
+    must(await supabase.rpc('cash_loan_repay', { p_box: box.id, p_from: p.account, p_amount: p.amount, p_uah: p.uah, p_on: p.on, p_notes: p.notes, p_parent: sum.id }));
+  } else if (p.to === OFFICE && box.holder_party_id) {
     // The office's money at the holder (STF fees, decision 146) moves to the office.
     must(await supabase.rpc('cash_office_fee', { p_box: box.id, p_amount: p.amount, p_uah: p.uah, p_on: p.on, p_notes: p.notes, p_parent: sum.id }));
   } else if (p.to === OFFICE) {
@@ -251,14 +277,21 @@ function Divide({ box, sum, left, onClose }: { box: Box; sum: CashMovement; left
   const [error, setError] = useState<string | null>(null);
   const rate = sum.fx_rate ? Number(sum.fx_rate) : null;
   const from = rate ? 'UAH' : sum.currency;
-  const clientIds = [...new Set(parts.map((p) => p.to).filter((x): x is string => !!x && x !== OFFICE))];
+  const clientIds = [...new Set(parts.map((p) => clientOf(p.to)).filter((x): x is string => !!x))];
   const accounts = useBoxAccounts(box, sum, clientIds);
-  const accountsOf = (c: string) => (accounts.data ?? []).filter((a) => a.client === c);
+  const accountsOf = (to: string) => (accounts.data ?? []).filter((a) => a.client === clientOf(to));
   const accountFor = (p: Part) => (p.to && p.to !== OFFICE ? accountsOf(p.to).find((a) => a.id === p.account) ?? accountsOf(p.to)[0] : undefined);
+  const debts = useLoans();
+  const nameOfClient = (id: string) => (clients.data ?? []).find((c) => c.id === id)?.display_name ?? 'לקוח';
+  const loanOptions = (debts.data ?? []).filter((l) => l.owed > 0 && l.currency === sum.currency)
+    .map((l) => ({ value: LOAN + l.client, label: `החזר הלוואה למשרד: ${nameOfClient(l.client)} (חוב ${money(l.owed, l.currency as Currency)})` }));
+  const owedBy = (to: string | null) => (debts.data ?? []).find((l) => to?.startsWith(LOAN) && l.client === clientOf(to) && l.currency === sum.currency)?.owed ?? 0;
   const total = parts.reduce((a, p) => a + (Number(p.amount) || 0), 0);
   const set = (i: number, patch: Partial<Part>) => setParts((ps) => ps.map((p, j) => (j === i ? { ...p, ...patch } : p)));
-  const options = [{ value: OFFICE, label: 'המשרד (עמלות)' }, ...(clients.data ?? []).map((c) => ({ value: c.id, label: c.display_name })).sort((a, b) => a.label.localeCompare(b.label))];
-  const ready = parts.length > 0 && parts.every((p) => p.to && Number(p.amount) > 0 && !!p.on && (p.to === OFFICE || accountFor(p)));
+  const options = [{ value: OFFICE, label: 'המשרד (עמלות)' }, ...loanOptions, ...(clients.data ?? []).map((c) => ({ value: c.id, label: c.display_name })).sort((a, b) => a.label.localeCompare(b.label))];
+  // A repayment is never more than the debt (the database refuses it too).
+  const overDebt = (p: Part) => !!p.to?.startsWith(LOAN) && Number(p.amount) > owedBy(p.to);
+  const ready = parts.length > 0 && parts.every((p) => p.to && Number(p.amount) > 0 && !!p.on && (p.to === OFFICE || accountFor(p)) && !overDebt(p));
 
   async function save() {
     setBusy(true); setError(null);
@@ -282,7 +315,8 @@ function Divide({ box, sum, left, onClose }: { box: Box; sum: CashMovement; left
       <Stack>
         <Text size="sm" c="dimmed">נשאר לחלק: {money(left, sum.currency as Currency)}. {rate
           ? `לקוח: הגריבנה שלו אצל ${holderOf(box)} מומרת בשער ${rate} (המרה בכרטיס שלו), והסכום ב-${sum.currency} מועבר לחשבון הבנק שלו. מה שהומר מעבר לסכום נשאר לו ב-${sum.currency} (מינוס = חייב לקופה).`
-          : 'לקוח: הסכום יורד מהכסף שלו בקופה ונרשם בכרטיס שלו כהעברה לחשבון הבנק שלו.'} המשרד: עמלות שהמשרד לקח.</Text>
+          : 'לקוח: הסכום יורד מהכסף שלו בקופה ונרשם בכרטיס שלו כהעברה לחשבון הבנק שלו.'} המשרד: עמלות שהמשרד לקח.
+          {loanOptions.length > 0 && ' החזר הלוואה: הסכום יורד מהכסף של הלקוח בקופה, עובר למשרד, והחוב שלו קטן.'}</Text>
         {parts.map((p, i) => {
           const acc = accountFor(p);
           return (
@@ -294,7 +328,8 @@ function Divide({ box, sum, left, onClose }: { box: Box; sum: CashMovement; left
                 : <Text size="xs" w={230} c={acc ? 'dimmed' : 'red'} mb={8}>{acc ? `${acc.label} · יתרה ${money(acc.balance, from as Currency)}` : accounts.isLoading ? 'בודק…' : `אין ללקוח כסף ב-${from} בקופה`}</Text>)}
               {/* When this part was actually done (decision 254): the sum's date unless changed. */}
               <DateInput label={i === 0 ? 'תאריך ביצוע' : undefined} w={130} valueFormat="DD.MM.YYYY" value={p.on} onChange={(d) => set(i, { on: d ? dayjs(d).format('YYYY-MM-DD') : '' })} />
-              <NumberInput label={i === 0 ? `סכום (${sum.currency})` : undefined} w={140} min={0} thousandSeparator="," value={p.amount} onChange={(x) => set(i, { amount: x === '' ? '' : Number(x) })} />
+              <NumberInput label={i === 0 ? `סכום (${sum.currency})` : undefined} w={140} min={0} thousandSeparator="," value={p.amount} onChange={(x) => set(i, { amount: x === '' ? '' : Number(x) })}
+                error={overDebt(p) ? `החוב ${money(owedBy(p.to), sum.currency as Currency)}` : undefined} />
               {rate && (p.to !== OFFICE || !!box.holder_party_id) && <NumberInput label={i === 0 ? 'הומר (₴)' : undefined} w={140} min={0} thousandSeparator="," decimalScale={2} value={p.uah}
                 placeholder={Number(p.amount) > 0 ? String(Math.round(Number(p.amount) * rate * 100) / 100) : ''} onChange={(x) => set(i, { uah: x === '' ? '' : Number(x) })} />}
               {rate && p.to !== OFFICE && p.uah !== '' && Number(p.amount) > 0 && <Text size="xs" c="dimmed" w={110} mb={8}>נשאר לו {money(Math.round((Number(p.uah) / rate - Number(p.amount)) * 100) / 100, sum.currency as Currency)}</Text>}
@@ -416,13 +451,14 @@ export function CashBoxes() {
   const [dividing, setDividing] = useState<CashMovement | null>(null);
   const [editingM, setEditingM] = useState<CashMovement | null>(null);
   const me = useMe();
-  const canEditM = (m: CashMovement) => canWrite && !m.mirror_of && (access.isAdmin || m.created_by === me);
+  const canEditM = (m: CashMovement) => canWrite && !m.mirror_of && !isLoanKind(m.kind) && (access.isAdmin || m.created_by === me);
   const canWrite = !!box && (box.country_code ? access.canApprove(box.country_code) : access.isAdmin);
   const linked = !!box && (box.linked_manager_ids.length > 0 || !!box.holder_party_id);
 
   const remove = (m: CashMovement) => modals.openConfirmModal({
     title: 'מחיקה', children: <Text size="sm">{date(m.occurred_on)} · {money(Number(m.amount), m.currency as Currency)} · {nameOf(m)}
-      {m.kind === 'to_office' ? '. גם החלוקה שלו תימחק, וההעברות ללקוחות יבוטלו בכרטיסים שלהם.' : m.kind === 'to_client' ? '. ההעברה תבוטל גם בכרטיס הלקוח.' : ''}</Text>,
+      {m.kind === 'to_office' ? '. גם החלוקה שלו תימחק, וההעברות ללקוחות יבוטלו בכרטיסים שלהם.' : m.kind === 'to_client' ? '. ההעברה תבוטל גם בכרטיס הלקוח.'
+        : m.kind === 'loan' ? '. ההלוואה תבוטל גם בכרטיס הלקוח (אם כבר הוחזר ממנה משהו, מוחקים קודם את ההחזרים).' : m.kind === 'loan_repay' ? '. ההחזר יבוטל, והחוב של הלקוח יחזור לגדול.' : ''}</Text>,
     labels: { confirm: 'מחיקה', cancel: 'ביטול' }, confirmProps: { color: 'red' },
     onConfirm: async () => {
       const r = await supabase.rpc('cash_remove_movement', { p_movement: m.id });
@@ -480,6 +516,7 @@ export function CashBoxes() {
                           {m.fx_rate && <Badge variant="outline" color="gray">שער {Number(m.fx_rate)}</Badge>}
                           <Badge variant="light" color="teal">ללקוחות {money(d.toClients, cur(m.currency))}</Badge>
                           <Badge variant="light" color="grape">למשרד {money(d.officeFees, cur(m.currency))}</Badge>
+                          {d.loanRepaid !== 0 && <Badge variant="light" color="indigo">החזר הלוואות {money(d.loanRepaid, cur(m.currency))}</Badge>}
                           <Badge variant="light" color={d.left === 0 ? 'gray' : d.left > 0 ? 'orange' : 'red'}>{d.left === 0 ? 'חולק כולו' : d.left > 0 ? `נשאר לחלק ${money(d.left, cur(m.currency))}` : `חולק יותר ב-${money(-d.left, cur(m.currency))}`}</Badge>
                           {m.notes && <Text size="xs" c="dimmed">{m.notes}</Text>}
                         </Group>
@@ -495,9 +532,9 @@ export function CashBoxes() {
                         <Table mt="xs" fz="sm" verticalSpacing={2}>
                           <Table.Tbody>{mine.map((p) => (
                             <Table.Tr key={p.id}>
-                              <Table.Td>{p.kind === 'office_fee' ? 'המשרד (עמלות)' : nameOf(p)}</Table.Td>
+                              <Table.Td>{p.kind === 'office_fee' ? 'המשרד (עמלות)' : p.kind === 'loan_repay' ? `החזר הלוואה למשרד: ${nameOf(p)}` : nameOf(p)}</Table.Td>
                               <Table.Td style={{ whiteSpace: 'nowrap' }}>{money(-Number(p.amount), cur(p.currency))}</Table.Td>
-                              <Table.Td><Text size="xs" c="dimmed">{p.kind === 'to_client' ? (p.fx_transaction_id ? 'הומר והועבר, נרשם בכרטיס הלקוח' : 'נרשם בכרטיס הלקוח') : ''}{p.occurred_on !== m.occurred_on ? ` · בתאריך ${date(p.occurred_on)}` : ''}</Text></Table.Td>
+                              <Table.Td><Text size="xs" c="dimmed">{p.kind === 'to_client' ? (p.fx_transaction_id ? 'הומר והועבר, נרשם בכרטיס הלקוח' : 'נרשם בכרטיס הלקוח') : p.kind === 'loan_repay' ? `${p.fx_transaction_id ? 'הומר, ' : ''}החוב בכרטיס הלקוח קטן` : ''}{p.occurred_on !== m.occurred_on ? ` · בתאריך ${date(p.occurred_on)}` : ''}</Text></Table.Td>
                               <Table.Td><Group gap={2} wrap="nowrap">
                                 {canEditM(p) && <Button size="compact-xs" variant="subtle" onClick={() => setEditingM(p)}>עריכה</Button>}
                                 {canWrite && <ActionIcon size="sm" variant="subtle" color="red" onClick={() => remove(p)} aria-label="מחיקה"><IconTrash size={12} /></ActionIcon>}
@@ -516,6 +553,7 @@ export function CashBoxes() {
           {linked && box && !box.is_office && box.country_code === 'UA' && <FinalBalance box={box} names={names} />}
           {linked && box && !box.is_office && box.country_code === 'RO' && <RonEurBalance box={box} names={names} />}
           {linked && box && !box.is_office && box.country_code === 'RO' && <HolderTransfers box={box} names={names} />}
+          {box?.is_office && <OfficeLoans box={box} canWrite={canWrite} names={names} />}
           {box?.is_office && <OfficeAtManagers />}
           {box?.is_office && <OfficeByCity />}
 
@@ -1217,5 +1255,134 @@ function HolderTransfers({ box, names }: { box: Box; names: Map<string, string> 
         </Table.ScrollContainer>
       )}
     </Paper>
+  );
+}
+
+// Loans from the office to clients (decision 305), in the office's box: what each client was lent,
+// what came back and what is still owed. A loan leaves the office's own account and lands in the
+// client's money (the client's bank, or the client's cash at a box's holder, such as Gershon); the
+// debt shows on the client's card as "הלוואה". It comes back as a part of a sum a manager sent us
+// ("החזר הלוואה למשרד" in the division), or straight here.
+function OfficeLoans({ box, canWrite, names }: { box: Box; canWrite: boolean; names: Map<string, string> }) {
+  const ls = useLoans();
+  const [giving, setGiving] = useState(false);
+  const [repaying, setRepaying] = useState<LoanLine | null>(null);
+  const rows = ls.data ?? [];
+  return (
+    <Paper withBorder p="md">
+      <Group justify="space-between" mb="sm">
+        <Title order={4}>הלוואות ללקוחות</Title>
+        {canWrite && <Button size="xs" leftSection={<IconPlus size={14} />} onClick={() => setGiving(true)}>הלוואה ללקוח</Button>}
+      </Group>
+      {ls.error && <Alert color="red">{(ls.error as Error).message}</Alert>}
+      {!rows.length ? <Text size="sm" c="dimmed">{ls.isLoading ? 'טוען…' : 'אין הלוואות.'}</Text> : (
+        <Table fz="sm" verticalSpacing={4}>
+          <Table.Thead><Table.Tr><Table.Th>לקוח</Table.Th><Table.Th>הלווינו</Table.Th><Table.Th>הוחזר</Table.Th><Table.Th>עוד חייב</Table.Th><Table.Th /></Table.Tr></Table.Thead>
+          <Table.Tbody>{rows.map((l) => (
+            <Table.Tr key={`${l.client}|${l.currency}`}>
+              <Table.Td><PartyLink party={{ id: l.client, display_name: names.get(l.client) ?? 'לקוח' }} /></Table.Td>
+              <Table.Td>{money(l.lent, l.currency as Currency)}</Table.Td>
+              <Table.Td>{money(l.repaid, l.currency as Currency)}</Table.Td>
+              <Table.Td fw={700} c={l.owed > 0 ? 'orange' : 'teal'}>{l.owed > 0 ? money(l.owed, l.currency as Currency) : 'הוחזר כולו'}</Table.Td>
+              <Table.Td>{canWrite && l.owed > 0 && <Button size="compact-xs" variant="light" onClick={() => setRepaying(l)}>החזר ישיר</Button>}</Table.Td>
+            </Table.Tr>
+          ))}</Table.Tbody>
+        </Table>
+      )}
+      <Text size="xs" c="dimmed" mt="xs">החזר מכסף שמנהל מעביר (למשל גרשון): בקופה שלו, ב"חלוקה" של הסכום, בוחרים "החזר הלוואה למשרד". החזר ישיר: כשהלקוח החזיר בעצמו.</Text>
+      {giving && <NewLoan onClose={() => setGiving(false)} />}
+      {repaying && <RepayLoan box={box} loan={repaying} name={names.get(repaying.client) ?? 'לקוח'} onClose={() => setRepaying(null)} />}
+    </Paper>
+  );
+}
+
+function NewLoan({ onClose }: { onClose: () => void }) {
+  const qc = useQueryClient();
+  const clients = useClients();
+  const boxes = useBoxes();
+  const [v, setV] = useState({ client: null as string | null, on: dayjs().format('YYYY-MM-DD') as string | null, amount: '' as number | '', currency: 'USD' as Currency,
+    to: null as string | null, property: null as string | null, notes: '' });
+  const props = useClientProperties(v.client ?? []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Where the money went: the client's cash at a box's holder (Gershon), or the client's own bank.
+  const targets = [
+    ...(boxes.data ?? []).filter((b) => !b.is_office && b.holder_party_id && b.country_code)
+      .map((b) => ({ value: `manager_cash|${b.holder_party_id}|${b.country_code}`, label: `הכסף של הלקוח אצל ${holderOf(b)}` })),
+    ...COUNTRIES.map((c) => ({ value: `client_bank||${c}`, label: `חשבון הבנק של הלקוח (${COUNTRY_HE[c]})` })),
+  ];
+  async function save() {
+    setBusy(true); setError(null);
+    const [kind, holder, country] = v.to!.split('|');
+    const r = await supabase.rpc('cash_loan_give', { p_client: v.client, p_amount: Number(v.amount), p_currency: v.currency, p_on: v.on, p_to_kind: kind,
+      p_to_holder: holder || null, p_country: country, p_property: v.property, p_notes: v.notes.trim() || null });
+    setBusy(false);
+    if (r.error) { setError(r.error.message); return; }
+    notifications.show({ color: 'teal', message: 'ההלוואה נרשמה, גם בכרטיס הלקוח' });
+    await qc.invalidateQueries();
+    onClose();
+  }
+  return (
+    <Modal opened onClose={onClose} title="הלוואה מהמשרד ללקוח" size="lg">
+      <Stack>
+        <Select label="ללקוח" required searchable data={(clients.data ?? []).map((c) => ({ value: c.id, label: c.display_name }))} value={v.client}
+          onChange={(x) => setV({ ...v, client: x, property: null })} nothingFoundMessage="לא נמצא" />
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <DateInput label="תאריך" required value={v.on} onChange={(d) => setV({ ...v, on: d ? dayjs(d).format('YYYY-MM-DD') : null })} valueFormat="DD.MM.YYYY" />
+          <Group gap="xs" wrap="nowrap" align="flex-end">
+            <NumberInput label="סכום" required min={0} thousandSeparator="," value={v.amount} onChange={(x) => setV({ ...v, amount: x === '' ? '' : Number(x) })} style={{ flex: 1 }} />
+            <Select w={90} data={CURRENCIES} value={v.currency} allowDeselect={false} onChange={(x) => x && setV({ ...v, currency: x as Currency })} />
+          </Group>
+        </SimpleGrid>
+        <Select label="לאן הכסף הלך" required data={targets} value={v.to} onChange={(x) => setV({ ...v, to: x })}
+          description="הכסף נכנס לשם בכרטיס הלקוח. משם רושמים כרגיל את מה שהלקוח עשה איתו, למשל העברה לגרשון או הוצאת שיפוץ בכרטיס הנכס" />
+        <Select label="דירה (לא חובה)" clearable data={(props.data ?? []).map((p) => ({ value: p.id, label: propertyTitle(p) }))} value={v.property} onChange={(x) => setV({ ...v, property: x })}
+          disabled={!v.client} />
+        <TextInput label="פירוט" placeholder="למשל: לסיום השיפוץ" value={v.notes} onChange={(e) => setV({ ...v, notes: e.currentTarget.value })} />
+        <Text size="xs" c="dimmed">יוצא מהחשבון של המשרד, נכנס לכסף של הלקוח, ובכרטיס שלו נפתח חוב "הלוואה" באותו סכום. הלוואה לא נערכת: מוחקים אותה ורושמים מחדש.</Text>
+        {error && <Alert color="red">{error}</Alert>}
+        <Group justify="flex-end"><Button variant="default" onClick={onClose}>ביטול</Button>
+          <Button onClick={save} loading={busy} disabled={!v.client || !v.on || !v.amount || !v.to}>רישום ההלוואה</Button></Group>
+      </Stack>
+    </Modal>
+  );
+}
+
+// A repayment the client made on their own (not through a manager's sum): out of one of the
+// client's accounts in the loan's currency, into the office.
+function RepayLoan({ box, loan, name, onClose }: { box: Box; loan: LoanLine; name: string; onClose: () => void }) {
+  const qc = useQueryClient();
+  const accs = useClientAccounts(loan.client);
+  const options = (accs.data ?? []).filter((a) => a.currency === loan.currency && a.active && a.kind !== 'loan' && a.kind !== 'company')
+    .map((a) => ({ value: a.id, label: a.kind === 'client_bank' ? `חשבון הבנק של הלקוח · ${a.country_code}` : `${a.holder?.display_name ?? ''} · ${money(a.balance, a.currency as Currency)}` }));
+  const [v, setV] = useState({ from: null as string | null, on: dayjs().format('YYYY-MM-DD') as string | null, amount: loan.owed as number | '', notes: '' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const from = v.from ?? options.find((o) => o.label.startsWith('חשבון הבנק'))?.value ?? options[0]?.value ?? null;
+  const over = Number(v.amount) > loan.owed;
+  async function save() {
+    setBusy(true); setError(null);
+    const r = await supabase.rpc('cash_loan_repay', { p_box: box.id, p_from: from, p_amount: Number(v.amount), p_uah: null, p_on: v.on, p_notes: v.notes.trim() || null, p_parent: null });
+    setBusy(false);
+    if (r.error) { setError(r.error.message); return; }
+    notifications.show({ color: 'teal', message: 'ההחזר נרשם' });
+    await qc.invalidateQueries();
+    onClose();
+  }
+  return (
+    <Modal opened onClose={onClose} title={`החזר הלוואה מ${name}`} size="md">
+      <Stack>
+        <Text size="sm">עוד חייב: {money(loan.owed, loan.currency as Currency)}</Text>
+        <Select label="מאיזה כסף של הלקוח" required allowDeselect={false} data={options} value={from} onChange={(x) => setV({ ...v, from: x })}
+          nothingFoundMessage={`אין ללקוח חשבון ב-${loan.currency}`} />
+        <DateInput label="תאריך" required value={v.on} onChange={(d) => setV({ ...v, on: d ? dayjs(d).format('YYYY-MM-DD') : null })} valueFormat="DD.MM.YYYY" />
+        <NumberInput label={`סכום (${loan.currency})`} required min={0} thousandSeparator="," value={v.amount} onChange={(x) => setV({ ...v, amount: x === '' ? '' : Number(x) })}
+          error={over ? 'יותר מהחוב' : undefined} />
+        <TextInput label="פירוט" value={v.notes} onChange={(e) => setV({ ...v, notes: e.currentTarget.value })} />
+        {error && <Alert color="red">{error}</Alert>}
+        <Group justify="flex-end"><Button variant="default" onClick={onClose}>ביטול</Button>
+          <Button onClick={save} loading={busy} disabled={!from || !v.on || !v.amount || over}>רישום ההחזר</Button></Group>
+      </Stack>
+    </Modal>
   );
 }
