@@ -94,7 +94,7 @@ Deno.serve(async (req) => {
 
   try {
     const schema = await schemaText(caller);
-    const now = new Date().toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', weekday: 'long', dateStyle: 'full', timeStyle: 'short' });
+    const now = new Date().toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', dateStyle: 'full', timeStyle: 'short' });
     const history = (Array.isArray(b.history) ? b.history : []).slice(-8)
       .map((h: { q?: unknown; a?: unknown }) => `שאלה: ${clip(h.q, 2000)}\nתשובה: ${clip(h.a, 4000)}`).join('\n\n');
     const page = b.page && typeof b.page.path === 'string'
