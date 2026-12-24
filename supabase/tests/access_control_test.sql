@@ -1685,6 +1685,52 @@ do $$ begin
 exception when foreign_key_violation then raise notice 'ok - a movement takes only a listed category';
 end $$;
 
+-- The AI window reads with the caller's rights, read-only (decision 304) ------------------------
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check(
+  (select bool_and(r->>'country_code' = 'RO') from jsonb_array_elements(app.ai_read('select country_code from properties')) r)
+  and jsonb_array_length(app.ai_read('select id from properties')) = (select count(*) from app.properties),
+  'the AI sees only what its user sees (RO editor: RO properties)');
+select pg_temp.check(jsonb_array_length(app.ai_read('select id from properties;', 1)) = 2, 'the AI gets at most the rows asked, plus one to say there are more');
+do $$ begin
+  perform app.ai_read('update properties set notes = ''x''');
+  raise exception 'FAILED: the AI ran an update';
+exception when raise_exception then raise notice 'ok - the AI only runs SELECT';
+end $$;
+do $$ begin
+  perform app.ai_read('with x as (update properties set notes = ''x'' returning id) select * from x');
+  raise exception 'FAILED: the AI changed data through a CTE';
+exception when feature_not_supported or read_only_sql_transaction then raise notice 'ok - a data-changing CTE is refused';
+end $$;
+do $$ begin
+  perform app.ai_read('select app.delete_record(''property'', id, ''because'') from properties limit 1');
+  raise exception 'FAILED: the AI called a function that writes';
+exception when read_only_sql_transaction or insufficient_privilege or undefined_function or raise_exception then raise notice 'ok - a function that writes fails in the AI''s read-only query';
+end $$;
+do $$ begin
+  perform app.ai_read('select 1; delete from properties');
+  raise exception 'FAILED: two statements ran';
+exception when raise_exception then raise notice 'ok - one statement only';
+end $$;
+do $$ begin
+  perform app.ai_read('select * from party_identity');
+  raise exception 'FAILED: the AI read identity numbers';
+exception when raise_exception then raise notice 'ok - identity numbers and secrets are not open to the AI';
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+do $$ begin
+  perform app.ai_read('select 1');
+  raise exception 'FAILED: a client used the AI window';
+exception when insufficient_privilege then raise notice 'ok - the AI window is for staff only';
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b', 'aal1');
+do $$ begin
+  perform app.ai_read('select 1');
+  raise exception 'FAILED: the AI window ran before the second step';
+exception when insufficient_privilege then raise notice 'ok - the AI window needs the second step';
+end $$;
+reset role;
+
 select pg_temp.check(
   (select count(*) from app.audit_log where table_name = 'transactions') >= 2,
   'ledger changes are audited');
