@@ -28,12 +28,13 @@ async function schemaText(caller: SupabaseClient): Promise<string> {
   const { data, error } = await caller.rpc('ai_read', {
     q: `select c.table_name as t, string_agg(c.column_name || ' ' || c.udt_name, ', ' order by c.ordinal_position) as cols
         from information_schema.columns c
-        where c.table_schema = 'app' and c.table_name not in (${HIDDEN.map((h) => `'${h}'`).join(', ')})
+        where c.table_schema = 'app'
         group by c.table_name order by c.table_name`,
     max_rows: 500,
   });
   if (error) throw new Error(error.message);
-  return (data as { t: string; cols: string }[]).map((r) => `${r.t}(${r.cols})`).join('\n');
+  // The closed tables are left out here, not in the query: app.ai_read refuses any query that names them.
+  return (data as { t: string; cols: string }[]).filter((r) => !HIDDEN.includes(r.t)).map((r) => `${r.t}(${r.cols})`).join('\n');
 }
 
 const GUIDE = `You are the data assistant inside the office app of See the Future LTD, an Israeli company that looks after apartments that Israeli clients own in Ukraine (UA), Romania (RO), Georgia (GE) and Greece (GR). The company is not the property manager: local managers run the apartments and send reports; the app keeps a ledger per client and shows it to the office, management and clients. You answer one staff member's questions about the data, in Hebrew, from the database only.
