@@ -1,7 +1,7 @@
 import { ActionIcon, AppShell, Badge, Burger, Button, Center, Group, Loader, Image, NavLink, ScrollArea, Stack, Text, Tooltip } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
-  IconBuildingCommunity, IconChecklist, IconFileImport, IconFileText, IconHome, IconLogout, IconMessages, IconSettings, IconSignature, IconUserShield, IconUsers, IconChartBar, IconCash, IconListCheck, IconInbox, IconCalendarTime, IconPictureInPictureOn } from '@tabler/icons-react';
+  IconBuildingCommunity, IconChecklist, IconFileImport, IconFileText, IconHome, IconLogout, IconMessages, IconSettings, IconSignature, IconUserShield, IconUsers, IconChartBar, IconCash, IconListCheck, IconInbox, IconCalendarTime, IconCalendarEvent, IconPictureInPictureOn } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Navigate, NavLink as RouterLink, Outlet, useLocation } from 'react-router-dom';
 import { useAccess } from '../lib/access';
@@ -16,6 +16,7 @@ import { useTxnCategories } from '../lib/txnCategories';
 const NAV = [
   { to: '/', label: 'לוח ראשי', icon: IconHome },
   { to: '/agenda', label: 'סדר יום', icon: IconCalendarTime },
+  { to: '/calendar', label: 'יומן צוות', icon: IconCalendarEvent },
   { to: '/properties', label: 'נכסים ופרויקטים', icon: IconBuildingCommunity, also: ['/projects'] },
   // One screen with two tabs (decision 283); the item stays lit on a contact too.
   { to: '/clients', label: 'לקוחות ואנשי קשר', icon: IconUsers, also: ['/contacts'] },
@@ -67,7 +68,7 @@ function Shell() {
   const txnCats = useTxnCategories();
   const statsOnly = access.isManagement && !access.isAdmin && view === 'stats';
   const switchView = (v: 'stats' | 'full') => { setView(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ } };
-  if (statsOnly && pathname !== '/stats' && pathname !== '/tasks' && pathname !== '/agenda') return <Navigate to="/stats" replace />;
+  if (statsOnly && pathname !== '/stats' && pathname !== '/tasks' && pathname !== '/agenda' && pathname !== '/calendar') return <Navigate to="/stats" replace />;
   const role = access.isAdmin ? 'מנהל מערכת' : access.isManagement ? 'הנהלה' : access.countries.map((c) => COUNTRY_HE[c]).join(', ');
 
   return (
@@ -96,7 +97,7 @@ function Shell() {
       <AppShell.Navbar p="xs">
         <AppShell.Section grow component={ScrollArea}>
           <Stack gap={2}>
-            {(statsOnly ? NAV.filter((n) => n.to === '/stats' || n.to === '/tasks' || n.to === '/agenda') : NAV).map((n) => (
+            {(statsOnly ? NAV.filter((n) => n.to === '/stats' || n.to === '/tasks' || n.to === '/agenda' || n.to === '/calendar') : NAV).map((n) => (
               <NavLink key={n.to} component={RouterLink} to={n.to} label={n.label} onClick={close}
                 leftSection={<n.icon size={18} />} active={n.to === '/' ? pathname === '/' : pathname.startsWith(n.to) || ('also' in n && !!n.also?.some((a) => pathname.startsWith(a)))} />
             ))}
