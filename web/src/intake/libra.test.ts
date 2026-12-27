@@ -92,3 +92,33 @@ test('reconcile: each transfer and each credit once; verified transfers and used
   assert.deepEqual(r2.exact.map((m) => [m.line.ref, m.transfer.id]), [['A', 'mar']]);
   assert.deepEqual(r2.ask.map((m) => [m.line.ref, m.transfer.id, m.days]), [['B', 'apr', 4]]);
 });
+
+const line = (date: string, amount: number, payer: string | null, ref: string) =>
+  ({ date, amount, description: payer ? `Tranzactie Platitor: ${payer}` : 'Tranzactie', payer, payerIban: null, details: null, ref });
+
+test('reconcile: another amount near the date, missing, undeclared, and credits from others', () => {
+  const lines = [
+    line('2026-03-05', 100, 'EDEN INVESTMENTS IMPEX SRL', 'A'),   // declared, same day
+    line('2026-04-06', 590, 'EDEN INVESTMENTS IMPEX SRL', 'B'),   // declared as 600 on 4.4: another amount
+    line('2026-05-20', 777, 'EDEN INVESTMENTS IMPEX SRL', 'C'),   // nobody declared it
+    line('2026-05-21', 777, 'POPESCU ION', 'D'),                  // a tenant, not Itai
+  ];
+  const period = { from: '2026-03-01', to: '2026-05-31' };
+  const r = reconcile(lines, [
+    t('mar', '2026-03-05', 100),
+    t('apr', '2026-04-04', 600),
+    t('may', '2026-05-05', 250),                     // nothing in the bank, 15 days from C
+    t('feb', '2026-02-10', 300, { verified: true }), // outside the period: not counted
+    t('mar2', '2026-03-20', 50, { verified: true }), // verified before: counted as arrived
+  ], period);
+  assert.deepEqual(r.exact.map((m) => m.transfer.id), ['mar']);
+  assert.deepEqual(r.amountDiff.map((m) => [m.line.ref, m.transfer.id, m.days]), [['B', 'apr', 2]]);
+  assert.deepEqual(r.systemOnly.map((x) => x.id), ['may']);
+  assert.deepEqual(r.bankOnly.map((l) => l.ref), ['C']);
+  assert.deepEqual(r.others.map((l) => l.ref), ['D']);
+  assert.deepEqual(r.summary, { declared: 4, verifiedBefore: 1, arrived: 1, otherDate: 0, amountDiff: 1, missing: 1, undeclared: 1, complete: false });
+
+  // Everything declared arrived: complete.
+  const ok = reconcile(lines.slice(0, 1), [t('mar', '2026-03-05', 100)], period);
+  assert.equal(ok.summary.complete, true);
+});

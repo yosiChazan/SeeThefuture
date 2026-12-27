@@ -4,7 +4,7 @@ import { IconFileTypePdf } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { parseLibra, type Statement, type StatementLine } from '../intake/libra';
-import { reconcile, type Match, type Transfer } from '../intake/verify';
+import { reconcile, type Match, type Reconciliation, type Transfer } from '../intake/verify';
 import { useAccess } from '../lib/access';
 import { date, money } from '../lib/format';
 import { pdfLines } from '../lib/pdftext';
@@ -35,6 +35,29 @@ function SystemCell({ t, c }: { t: Transfer; c: Currency }) {
       <Text size="sm">{date(t.date)} · <b>{money(t.amount, c)}</b></Text>
       <Text size="xs" c="dimmed" lineClamp={2}>{t.description}</Text>
     </Stack>
+  );
+}
+
+// The answer first: did every transfer Itai declared for the statement's period arrive?
+function Verdict({ r, from, to }: { r: Reconciliation; from: string; to: string }) {
+  const s = r.summary;
+  const items = [
+    s.verifiedBefore && `${s.verifiedBefore} אומתו כבר קודם`,
+    s.arrived && `${s.arrived} הגיעו באותו תאריך`,
+    s.otherDate && `${s.otherDate} הגיעו בתאריך אחר (צריך לאשר למטה)`,
+    s.amountDiff && `${s.amountDiff} הגיעו בסכום אחר`,
+    s.missing && `${s.missing} חסרות בבנק`,
+    s.undeclared && `${s.undeclared} זיכויים מאיתי בלי הצהרה`,
+  ].filter(Boolean) as string[];
+  const ok = s.complete && !s.undeclared && !s.amountDiff;
+  const title = !s.declared
+    ? `איתי לא דיווח על העברות בין ${date(from)} ל-${date(to)}`
+    : ok ? `כל ${s.declared} ההעברות שאיתי דיווח בין ${date(from)} ל-${date(to)} הגיעו`
+    : `לא כל ההעברות מתאימות: ${s.declared} העברות דווחו בין ${date(from)} ל-${date(to)}`;
+  return (
+    <Alert color={ok && s.declared ? 'teal' : s.missing || s.amountDiff || s.undeclared ? 'red' : 'orange'} title={title}>
+      {items.length > 0 && <Text size="sm">{items.join(' · ')}</Text>}
+    </Alert>
   );
 }
 
@@ -125,6 +148,7 @@ export function BankStatementVerify({ onClose }: { onClose: () => void }) {
             description={byIban && !ownerPick ? 'נמצא לפי מספר החשבון' : 'מספר החשבון לא רשום אצל אף בעלים. בחרו את הבעלים.'} />
         )}
         {r && result && !access.canEdit('RO') && <Alert color="orange">אפשר לראות את ההתאמה, אבל רק עובד עם הרשאת עריכה ברומניה שומר אימות.</Alert>}
+        {r && result && <Verdict r={r} from={statement!.from} to={statement!.to} />}
         {r && result && (
           <>
             <Title order={5}>אומת: סכום ותאריך זהים ({r.exact.length})</Title>
@@ -157,17 +181,40 @@ export function BankStatementVerify({ onClose }: { onClose: () => void }) {
               </Table>
             ) : <Text size="sm" c="dimmed">אין</Text>}
 
-            {r.bankOnly.length > 0 && (
+            {r.amountDiff.length > 0 && (
               <>
-                <Title order={5}>זיכויים בבנק בלי העברה במערכת ({r.bankOnly.length})</Title>
-                <Text size="xs" c="dimmed">אין במערכת העברה לא מאומתת של הבעלים בסכום הזה. אולי חסרה בדוח של המנהל, או שזה לא תשלום של המנהל.</Text>
-                <Table fz="sm" verticalSpacing={4}><Table.Tbody>{r.bankOnly.map((l, i) => <Table.Tr key={`${l.ref}-${i}`}><Table.Td><BankCell l={l} c={statement!.currency} /></Table.Td></Table.Tr>)}</Table.Tbody></Table>
+                <Title order={5}>סכום שונה ({r.amountDiff.length})</Title>
+                <Text size="xs" c="dimmed">זיכוי מהחברה של איתי קרוב בתאריך להעברה שהוצהרה, אבל בסכום אחר. לא מסומן כמאומת: צריך לברר עם איתי.</Text>
+                <Table fz="sm" verticalSpacing={4}>
+                  <Table.Thead><Table.Tr><Table.Th>בבנק</Table.Th><Table.Th>בדוח של המנהל</Table.Th><Table.Th>הפרש בסכום</Table.Th></Table.Tr></Table.Thead>
+                  <Table.Tbody>{r.amountDiff.map((m) => (
+                    <Table.Tr key={m.transfer.id}>
+                      <Table.Td><BankCell l={m.line} c={statement!.currency} /></Table.Td>
+                      <Table.Td><SystemCell t={m.transfer} c={statement!.currency} /></Table.Td>
+                      <Table.Td style={{ whiteSpace: 'nowrap' }}><Badge variant="light" color="red">{money(Math.round((m.line.amount - m.transfer.amount) * 100) / 100, statement!.currency)}</Badge></Table.Td>
+                    </Table.Tr>
+                  ))}</Table.Tbody>
+                </Table>
               </>
             )}
             {r.systemOnly.length > 0 && (
               <>
-                <Title order={5}>העברות במערכת בתקופת הדף שלא נמצאו בבנק ({r.systemOnly.length})</Title>
+                <Title order={5}>חסרות: הוצהרו ולא נמצאו בבנק ({r.systemOnly.length})</Title>
+                <Text size="xs" c="dimmed">העברות שאיתי דיווח בתקופת הדף, ואין להן זיכוי בחשבון הזה.</Text>
                 <Table fz="sm" verticalSpacing={4}><Table.Tbody>{r.systemOnly.map((t) => <Table.Tr key={t.id}><Table.Td><SystemCell t={t} c={statement!.currency} /></Table.Td></Table.Tr>)}</Table.Tbody></Table>
+              </>
+            )}
+            {r.bankOnly.length > 0 && (
+              <>
+                <Title order={5}>הגיעו בלי הצהרה ({r.bankOnly.length})</Title>
+                <Text size="xs" c="dimmed">זיכויים מהחברה של איתי שאין להם העברה בדוחות שלו (אולי הדוח עוד לא נקלט, או שההעברה רשומה אצל בעלים אחר).</Text>
+                <Table fz="sm" verticalSpacing={4}><Table.Tbody>{r.bankOnly.map((l, i) => <Table.Tr key={`${l.ref}-${i}`}><Table.Td><BankCell l={l} c={statement!.currency} /></Table.Td></Table.Tr>)}</Table.Tbody></Table>
+              </>
+            )}
+            {r.others.length > 0 && (
+              <>
+                <Title order={6} c="dimmed">זיכויים ממשלמים אחרים, לא מאיתי ({r.others.length})</Title>
+                <Table fz="sm" verticalSpacing={4}><Table.Tbody>{r.others.map((l, i) => <Table.Tr key={`${l.ref}-${i}`}><Table.Td><BankCell l={l} c={statement!.currency} /></Table.Td></Table.Tr>)}</Table.Tbody></Table>
               </>
             )}
             {r.already.length > 0 && <Text size="sm" c="dimmed">{r.already.length} זיכויים מהדף כבר אימתו העברה בעבר.</Text>}
