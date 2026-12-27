@@ -25,12 +25,15 @@ import { DropboxCallback } from './pages/DropboxCallback';
 import { Settings } from './pages/Settings';
 import { Users } from './pages/Users';
 import { Privacy } from './pages/Privacy';
+import { Pick } from './pages/Pick';
 import { Agenda, AgendaMini } from './pages/Agenda';
 import { TeamCalendar } from './pages/TeamCalendar';
 
 export function App() {
   // The privacy policy is public (decision 180): Meta's reviewers open it without signing in.
   if (window.location.pathname.replace(/\/$/, '') === '/privacy') return <Privacy />;
+  // The team bot's search window (decision 312): opened from WhatsApp with a personal link, no sign-in.
+  if (window.location.pathname.replace(/\/$/, '') === '/pick') return <Pick />;
   return (
     <AuthGate>
       <BrowserRouter>

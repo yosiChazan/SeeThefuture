@@ -81,3 +81,11 @@ test('history sends the lines as written, by apartment, oldest first', () => {
   assert.ok(t.includes('*כללי*') && t.includes('20.12 דנה: [תמונה]'));
   assert.ok(t.startsWith('אהרון לוי · חודש אחרון · 3 הודעות'));
 });
+
+test('the search window is a link button (cta_url) with its own address', async () => {
+  const { pickLink } = await import('./bot-logic.ts');
+  const p = payload('972500000001', pickLink('https://x/pick?t=abc')) as any;
+  assert.equal(p.interactive.type, 'cta_url');
+  assert.equal(p.interactive.action.parameters.url, 'https://x/pick?t=abc');
+  assert.ok(p.interactive.action.parameters.display_text.length <= 20);
+});

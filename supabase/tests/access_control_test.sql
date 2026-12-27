@@ -1969,4 +1969,11 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
 select pg_temp.check(not exists (select 1 from app.team_log) and not exists (select 1 from app.team_bot_members), 'a client sees no team log');
 reset role;
 
+-- Team bot search window (decision 312)
+set role service_role;
+select pg_temp.check((select count(*) from app.team_bot_pairs('00000000-0000-0000-0000-00000000000c') where party_name = 'Client One') >= 1
+  and not exists (select 1 from app.team_bot_pairs('00000000-0000-0000-0000-00000000000b') where country_code <> 'RO'), 'the search window lists owners and apartments in the employee''s countries');
+update app.team_bot_state set pick_token = 'abc', pick_expires = now() + interval '30 minutes' where phone = '+972500000001';
+reset role;
+
 \echo ALL TESTS PASSED

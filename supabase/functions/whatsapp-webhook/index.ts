@@ -20,7 +20,7 @@
 // Dualhook: WA_API_BASE, WA_API_KEY; optional WA_GRAPH_VERSION.
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import { type BotCall, runBot } from './bot.ts';
+import { type BotCall, pickGet, pickPost, runBot } from './bot.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false }, db: { schema: 'app' } });
 const env = (k: string) => Deno.env.get(k) ?? '';
@@ -223,6 +223,19 @@ async function handle(payload: Json, bot: BotCall[], at: string) {
 Deno.serve(async (req) => {
   const url = new URL(req.url);
   if (req.method === 'GET' && url.searchParams.get('warm')) return new Response('awake', { status: 200 });   // kept awake every minute (decision 311)
+  // The team bot's search window (decision 312): only with its personal link.
+  const pick = url.searchParams.get('pick');
+  if (pick !== null) {
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Content-Type': 'application/json' };
+    if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+    try {
+      const r = req.method === 'POST' ? await pickPost(admin, pick, await req.json().catch(() => ({}))) : await pickGet(admin, pick);
+      return new Response(JSON.stringify(r.body), { status: r.status, headers: cors });
+    } catch (e) {
+      console.error('team-bot pick', (e as Error).message);
+      return new Response(JSON.stringify({ error: 'failed' }), { status: 500, headers: cors });
+    }
+  }
   if (req.method === 'GET') {
     const ok = url.searchParams.get('hub.mode') === 'subscribe' && env('WA_VERIFY_TOKEN') && url.searchParams.get('hub.verify_token') === env('WA_VERIFY_TOKEN');
     return ok ? new Response(url.searchParams.get('hub.challenge') ?? '', { status: 200 }) : new Response('forbidden', { status: 403 });

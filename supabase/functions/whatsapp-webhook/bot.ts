@@ -11,13 +11,14 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import {
   type Apartment, type Client, type Outgoing, apartmentTitle, askPeriod, asText, chooseApartment, chooseCity, chooseCityClient, chooseClient,
-  firstMenu, history, idsOf, isCancel, isHistory, payload, saved, splitCode,
+  firstMenu, history, idsOf, isCancel, isHistory, payload, pickLink, saved, splitCode,
 } from './bot-logic.ts';
 
 export type BotCall = { message_id: string; phone: string; reply_id: string | null; received_at: string; sent_at: string };
 type State = {
   phone: string; step: string; pending: string[]; options: Record<string, any>;
   last_party_id: string | null; last_property_id: string | null; last_at: string | null; timing?: unknown;
+  pick_token?: string | null; pick_expires?: string | null;
 };
 type Member = { phone: string; name: string; user_id: string | null; party_id: string | null };
 
@@ -25,6 +26,7 @@ const env = (k: string) => Deno.env.get(k) ?? '';
 const GRAPH = () => env('WA_API_BASE') || `https://graph.facebook.com/${env('WA_GRAPH_VERSION') || 'v27.0'}`;
 const APP = () => (env('APP_URL') || 'https://seethefuture-office.pages.dev').replace(/\/$/, '');
 const KEEP_MS = 3 * 60 * 1000;
+const PICK_MS = 30 * 60 * 1000;
 
 // Kept while the function is awake.
 let sender: { pid: string; key: string; at: number } | null = null;
@@ -113,6 +115,13 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     const list = await all();
     const recent = [...new Set((mine ?? []).map((l: any) => l.property_id as string))].map((id) => list.find((a) => a.property_id === id)).filter(Boolean) as Apartment[];
     st.options = {};
+    // The search window's link (decision 312): kept while it is valid, so every button opens the same one.
+    if (!st.pick_token || !st.pick_expires || new Date(st.pick_expires).getTime() < Date.now() + 5 * 60 * 1000) {
+      const bytes = crypto.getRandomValues(new Uint8Array(24));
+      st.pick_token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      st.pick_expires = new Date(Date.now() + PICK_MS).toISOString();
+    }
+    await say(pickLink(`${APP()}/pick?t=${st.pick_token}`));
     return menu(firstMenu(recent, !!member.party_id), 'ask');
   };
 
@@ -239,4 +248,52 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
   st.pending = [...st.pending, line.id];
   if (waiting) return save({});   // the menu is already open: this joins the same choice
   return first();
+}
+
+// ---------------------------------------------------------------------------
+// The search window (decision 312): GET the lines waiting and the clients with their apartments,
+// POST the choice. Only with a valid personal link; nothing else is read or written.
+// ---------------------------------------------------------------------------
+type Pair = { party_id: string; party_name: string; property_id: string; short_code: string | null; label: string; city: string; country_code: string };
+
+async function byToken(admin: SupabaseClient<any, any, any>, token: string) {
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
+  const { data: st } = await admin.from('team_bot_state').select('*').eq('pick_token', token).gt('pick_expires', new Date().toISOString()).maybeSingle();
+  if (!st) return null;
+  const { data: member } = await admin.from('team_bot_members').select('phone, name, user_id, party_id').eq('phone', st.phone).eq('active', true).maybeSingle();
+  return member?.user_id ? { st: st as State, member: member as Member } : null;
+}
+
+export async function pickGet(admin: SupabaseClient<any, any, any>, token: string): Promise<{ status: number; body: unknown }> {
+  const found = await byToken(admin, token);
+  if (!found) return { status: 410, body: { error: 'expired' } };
+  const { st, member } = found;
+  const [{ data: lines }, { data: pairs }, { data: mine }] = await Promise.all([
+    st.pending.length ? admin.from('team_log').select('id, created_at, body, media_kind').in('id', st.pending).is('assigned_at', null).order('created_at') : Promise.resolve({ data: [] }),
+    admin.rpc('team_bot_pairs', { p_user: member.user_id }),
+    admin.from('team_log').select('property_id').eq('author_phone', member.phone).not('property_id', 'is', null).order('created_at', { ascending: false }).limit(60),
+  ]);
+  return { status: 200, body: {
+    name: member.name, lines: lines ?? [], pairs: (pairs ?? []) as Pair[],
+    recent: [...new Set((mine ?? []).map((l: any) => l.property_id as string))].slice(0, 6),
+  } };
+}
+
+export async function pickPost(admin: SupabaseClient<any, any, any>, token: string, choice: { party_id?: string; property_id?: string | null }): Promise<{ status: number; body: unknown }> {
+  const found = await byToken(admin, token);
+  if (!found) return { status: 410, body: { error: 'expired' } };
+  const { st, member } = found;
+  const { data: pairs } = await admin.rpc('team_bot_pairs', { p_user: member.user_id });
+  const mine = ((pairs ?? []) as Pair[]).filter((p) => p.party_id === choice.party_id);
+  const apt = choice.property_id ? mine.find((p) => p.property_id === choice.property_id) : null;
+  if (!mine.length || (choice.property_id && !apt)) return { status: 400, body: { error: 'not allowed' } };
+  const ids = st.pending;
+  if (!ids.length) return { status: 200, body: { ok: true, count: 0 } };
+  const now = new Date().toISOString();
+  await admin.from('team_log').update({ party_id: choice.party_id, property_id: apt?.property_id ?? null, country_code: apt?.country_code ?? mine[0].country_code, assigned_at: now }).in('id', ids).is('assigned_at', null);
+  await admin.from('team_bot_state').update({ step: 'idle', pending: [], options: {}, last_party_id: choice.party_id, last_property_id: apt?.property_id ?? null, last_at: now, pick_token: null, pick_expires: null, updated_at: now }).eq('phone', member.phone);
+  const where = apt ? (apt.short_code ? `${apt.short_code} · ${apt.label}` : apt.label) : 'כללי ללקוח';
+  const { data: conv } = await admin.from('conversations').select('id').eq('wa_phone', member.phone).maybeSingle();
+  if (conv) await send(admin, member, conv.id, saved(mine[0].party_name, where, ids.length), {}).catch((e) => console.error('team-bot pick', (e as Error).message));
+  return { status: 200, body: { ok: true, count: ids.length, client: mine[0].party_name, where } };
 }
