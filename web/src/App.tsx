@@ -25,6 +25,7 @@ import { Settings } from './pages/Settings';
 import { Users } from './pages/Users';
 import { Privacy } from './pages/Privacy';
 import { Agenda, AgendaMini } from './pages/Agenda';
+import { TeamCalendar } from './pages/TeamCalendar';
 
 export function App() {
   // The privacy policy is public (decision 180): Meta's reviewers open it without signing in.
@@ -38,6 +39,7 @@ export function App() {
           <Route element={<Layout />}>
             <Route index element={<Dashboard />} />
             <Route path="agenda" element={<Agenda />} />
+            <Route path="calendar" element={<TeamCalendar />} />
             <Route path="properties" element={<PropertiesHub />} />
             <Route path="projects" element={<PropertiesHub />} />
             <Route path="projects/:id" element={<ProjectCard />} />

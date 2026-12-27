@@ -1819,4 +1819,56 @@ select pg_temp.check(
   (select count(*) from app.audit_log where table_name = 'transactions') >= 2,
   'ledger changes are audited');
 
+-- Team calendar (decision 308) ---------------------------------------------
+
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+insert into app.calendar_events (id, title, kind, starts_at, ends_at, repeat)
+  values ('ca000000-0000-0000-0000-000000000001', 'סנכרון שבועי', 'sync', '2027-01-03 09:00+02', '2027-01-03 09:30+02', 'weekly');
+insert into app.calendar_event_people (event_id, user_id) values
+  ('ca000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000b'),
+  ('ca000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000c');
+insert into app.calendar_event_skips (event_id, occurs_on) values ('ca000000-0000-0000-0000-000000000001', '2027-01-10');
+do $$ begin
+  insert into app.calendar_event_people (event_id, user_id) values ('ca000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000d');
+  raise exception 'FAILED: a client user was added to a team event';
+exception when insufficient_privilege then raise notice 'ok - only staff take part in team events';
+end $$;
+do $$ begin
+  insert into app.calendar_events (title, starts_at, ends_at) values ('הפוך', '2027-01-03 10:00+02', '2027-01-03 09:00+02');
+  raise exception 'FAILED: an event that ends before it starts';
+exception when check_violation then raise notice 'ok - an event ends after it starts';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from app.calendar_event_people where event_id = 'ca000000-0000-0000-0000-000000000001') = 2
+  and exists (select 1 from app.calendar_event_skips), 'every employee sees the team calendar');
+update app.calendar_events set title = 'x';
+delete from app.calendar_event_people;
+select pg_temp.check((select title from app.calendar_events where id = 'ca000000-0000-0000-0000-000000000001') = 'סנכרון שבועי'
+  and (select count(*) from app.calendar_event_people) = 2, 'only the author changes an event and who is in it');
+insert into app.calendar_events (title, kind, starts_at, ends_at, all_day) values ('חופש', 'absence', '2027-01-05', '2027-01-07', true);
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+update app.calendar_events set location = 'חדר ישיבות' where id = 'ca000000-0000-0000-0000-000000000001';
+select pg_temp.check((select location from app.calendar_events where id = 'ca000000-0000-0000-0000-000000000001') = 'חדר ישיבות', 'an admin changes any event');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+select pg_temp.check((select count(*) from app.calendar_events) = 2, 'management sees the team calendar');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b', 'aal1');
+select pg_temp.check(not exists (select 1 from app.calendar_events), 'the team calendar needs the second factor');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select pg_temp.check(not exists (select 1 from app.calendar_events) and not exists (select 1 from app.calendar_event_people), 'a client sees no team calendar');
+do $$ begin
+  insert into app.calendar_events (title, starts_at, ends_at) values ('לקוח', '2027-01-03 10:00+02', '2027-01-03 11:00+02');
+  raise exception 'FAILED: a client user added a team event';
+exception when insufficient_privilege then raise notice 'ok - the team calendar is for staff';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+delete from app.calendar_events where id = 'ca000000-0000-0000-0000-000000000001';
+select pg_temp.check(not exists (select 1 from app.calendar_event_people), 'deleting an event takes its people with it');
+reset role;
+
 \echo ALL TESTS PASSED
