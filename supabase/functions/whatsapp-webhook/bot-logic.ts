@@ -29,15 +29,47 @@ export function apartmentTitle(a: Apartment): string {
   return a.short_code ? `${a.short_code} · ${a.label}` : a.label;
 }
 
-export function askWhich(previous: Apartment | null, isManager: boolean): Outgoing {
-  const buttons: Button[] = [];
-  if (previous) buttons.push({ id: 'same', title: 'אותה דירה כמו קודם' });
-  if (isManager) buttons.push({ id: 'mine', title: 'הדירות שלי' });
-  buttons.push({ id: 'search', title: 'חיפוש לקוח' });
-  if (buttons.length < 3) buttons.push({ id: 'cancel', title: 'ביטול' });
-  const text = 'על איזו דירה לשמור?' + (previous ? `\nקודם: ${previous.party_name ?? ''}, ${apartmentTitle(previous)}` : '')
-    + '\n\nבפעם הבאה אפשר לכתוב קוד דירה ואחריו הטקסט, למשל: B17 נשבר הדוד';
-  return { kind: 'buttons', text: cut(text, 1024), buttons };
+// The first question, a ready list: the apartments this person wrote about lately (one tap and
+// it is saved), then by city, the manager's apartments, a typed search, cancel.
+export function firstMenu(recent: Apartment[], isManager: boolean): Outgoing {
+  const fixed: Row[] = [
+    { id: 'city', title: 'לפי עיר', description: 'עיר, לקוח, דירה, בלחיצות' },
+    ...(isManager ? [{ id: 'mine', title: 'הדירות שלי', description: 'הדירות שאתה מנהל' }] : []),
+    { id: 'search', title: 'חיפוש לקוח', description: 'הקלדת חלק מהשם' },
+    { id: 'cancel', title: 'ביטול' },
+  ];
+  const rows: Row[] = recent.slice(0, 10 - fixed.length).map((a) => ({ id: `p:${a.property_id}`, title: cut(a.short_code ? `${a.short_code} · ${a.party_name ?? ''}` : (a.party_name ?? a.label), 24), description: cut(a.label, 72) }));
+  const text = 'על איזו דירה לשמור?' + (rows.length ? '\nלמעלה: הדירות שכתבת עליהן לאחרונה.' : '')
+    + '\n\nבלי לחכות: קוד דירה ואחריו הטקסט, למשל B17 נשבר הדוד';
+  return { kind: 'list', text: cut(text, 1024), button: 'בחירת דירה', rows: [...rows, ...fixed] };
+}
+
+const clientsOf = (list: Apartment[]) => [...new Map(list.filter((a) => a.party_id).map((a) => [a.party_id!, a.party_name ?? ''])).entries()]
+  .sort((a, b) => a[1].localeCompare(b[1], 'he'));
+
+export function chooseCity(all: Apartment[]): Outgoing {
+  const cities = [...new Set(all.map((a) => a.city))].sort((a, b) => a.localeCompare(b, 'he'));
+  const rows: Row[] = cities.slice(0, cities.length > 10 ? 9 : 10).map((c) => ({ id: `city:${c}`, title: cut(c, 24), description: `${clientsOf(all.filter((a) => a.city === c)).length} לקוחות` }));
+  if (cities.length > 10) rows.push({ id: 'search', title: 'חיפוש לקוח', description: 'עוד ערים: לפי שם הלקוח' });
+  return { kind: 'list', text: 'באיזו עיר?', button: 'בחירת עיר', rows };
+}
+
+// The clients of a city: one list when 10 or fewer, else groups by name ("אהרון – כהן").
+export function chooseCityClient(city: string, all: Apartment[], group?: number): Outgoing {
+  const clients = clientsOf(all.filter((a) => a.city === city));
+  const asRows = (cs: [string, string][]) => cs.map(([id, name]) => ({ id: `c:${id}`, title: cut(name, 24), description: `${all.filter((a) => a.city === city && a.party_id === id).length} דירות ב${city}` }));
+  if (clients.length <= 10) return { kind: 'list', text: `לקוחות ב${city}:`, button: 'בחירת לקוח', rows: asRows(clients) };
+  const size = Math.ceil(clients.length / Math.min(10, Math.ceil(clients.length / 10)));
+  const groups: [string, string][][] = [];
+  for (let i = 0; i < clients.length; i += size) groups.push(clients.slice(i, i + size));
+  if (group !== undefined && groups[group]) {
+    const g = groups[group];
+    if (g.length <= 10) return { kind: 'list', text: `לקוחות ב${city}:`, button: 'בחירת לקוח', rows: asRows(g) };
+  }
+  return {
+    kind: 'list', text: `ב${city} יש ${clients.length} לקוחות. לפי שם:`, button: 'בחירה לפי שם',
+    rows: groups.slice(0, 10).map((g, i) => ({ id: `cg:${i}:${city}`, title: cut(`${g[0][1]} – ${g[g.length - 1][1]}`, 24), description: `${g.length} לקוחות` })),
+  };
 }
 
 // Apartments to choose from: a list of up to 10 rows. More than 10: the cities first, or (inside

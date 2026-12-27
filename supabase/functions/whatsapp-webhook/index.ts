@@ -20,6 +20,7 @@
 // Dualhook: WA_API_BASE, WA_API_KEY; optional WA_GRAPH_VERSION.
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { type BotCall, runBot } from './bot.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false }, db: { schema: 'app' } });
 const env = (k: string) => Deno.env.get(k) ?? '';
@@ -106,10 +107,9 @@ async function keepMedia(conversation: string, wamid: string, media: Json): Prom
 // Chats with a new client message (for the AI, decision 183).
 const fresh = new Set<string>();
 // New messages from the team bot's members (decision 309), in order, with the menu choice tapped.
-const botCalls: { message_id: string; phone: string; reply_id: string | null }[] = [];
 
 // One message into its chat (once: the WhatsApp id is unique).
-async function save(m: Json, o: { direction: 'in' | 'out'; peer: string; name?: string | null; origin: 'api' | 'app' | 'history'; status?: string | null }) {
+async function save(m: Json, o: { direction: 'in' | 'out'; peer: string; name?: string | null; origin: 'api' | 'app' | 'history'; status?: string | null; bot?: BotCall[]; at?: string }) {
   if (!m.id || !o.peer) return;
   // An edit or a deletion of an earlier message (decision 236), from the client or from our own
   // phone / WhatsApp Web: the original message changes; nothing new is added. One we do not have
@@ -150,7 +150,7 @@ async function save(m: Json, o: { direction: 'in' | 'out'; peer: string; name?: 
   }
   if (o.direction === 'in' && o.origin === 'api' && kind !== 'reaction') {
     const { data: member } = await admin.from('team_bot_members').select('phone').eq('phone', `+${o.peer}`).eq('active', true).maybeSingle();
-    if (member) botCalls.push({ message_id: added[0].id, phone: o.peer, reply_id: m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id ?? null });
+    if (member) o.bot?.push({ message_id: added[0].id, phone: o.peer, reply_id: m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id ?? null, received_at: o.at ?? '', sent_at: '' });
   }
   // The chat's last time; a client's new message opens a closed or waiting chat again.
   const { data: c } = await admin.from('conversations').select('last_message_at, status').eq('id', conversation).single();
@@ -162,7 +162,7 @@ async function save(m: Json, o: { direction: 'in' | 'out'; peer: string; name?: 
 
 // Saves every change of a call; throws if one could not be saved, so that the call is answered
 // with an error and Meta sends it again (a message already saved is not saved twice).
-async function handle(payload: Json) {
+async function handle(payload: Json, bot: BotCall[], at: string) {
   const failed: string[] = [];
   let { data: acct, error: acctError } = await admin.from('whatsapp_account').select('display_phone, phone_number_id').eq('id', 1).maybeSingle();
   if (acctError) throw new Error(`whatsapp_account: ${acctError.message}`);
@@ -182,7 +182,7 @@ async function handle(payload: Json) {
       try {
         if (change.field === 'messages') {
           const names = new Map<string, string>((v.contacts ?? []).map((c: Json) => [digits(c.wa_id), c.profile?.name]));
-          for (const m of v.messages ?? []) await save(m, { direction: 'in', peer: digits(m.from), name: names.get(digits(m.from)), origin: 'api' });
+          for (const m of v.messages ?? []) await save(m, { direction: 'in', peer: digits(m.from), name: names.get(digits(m.from)), origin: 'api', bot, at });
           for (const s of v.statuses ?? []) {
             const fields: Json = { status: s.status };
             if (s.errors?.length) fields.error = s.errors.map((e: Json) => `${e.code}: ${e.title ?? e.message ?? ''}`).join('; ');
@@ -222,11 +222,13 @@ async function handle(payload: Json) {
 
 Deno.serve(async (req) => {
   const url = new URL(req.url);
+  if (req.method === 'GET' && url.searchParams.get('warm')) return new Response('awake', { status: 200 });   // kept awake every minute (decision 310)
   if (req.method === 'GET') {
     const ok = url.searchParams.get('hub.mode') === 'subscribe' && env('WA_VERIFY_TOKEN') && url.searchParams.get('hub.verify_token') === env('WA_VERIFY_TOKEN');
     return ok ? new Response(url.searchParams.get('hub.challenge') ?? '', { status: 200 }) : new Response('forbidden', { status: 403 });
   }
   if (req.method !== 'POST') return new Response('POST only', { status: 405 });
+  const receivedAt = new Date().toISOString();
   const raw = await req.text();
   const keyed = !!env('WA_VERIFY_TOKEN') && url.searchParams.get('k') === env('WA_VERIFY_TOKEN');
   if (!keyed && !(await signed(raw, req.headers.get('X-Hub-Signature-256')))) return new Response('bad signature', { status: 401 });
@@ -235,8 +237,8 @@ Deno.serve(async (req) => {
   try { payload = JSON.parse(raw); } catch { return new Response('bad json', { status: 400 }); }
   // Saved before answering: if something could not be saved, Meta gets an error and sends again.
   fresh.clear();
-  botCalls.length = 0;
-  try { await handle(payload); } catch (e) {
+  const botCalls: BotCall[] = [];
+  try { await handle(payload, botCalls, receivedAt); } catch (e) {
     console.error('whatsapp-webhook', (e as Error).message);
     return new Response('not saved', { status: 500 });
   }
@@ -252,17 +254,10 @@ Deno.serve(async (req) => {
       EdgeRuntime.waitUntil(call);
     }
   }
-  // The team bot answers its members, one message after the other (decision 309).
+  // The team bot answers its members, one message after the other, right here (decisions 309, 310).
   if (botCalls.length) {
-    const calls = [...botCalls];
-    const run = (async () => {
-      for (const c of calls) {
-        await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/team-bot`, {
-          method: 'POST', headers: { Authorization: `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify(c),
-        }).catch(() => undefined);
-      }
-    })();
+    const calls = botCalls.map((c) => ({ ...c, sent_at: new Date().toISOString() }));
+    const run = (async () => { for (const c of calls) await runBot(admin, c).catch((e) => console.error('team-bot', (e as Error).message)); })();
     // @ts-ignore EdgeRuntime is Supabase's
     EdgeRuntime.waitUntil(run);
   }
