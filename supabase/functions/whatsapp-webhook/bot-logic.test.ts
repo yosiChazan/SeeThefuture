@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askWhich, chooseApartment, chooseClient, history, idsOf, isHistory, payload, splitCode, type Apartment } from './logic.ts';
+import { askPeriod, chooseApartment, chooseCity, chooseCityClient, firstMenu, chooseClient, history, idsOf, isHistory, payload, splitCode, type Apartment } from './bot-logic.ts';
 
 const apt = (i: number, city = 'בוקרשט', code: string | null = null): Apartment => ({
   property_id: `p${i}`, short_code: code, label: `Calea Victoriei ${i}, דירה ${i} · ${city}`, city, party_id: 'c1', party_name: 'אהרון לוי', country_code: 'RO',
@@ -21,9 +21,25 @@ test('history is asked by the word alone', () => {
   assert.ok(!isHistory('היסטוריה של לוי'));
 });
 
-test('the first question: same as before only when there was one, my apartments only for a manager', () => {
-  assert.deepEqual(idsOf(askWhich(null, false)), ['search', 'cancel']);
-  assert.deepEqual(idsOf(askWhich(apt(1), true)), ['same', 'mine', 'search']);
+test('the first question is a ready list: recent apartments first, then by city, mine (a manager), search, cancel', () => {
+  assert.deepEqual(idsOf(firstMenu([], false)), ['city', 'search', 'cancel']);
+  assert.deepEqual(idsOf(firstMenu([apt(1), apt(2)], true)), ['p:p1', 'p:p2', 'city', 'mine', 'search', 'cancel']);
+  assert.equal(idsOf(firstMenu([...Array(12)].map((_, i) => apt(i)), true)).length, 10);
+});
+
+const owned = (i: number, city: string, name: string): Apartment => ({ ...apt(i, city), party_id: `c-${name}`, party_name: name });
+
+test('by city: the cities, then the clients of one, in groups by name when more than 10', () => {
+  const all = [owned(1, 'בוקרשט', 'לוי'), owned(2, 'בוקרשט', 'כהן'), owned(3, 'קייב', 'לוי')];
+  assert.deepEqual(idsOf(chooseCity(all)), ['city:בוקרשט', 'city:קייב']);
+  assert.deepEqual(idsOf(chooseCityClient('בוקרשט', all)), ['c:c-כהן', 'c:c-לוי']);
+  const many = [...Array(35)].map((_, i) => owned(i, 'אודסה', `לקוח ${String(i).padStart(2, '0')}`));
+  const groups = idsOf(chooseCityClient('אודסה', many));
+  assert.deepEqual(groups, ['cg:0:אודסה', 'cg:1:אודסה', 'cg:2:אודסה', 'cg:3:אודסה']);
+  const g1 = idsOf(chooseCityClient('אודסה', many, 1));
+  assert.ok(g1.length <= 10 && g1.every((id) => id.startsWith('c:')));
+  const seen = new Set([0, 1, 2, 3].flatMap((g) => idsOf(chooseCityClient('אודסה', many, g))));
+  assert.equal(seen.size, 35);
 });
 
 test('up to 10 apartments are one list; more go by city first; one city: 9 and a search', () => {
@@ -47,8 +63,10 @@ test('WhatsApp limits: titles are cut to 20 and 24 characters', () => {
   const long = { ...apt(1), short_code: null, label: 'שם ארוך מאוד של בניין שלא נגמר לעולם, דירה 1 · בוקרשט' };
   const p = payload('972500000001', chooseApartment([long], 'x')) as any;
   assert.ok(p.interactive.action.sections[0].rows[0].title.length <= 24);
-  const b = payload('972500000001', askWhich(apt(1), true)) as any;
+  const b = payload('972500000001', askPeriod('אהרון לוי')) as any;
   assert.ok(b.interactive.action.buttons.every((x: any) => x.reply.title.length <= 20));
+  const f = payload('972500000001', firstMenu([long], true)) as any;
+  assert.ok(f.interactive.action.sections[0].rows.every((x: any) => x.title.length <= 24));
 });
 
 test('history sends the lines as written, by apartment, oldest first', () => {
