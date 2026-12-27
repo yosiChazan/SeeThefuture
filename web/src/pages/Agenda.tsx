@@ -55,8 +55,9 @@ function FromMyTasks() {
   const list = (q.data ?? []).filter((t) => !onAgenda.has(t.id));
   return (
     <Paper withBorder p="md">
-      <Text fw={600} mb="xs">מהמשימות שלי</Text>
-      {!list.length && <Text size="sm" c="dimmed">{q.isLoading ? 'טוען…' : 'כל המשימות הפתוחות שלך כבר בסדר היום.'}</Text>}
+      <Text fw={600}>משימות שלך שלא בסדר היום</Text>
+      <Text size="xs" c="dimmed" mb="xs">משימות שמשויכות אליך נכנסות לבד. כאן מופיעות אלה שמחקת מסדר היום.</Text>
+      {!list.length && <Text size="sm" c="dimmed">{q.isLoading ? 'טוען…' : 'כל המשימות הפתוחות שלך בסדר היום.'}</Text>}
       <Stack gap={4}>
         {list.map((t) => (
           <Group key={t.id} justify="space-between" wrap="nowrap" gap="xs">

@@ -171,9 +171,18 @@ function ContinueEditor({ item, compact, onDone }: { item: AgendaItem; compact: 
   const [when, setWhen] = useState<ContinueWhen>('none');
   const [custom, setCustom] = useState('');
   const [busy, setBusy] = useState(false);
+  // The note stays on the agenda; on a task's line it can also go to the task, as a reply that
+  // everyone on the task sees (decision 310).
+  const [toTask, setToTask] = useState(false);
+  const isTask = item.source_kind === 'task' && !!item.source_id;
   async function save() {
     setBusy(true);
     await patch(item.id, continueLater(item, new Date(), note, when, custom));
+    if (isTask && toTask && note.trim()) {
+      const { error } = await supabase.from('office_task_events').insert({ task_id: item.source_id, kind: 'reply', body: `⏸ עבדתי על זה, אמשיך אחר כך: ${note.trim()}` });
+      if (error) notifications.show({ color: 'red', message: `העדכון לא נכנס למשימה: ${error.message}` });
+      else await qc.invalidateQueries({ queryKey: ['office-task-events', item.source_id] });
+    }
     await qc.invalidateQueries({ queryKey: KEY });
     setBusy(false);
     notifications.show({ color: 'teal', message: 'נשמר. השורה נשארת בסדר היום' });
@@ -188,6 +197,7 @@ function ContinueEditor({ item, compact, onDone }: { item: AgendaItem; compact: 
         <SegmentedControl size="xs" value={when} onChange={(v) => setWhen(v as ContinueWhen)} fullWidth={compact}
           data={[{ value: 'none', label: 'בלי שעה' }, { value: 'hour', label: 'בעוד שעה' }, { value: 'tomorrow', label: 'מחר 9:00' }, { value: 'custom', label: 'שעה אחרת' }]} />
         {when === 'custom' && <TextInput type="datetime-local" size="xs" w={200} value={custom} onChange={(e) => setCustom(e.currentTarget.value)} />}
+        {isTask && <Checkbox size="xs" label="גם לעדכן במשימה (כולם במשימה יראו את ההערה)" checked={toTask} disabled={!note.trim()} onChange={(e) => setToTask(e.currentTarget.checked)} />}
         <Group justify="flex-end" gap="xs">
           <Button size="compact-xs" variant="default" onClick={onDone}>ביטול</Button>
           <Button size="compact-xs" color="orange" loading={busy} disabled={when === 'custom' && !custom} onClick={save}>שמירה</Button>
@@ -227,8 +237,10 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
     if (!t) return;
     try { await insertLine(emptyDraft(t), { source: 'text' }); setText(''); await refresh(); } catch (e) { notifications.show({ color: 'red', message: (e as Error).message }); }
   };
-  const toggle = async (i: AgendaItem) => { await patch(i.id, { done_at: i.done_at ? null : new Date().toISOString() }); await refresh(); };
-  const start = async (i: AgendaItem) => { await patch(i.id, { started_at: i.started_at ? null : new Date().toISOString() }); await refresh(); };
+  // A task's line closes, reopens or starts the task too (decision 310): the tasks card refreshes.
+  const synced = (i: AgendaItem) => i.source_kind === 'task' && qc.invalidateQueries({ queryKey: ['office-tasks'] });
+  const toggle = async (i: AgendaItem) => { await patch(i.id, { done_at: i.done_at ? null : new Date().toISOString() }); await refresh(); synced(i); };
+  const start = async (i: AgendaItem) => { await patch(i.id, { started_at: i.started_at ? null : new Date().toISOString() }); await refresh(); synced(i); };
   const remove = async (i: AgendaItem) => { const { error } = await supabase.from('agenda_items').delete().eq('id', i.id); if (error) notifications.show({ color: 'red', message: error.message }); await refresh(); };
   async function askAi() {
     setPlanning(true);

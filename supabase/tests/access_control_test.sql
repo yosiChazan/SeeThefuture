@@ -1601,7 +1601,7 @@ delete from app.transfer_confirmations where transaction_id in ('79200000-0000-0
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
 insert into app.agenda_items (title, due_at, fixed_time, estimate_minutes) values ('פגישה עם רואה החשבון', now() + interval '2 hours', true, 45);
 insert into app.agenda_items (title, source_kind, source_id, source_label) values ('לענות ללקוח', 'chat', gen_random_uuid(), 'שיחה');
-select pg_temp.check((select count(*) from app.agenda_items) = 2, 'an employee adds lines to their own agenda');
+select pg_temp.check((select count(*) from app.agenda_items where source_kind <> 'task') = 2, 'an employee adds lines to their own agenda');
 update app.agenda_items set started_at = now() - interval '20 minutes', done_at = now() where title = 'לענות ללקוח';
 select pg_temp.check((select done_at is not null from app.agenda_items where title = 'לענות ללקוח'), 'a line is checked off');
 do $$ begin
@@ -1616,12 +1616,12 @@ exception when insufficient_privilege then raise notice 'ok - nobody writes in a
 end $$;
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
-select pg_temp.check(not exists (select 1 from app.agenda_items), 'not even an admin sees another''s agenda');
+select pg_temp.check(not exists (select 1 from app.agenda_items where user_id <> auth.uid()), 'not even an admin sees another''s agenda');
 update app.agenda_items set title = 'x';
 select pg_temp.check((select count(*) from app.agenda_items where title = 'x') = 0, 'an admin does not change another''s agenda');
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
-select pg_temp.check(not exists (select 1 from app.agenda_items), 'management does not see another''s agenda');
+select pg_temp.check(not exists (select 1 from app.agenda_items where user_id <> auth.uid()), 'management does not see another''s agenda');
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000b', 'aal1');
 select pg_temp.check(not exists (select 1 from app.agenda_items), 'the agenda needs the second factor');
@@ -1814,6 +1814,62 @@ select pg_temp.check(
   and not exists (select 1 from app.cash_movements where kind in ('loan', 'loan_repay'))
   and (select b.balance from app.account_balances b where b.account_id = '7a000000-0000-0000-0000-000000000002') = 10000,
   'removing the repayments and then the loan voids them all');
+
+-- The agenda linked to the tasks card (decision 310) -------------------------
+
+insert into app.office_tasks (id, created_by, subject, priority) values
+  ('a3100000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', 'לבדוק דוח סנכרון', 'medium');
+insert into app.office_task_assignees (task_id, user_id) values
+  ('a3100000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000b'),
+  ('a3100000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000c'),
+  ('a3100000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000d');
+select pg_temp.check((select count(*) from app.agenda_items where source_id = 'a3100000-0000-0000-0000-000000000001') = 2,
+  'a task assigned to employees is pulled into their agendas (not a client''s)');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select title || '|' || source_path from app.agenda_items where source_id = 'a3100000-0000-0000-0000-000000000001')
+  = 'לבדוק דוח סנכרון|/tasks?task=a3100000-0000-0000-0000-000000000001', 'the line carries the subject and a link to the task');
+update app.agenda_items set started_at = now() where source_id = 'a3100000-0000-0000-0000-000000000001';
+reset role;
+select pg_temp.check((select status from app.office_tasks where id = 'a3100000-0000-0000-0000-000000000001') = 'in_progress', '"started" on the agenda moves the task to in progress');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+update app.agenda_items set done_at = now() where source_id = 'a3100000-0000-0000-0000-000000000001';
+reset role;
+select pg_temp.check((select status from app.office_tasks where id = 'a3100000-0000-0000-0000-000000000001') = 'done'
+  and (select done_at is not null from app.agenda_items where source_id = 'a3100000-0000-0000-0000-000000000001' and user_id = '00000000-0000-0000-0000-00000000000c')
+  and exists (select 1 from app.office_task_events where task_id = 'a3100000-0000-0000-0000-000000000001' and kind = 'status'
+              and data->>'to' = 'done' and data->>'via' = 'agenda' and created_by = '00000000-0000-0000-0000-00000000000b'),
+  'ticked off on the agenda: the task is done (from the agenda, by whom), and so is the other employee''s line');
+update app.office_tasks set status = 'assigned' where id = 'a3100000-0000-0000-0000-000000000001';
+select pg_temp.check((select count(*) from app.agenda_items where source_id = 'a3100000-0000-0000-0000-000000000001' and done_at is null) = 2,
+  'a reopened task opens the lines again');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+update app.agenda_items set priority = 'low' where source_id = 'a3100000-0000-0000-0000-000000000001';
+reset role;
+update app.office_tasks set priority = 'high', subject = 'לבדוק דוח סנכרון מעודכן' where id = 'a3100000-0000-0000-0000-000000000001';
+select pg_temp.check((select string_agg(priority || ':' || title, ',' order by user_id) from app.agenda_items where source_id = 'a3100000-0000-0000-0000-000000000001')
+  = 'low:לבדוק דוח סנכרון מעודכן,high:לבדוק דוח סנכרון מעודכן', 'priority and subject follow the task, unless the person chose their own');
+-- Passed to someone else: the line leaves that agenda.
+delete from app.office_task_assignees where task_id = 'a3100000-0000-0000-0000-000000000001' and user_id = '00000000-0000-0000-0000-00000000000c';
+select pg_temp.check(not exists (select 1 from app.agenda_items where source_id = 'a3100000-0000-0000-0000-000000000001' and user_id = '00000000-0000-0000-0000-00000000000c'),
+  'a task passed to someone else leaves the agenda');
+-- Deleted by the person: not pulled in again.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+delete from app.agenda_items where source_id = 'a3100000-0000-0000-0000-000000000001';
+reset role;
+delete from app.office_task_assignees where task_id = 'a3100000-0000-0000-0000-000000000001' and user_id = '00000000-0000-0000-0000-00000000000b';
+insert into app.office_task_assignees (task_id, user_id) values ('a3100000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000b');
+select pg_temp.check(not exists (select 1 from app.agenda_items where source_id = 'a3100000-0000-0000-0000-000000000001'),
+  'a line the person deleted does not come back');
+-- A task the person may not change is left alone.
+insert into app.office_tasks (id, created_by, subject) values ('a3100000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-00000000000a', 'לא שלי');
+insert into app.agenda_items (user_id, title, source_kind, source_id) values ('00000000-0000-0000-0000-00000000000c', 'לא שלי', 'task', 'a3100000-0000-0000-0000-000000000002');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+update app.agenda_items set done_at = now() where source_id = 'a3100000-0000-0000-0000-000000000002';
+reset role;
+select pg_temp.check((select status from app.office_tasks where id = 'a3100000-0000-0000-0000-000000000002') = 'assigned',
+  'ticking off a line does not close a task the person may not change');
+delete from app.office_tasks where id in ('a3100000-0000-0000-0000-000000000001', 'a3100000-0000-0000-0000-000000000002');
+delete from app.agenda_items where source_id in ('a3100000-0000-0000-0000-000000000001', 'a3100000-0000-0000-0000-000000000002');
 
 select pg_temp.check(
   (select count(*) from app.audit_log where table_name = 'transactions') >= 2,

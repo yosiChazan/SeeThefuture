@@ -83,7 +83,7 @@ export function describeEvent(e: TaskEvent, who: (a: Assignee) => string, link: 
     case 'created': return 'פתח/ה את המשימה';
     case 'reply': return 'ענה/תה';
     case 'resolve': return 'סימן/ה שטופל';
-    case 'status': return `שינה/תה את המצב: ${STATUS_HE[d.from as TaskStatus] ?? d.from} ← ${STATUS_HE[d.to as TaskStatus] ?? d.to}`;
+    case 'status': return `שינה/תה את המצב: ${STATUS_HE[d.from as TaskStatus] ?? d.from} ← ${STATUS_HE[d.to as TaskStatus] ?? d.to}${d.via === 'agenda' ? ' (מסדר היום)' : ''}`;
     case 'assign': return `העביר/ה לטיפול של ${who(d as unknown as Assignee)}`;
     case 'unassign': return `הוציא/ה מהטיפול את ${who(d as unknown as Assignee)}`;
     case 'link': return `קישר/ה ל${link(d as unknown as TaskLink)}`;
