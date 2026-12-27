@@ -1927,4 +1927,46 @@ delete from app.calendar_events where id = 'ca000000-0000-0000-0000-000000000001
 select pg_temp.check(not exists (select 1 from app.calendar_event_people), 'deleting an event takes its people with it');
 reset role;
 
+-- Team bot and team log (decision 309) -------------------------------------
+insert into app.team_bot_members (phone, name, user_id) values ('+972500000001', 'RO editor', '00000000-0000-0000-0000-00000000000b');
+update app.properties set short_code = 'K12' where id = '30000000-0000-0000-0000-000000000001';
+do $$ begin
+  update app.properties set short_code = 'k-12' where id = '30000000-0000-0000-0000-000000000003';
+  raise exception 'FAILED: a code that is not letters and digits';
+exception when check_violation then raise notice 'ok - an apartment code is letters then digits';
+end $$;
+set role service_role;
+select pg_temp.check((select count(*) from app.team_bot_clients('00000000-0000-0000-0000-00000000000c', 'client')) = 2, 'the bot finds clients by letters of their name');
+select pg_temp.check((select array_agg(name) from app.team_bot_clients('00000000-0000-0000-0000-00000000000b', 'client')) = '{"Client One"}', 'the bot finds only clients in the employee''s countries');
+select pg_temp.check((select label from app.team_bot_properties('00000000-0000-0000-0000-00000000000c', null, null, 'k12')) = '2, דירה 12 · קייב', 'an apartment by its code, with its label');
+select pg_temp.check((select count(*) >= 1 from app.team_bot_properties('00000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000002', null, null)), 'a client''s apartments, with the client');
+insert into app.team_log (id, source, author_name, author_phone, body, party_id, property_id, country_code, assigned_at) values
+  ('7e000000-0000-0000-0000-000000000001', 'whatsapp', 'UA finance', '+972500000002', 'נשבר הדוד', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'UA', now()),
+  ('7e000000-0000-0000-0000-000000000002', 'whatsapp', 'RO editor', '+972500000001', 'ממתין', null, null, null, null);
+insert into app.team_bot_state (phone, pending) values ('+972500000001', '{7e000000-0000-0000-0000-000000000002}');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from app.team_log) = 2, 'staff see the log of their countries and what waits for an apartment');
+do $$ begin
+  perform 1 from app.team_bot_state;
+  raise exception 'FAILED: a user read the bot''s menu state';
+exception when insufficient_privilege then raise notice 'ok - the bot''s menu state is not for users';
+end $$;
+insert into app.team_log (source, author_user_id, author_name, body, party_id, property_id, country_code, reply_to)
+  values ('system', '00000000-0000-0000-0000-00000000000c', 'UA finance', 'אושר עד 300', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'UA', '7e000000-0000-0000-0000-000000000001');
+update app.team_log set done_at = now() where id = '7e000000-0000-0000-0000-000000000001';
+select pg_temp.check((select done_at from app.team_log where id = '7e000000-0000-0000-0000-000000000001') is not null, 'an editor marks a log line handled');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from app.team_log) = 1, 'the log of another country is hidden');
+do $$ begin
+  insert into app.team_log (source, author_user_id, author_name, body) values ('whatsapp', '00000000-0000-0000-0000-00000000000b', 'RO editor', 'מזויף');
+  raise exception 'FAILED: a user wrote a line as if from WhatsApp';
+exception when insufficient_privilege then raise notice 'ok - only the bot writes WhatsApp lines';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select pg_temp.check(not exists (select 1 from app.team_log) and not exists (select 1 from app.team_bot_members), 'a client sees no team log');
+reset role;
+
 \echo ALL TESTS PASSED

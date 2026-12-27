@@ -1,0 +1,156 @@
+// The team bot's fixed menus (decision 309), as pure functions: what to send, never a guess.
+// WhatsApp's limits: up to 3 reply buttons (title ≤ 20 characters), a list of up to 10 rows
+// (title ≤ 24, description ≤ 72), an interactive body ≤ 1024, a text ≤ 4096.
+
+export type Button = { id: string; title: string };
+export type Row = { id: string; title: string; description?: string };
+export type Outgoing =
+  | { kind: 'text'; text: string }
+  | { kind: 'buttons'; text: string; buttons: Button[] }
+  | { kind: 'list'; text: string; button: string; rows: Row[] };
+
+export type Apartment = { property_id: string; short_code: string | null; label: string; city: string; party_id: string | null; party_name: string | null; country_code: string };
+export type Client = { party_id: string; name: string; apartments: number };
+export type LogLine = { created_at: string; author_name: string; body: string | null; media_kind: string | null; property_id: string | null; short_code?: string | null; label?: string | null };
+
+const cut = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1) + '…');
+
+// "B17 the boiler broke" → { code: 'B17', rest: 'the boiler broke' }. Only letters then digits,
+// as the first word.
+export function splitCode(text: string): { code: string; rest: string } | null {
+  const m = /^\s*([A-Za-z]{1,3}[0-9]{1,4})(?=$|[\s,.:;\-–])[\s,.:;\-–]*([\s\S]*)$/.exec(text ?? '');
+  return m ? { code: m[1].toUpperCase(), rest: m[2].trim() } : null;
+}
+
+export const isHistory = (text: string) => /^\s*(היסטוריה|history)\s*[?.!]*\s*$/i.test(text ?? '');
+export const isCancel = (text: string) => /^\s*(ביטול|cancel)\s*$/i.test(text ?? '');
+
+export function apartmentTitle(a: Apartment): string {
+  return a.short_code ? `${a.short_code} · ${a.label}` : a.label;
+}
+
+// The first question, a ready list: the apartments this person wrote about lately (one tap and
+// it is saved), then by city, the manager's apartments, a typed search, cancel.
+export function firstMenu(recent: Apartment[], isManager: boolean): Outgoing {
+  const fixed: Row[] = [
+    { id: 'city', title: 'לפי עיר', description: 'עיר, לקוח, דירה, בלחיצות' },
+    ...(isManager ? [{ id: 'mine', title: 'הדירות שלי', description: 'הדירות שאתה מנהל' }] : []),
+    { id: 'search', title: 'חיפוש לקוח', description: 'הקלדת חלק מהשם' },
+    { id: 'cancel', title: 'ביטול' },
+  ];
+  const rows: Row[] = recent.slice(0, 10 - fixed.length).map((a) => ({ id: `p:${a.property_id}`, title: cut(a.short_code ? `${a.short_code} · ${a.party_name ?? ''}` : (a.party_name ?? a.label), 24), description: cut(a.label, 72) }));
+  const text = 'על איזו דירה לשמור?' + (rows.length ? '\nלמעלה: הדירות שכתבת עליהן לאחרונה.' : '')
+    + '\n\nבלי לחכות: קוד דירה ואחריו הטקסט, למשל B17 נשבר הדוד';
+  return { kind: 'list', text: cut(text, 1024), button: 'בחירת דירה', rows: [...rows, ...fixed] };
+}
+
+const clientsOf = (list: Apartment[]) => [...new Map(list.filter((a) => a.party_id).map((a) => [a.party_id!, a.party_name ?? ''])).entries()]
+  .sort((a, b) => a[1].localeCompare(b[1], 'he'));
+
+export function chooseCity(all: Apartment[]): Outgoing {
+  const cities = [...new Set(all.map((a) => a.city))].sort((a, b) => a.localeCompare(b, 'he'));
+  const rows: Row[] = cities.slice(0, cities.length > 10 ? 9 : 10).map((c) => ({ id: `city:${c}`, title: cut(c, 24), description: `${clientsOf(all.filter((a) => a.city === c)).length} לקוחות` }));
+  if (cities.length > 10) rows.push({ id: 'search', title: 'חיפוש לקוח', description: 'עוד ערים: לפי שם הלקוח' });
+  return { kind: 'list', text: 'באיזו עיר?', button: 'בחירת עיר', rows };
+}
+
+// The clients of a city: one list when 10 or fewer, else groups by name ("אהרון – כהן").
+export function chooseCityClient(city: string, all: Apartment[], group?: number): Outgoing {
+  const clients = clientsOf(all.filter((a) => a.city === city));
+  const asRows = (cs: [string, string][]) => cs.map(([id, name]) => ({ id: `c:${id}`, title: cut(name, 24), description: `${all.filter((a) => a.city === city && a.party_id === id).length} דירות ב${city}` }));
+  if (clients.length <= 10) return { kind: 'list', text: `לקוחות ב${city}:`, button: 'בחירת לקוח', rows: asRows(clients) };
+  const size = Math.ceil(clients.length / Math.min(10, Math.ceil(clients.length / 10)));
+  const groups: [string, string][][] = [];
+  for (let i = 0; i < clients.length; i += size) groups.push(clients.slice(i, i + size));
+  if (group !== undefined && groups[group]) {
+    const g = groups[group];
+    if (g.length <= 10) return { kind: 'list', text: `לקוחות ב${city}:`, button: 'בחירת לקוח', rows: asRows(g) };
+  }
+  return {
+    kind: 'list', text: `ב${city} יש ${clients.length} לקוחות. לפי שם:`, button: 'בחירה לפי שם',
+    rows: groups.slice(0, 10).map((g, i) => ({ id: `cg:${i}:${city}`, title: cut(`${g[0][1]} – ${g[g.length - 1][1]}`, 24), description: `${g.length} לקוחות` })),
+  };
+}
+
+// Apartments to choose from: a list of up to 10 rows. More than 10: the cities first, or (inside
+// one city) the first 9 and a search. withGeneral adds "general, for the client".
+export function chooseApartment(list: Apartment[], heading: string, general?: { party_id: string }): Outgoing {
+  const extra = general ? 1 : 0;
+  if (list.length + extra <= 10) {
+    const rows: Row[] = list.map((a) => ({ id: `p:${a.property_id}`, title: cut(a.short_code ?? a.label, 24), description: cut(`${a.label}${a.party_name ? ' · ' + a.party_name : ''}`, 72) }));
+    if (general) rows.push({ id: `g:${general.party_id}`, title: 'כללי ללקוח', description: 'נוגע ללקוח ולא לדירה אחת' });
+    return { kind: 'list', text: cut(heading, 1024), button: 'בחירת דירה', rows };
+  }
+  const cities = [...new Set(list.map((a) => a.city))];
+  if (cities.length > 1 && cities.length <= 10) {
+    return { kind: 'list', text: cut(`${heading}\nבאיזו עיר?`, 1024), button: 'בחירת עיר', rows: cities.map((c) => ({ id: `city:${c}`, title: cut(c, 24), description: `${list.filter((a) => a.city === c).length} דירות` })) };
+  }
+  const rows: Row[] = list.slice(0, 9 - extra).map((a) => ({ id: `p:${a.property_id}`, title: cut(a.short_code ?? a.label, 24), description: cut(`${a.label}${a.party_name ? ' · ' + a.party_name : ''}`, 72) }));
+  if (general) rows.push({ id: `g:${general.party_id}`, title: 'כללי ללקוח', description: 'נוגע ללקוח ולא לדירה אחת' });
+  rows.push({ id: 'search', title: 'חיפוש לקוח', description: `יש ${list.length} דירות; חיפוש לפי שם הלקוח` });
+  return { kind: 'list', text: cut(heading, 1024), button: 'בחירת דירה', rows };
+}
+
+export function chooseClient(found: Client[], q: string): Outgoing {
+  if (!found.length) return { kind: 'text', text: `לא נמצא לקוח עם "${cut(q, 40)}". אפשר להקליד שוב חלק מהשם, או "ביטול".` };
+  if (found.length > 10) return { kind: 'text', text: `יש יותר מ-10 לקוחות עם "${cut(q, 40)}". כדאי להקליד עוד אותיות.` };
+  return {
+    kind: 'list', text: found.length === 1 ? 'נמצא לקוח אחד:' : `נמצאו ${found.length} לקוחות:`, button: 'בחירת לקוח',
+    rows: found.map((c) => ({ id: `c:${c.party_id}`, title: cut(c.name, 24), description: c.apartments === 1 ? 'דירה אחת' : `${c.apartments} דירות` })),
+  };
+}
+
+export function askPeriod(clientName: string): Outgoing {
+  return { kind: 'buttons', text: `על איזו תקופה? (הלקוח: ${cut(clientName, 60)})`, buttons: [
+    { id: 'h:7', title: 'שבוע אחרון' }, { id: 'h:30', title: 'חודש אחרון' }, { id: 'hc', title: 'לקוח אחר' },
+  ] };
+}
+
+export function saved(clientName: string, where: string, count: number): Outgoing {
+  return { kind: 'text', text: `נשמר על ${clientName}, ${where}${count > 1 ? ` (${count} הודעות)` : ''}.` };
+}
+
+const day = (iso: string) => {
+  const d = new Date(iso);
+  const p = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric' }).formatToParts(d);
+  return `${p.find((x) => x.type === 'day')?.value}.${p.find((x) => x.type === 'month')?.value}`;
+};
+
+// The lines themselves, by apartment, oldest first within each; never a summary.
+export function history(clientName: string, days: number, lines: LogLine[], link: string | null): Outgoing {
+  const head = `${clientName} · ${days === 7 ? 'שבוע אחרון' : 'חודש אחרון'} · ${lines.length === 1 ? 'הודעה אחת' : `${lines.length} הודעות`}`;
+  if (!lines.length) return { kind: 'text', text: `${head}\nלא נכתב כלום בתקופה הזו.` };
+  const groups = new Map<string, LogLine[]>();
+  for (const l of [...lines].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+    const k = l.property_id ? (l.short_code ? `${l.short_code} · ${l.label ?? ''}` : l.label ?? 'דירה') : 'כללי';
+    groups.set(k, [...(groups.get(k) ?? []), l]);
+  }
+  let text = head;
+  for (const [k, ls] of groups) {
+    text += `\n\n*${k}*`;
+    for (const l of ls) text += `\n${day(l.created_at)} ${l.author_name}: ${l.body ? l.body.replace(/\s+/g, ' ') : `[${l.media_kind === 'image' ? 'תמונה' : 'קובץ'}]`}`;
+  }
+  const tail = link ? `\n\nלכל ההודעות: ${link}` : '';
+  if (text.length + tail.length > 4096) text = text.slice(0, 4096 - tail.length - 30) + '\n…(יש עוד, במערכת)';
+  return { kind: 'text', text: text + tail };
+}
+
+// The WhatsApp API body of a message.
+export function payload(to: string, o: Outgoing): Record<string, unknown> {
+  const base = { messaging_product: 'whatsapp', recipient_type: 'individual', to };
+  if (o.kind === 'text') return { ...base, type: 'text', text: { body: o.text, preview_url: false } };
+  if (o.kind === 'buttons') return { ...base, type: 'interactive', interactive: { type: 'button', body: { text: o.text }, action: { buttons: o.buttons.map((b) => ({ type: 'reply', reply: { id: b.id, title: cut(b.title, 20) } })) } } };
+  return { ...base, type: 'interactive', interactive: { type: 'list', body: { text: o.text }, action: { button: cut(o.button, 20), sections: [{ title: 'בחירה', rows: o.rows.map((r) => ({ id: r.id.slice(0, 200), title: cut(r.title, 24), ...(r.description ? { description: cut(r.description, 72) } : {}) })) }] } } };
+}
+
+// How the bot's message reads in the inbox.
+export function asText(o: Outgoing): string {
+  if (o.kind === 'text') return o.text;
+  const opts = o.kind === 'buttons' ? o.buttons.map((b) => b.title) : o.rows.map((r) => r.title);
+  return `${o.text}\n${opts.map((t) => `▫️ ${t}`).join('\n')}`;
+}
+
+// The ids a menu offers: only those are taken back.
+export function idsOf(o: Outgoing): string[] {
+  return o.kind === 'buttons' ? o.buttons.map((b) => b.id) : o.kind === 'list' ? o.rows.map((r) => r.id) : [];
+}
