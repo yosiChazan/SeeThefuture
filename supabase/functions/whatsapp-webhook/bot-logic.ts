@@ -7,7 +7,8 @@ export type Row = { id: string; title: string; description?: string };
 export type Outgoing =
   | { kind: 'text'; text: string }
   | { kind: 'buttons'; text: string; buttons: Button[] }
-  | { kind: 'list'; text: string; button: string; rows: Row[] };
+  | { kind: 'list'; text: string; button: string; rows: Row[] }
+  | { kind: 'link'; text: string; button: string; url: string };
 
 export type Apartment = { property_id: string; short_code: string | null; label: string; city: string; party_id: string | null; party_name: string | null; country_code: string };
 export type Client = { party_id: string; name: string; apartments: number };
@@ -29,18 +30,22 @@ export function apartmentTitle(a: Apartment): string {
   return a.short_code ? `${a.short_code} · ${a.label}` : a.label;
 }
 
+// The search window (decision 312): a button that opens the page, first of all.
+export function pickLink(url: string): Outgoing {
+  return { kind: 'link', text: 'על איזו דירה לשמור? לחץ על "חיפוש לקוח", הקלד שם ובחר דירה.\n\nבלי לחכות בכלל: קוד דירה ואחריו הטקסט, למשל B17 נשבר הדוד', button: 'חיפוש לקוח', url };
+}
+
 // The first question, a ready list: the apartments this person wrote about lately (one tap and
 // it is saved), then by city, the manager's apartments, a typed search, cancel.
 export function firstMenu(recent: Apartment[], isManager: boolean): Outgoing {
   const fixed: Row[] = [
     { id: 'city', title: 'לפי עיר', description: 'עיר, לקוח, דירה, בלחיצות' },
     ...(isManager ? [{ id: 'mine', title: 'הדירות שלי', description: 'הדירות שאתה מנהל' }] : []),
-    { id: 'search', title: 'חיפוש לקוח', description: 'הקלדת חלק מהשם' },
+    { id: 'search', title: 'חיפוש בהקלדה כאן', description: 'הקלדת חלק משם הלקוח בצ\'אט' },
     { id: 'cancel', title: 'ביטול' },
   ];
   const rows: Row[] = recent.slice(0, 10 - fixed.length).map((a) => ({ id: `p:${a.property_id}`, title: cut(a.short_code ? `${a.short_code} · ${a.party_name ?? ''}` : (a.party_name ?? a.label), 24), description: cut(a.label, 72) }));
-  const text = 'על איזו דירה לשמור?' + (rows.length ? '\nלמעלה: הדירות שכתבת עליהן לאחרונה.' : '')
-    + '\n\nבלי לחכות: קוד דירה ואחריו הטקסט, למשל B17 נשבר הדוד';
+  const text = rows.length ? 'או מהרשימה: הדירות שכתבת עליהן לאחרונה, לפי עיר, או ביטול.' : 'או: לפי עיר, או ביטול.';
   return { kind: 'list', text: cut(text, 1024), button: 'בחירת דירה', rows: [...rows, ...fixed] };
 }
 
@@ -139,6 +144,7 @@ export function history(clientName: string, days: number, lines: LogLine[], link
 export function payload(to: string, o: Outgoing): Record<string, unknown> {
   const base = { messaging_product: 'whatsapp', recipient_type: 'individual', to };
   if (o.kind === 'text') return { ...base, type: 'text', text: { body: o.text, preview_url: false } };
+  if (o.kind === 'link') return { ...base, type: 'interactive', interactive: { type: 'cta_url', body: { text: o.text }, action: { name: 'cta_url', parameters: { display_text: cut(o.button, 20), url: o.url } } } };
   if (o.kind === 'buttons') return { ...base, type: 'interactive', interactive: { type: 'button', body: { text: o.text }, action: { buttons: o.buttons.map((b) => ({ type: 'reply', reply: { id: b.id, title: cut(b.title, 20) } })) } } };
   return { ...base, type: 'interactive', interactive: { type: 'list', body: { text: o.text }, action: { button: cut(o.button, 20), sections: [{ title: 'בחירה', rows: o.rows.map((r) => ({ id: r.id.slice(0, 200), title: cut(r.title, 24), ...(r.description ? { description: cut(r.description, 72) } : {}) })) }] } } };
 }
@@ -146,6 +152,7 @@ export function payload(to: string, o: Outgoing): Record<string, unknown> {
 // How the bot's message reads in the inbox.
 export function asText(o: Outgoing): string {
   if (o.kind === 'text') return o.text;
+  if (o.kind === 'link') return `${o.text}\n🔗 ${o.button}`;
   const opts = o.kind === 'buttons' ? o.buttons.map((b) => b.title) : o.rows.map((r) => r.title);
   return `${o.text}\n${opts.map((t) => `▫️ ${t}`).join('\n')}`;
 }
