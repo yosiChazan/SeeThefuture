@@ -12,13 +12,15 @@ export const MERGED_FEE = 'fee';   // the category of a merged line; its label i
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-export function censorEntries(entries: EntryRow[], keepAccount: (accountId: string) => boolean = () => true): EntryRow[] {
+// `from`: the start of the range shown (decision 307); a month it cuts is merged on each side apart,
+// so no fee moves from before the range into it.
+export function censorEntries(entries: EntryRow[], keepAccount: (accountId: string) => boolean = () => true, from?: string): EntryRow[] {
   const out: EntryRow[] = [];
   const at = new Map<string, EntryRow>();
   for (const e of entries) {
     if (!keepAccount(e.account_id ?? '')) continue;
     if (!FEE_CATEGORIES.has(e.transaction.category)) { out.push(e); continue; }
-    const key = `${e.account_id}|${e.transaction.occurred_on.slice(0, 7)}|${e.property?.id ?? ''}`;
+    const key = `${e.account_id}|${e.transaction.occurred_on.slice(0, 7)}${from && e.transaction.occurred_on < from ? '<' : ''}|${e.property?.id ?? ''}`;
     const was = at.get(key);
     if (was) {
       was.amount = r2(Number(was.amount) + Number(e.amount));

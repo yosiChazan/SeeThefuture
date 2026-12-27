@@ -42,6 +42,11 @@ test('censored ledger: the office\'s fee on the 1st and the manager\'s at the mo
   ]);
 });
 
+test('censored ledger: a range that starts mid-month keeps the fees before it apart (decision 307)', () => {
+  const out = censorEntries([row('1', 'a', '2026-11-01', 'office_fee', -50), row('2', 'a', '2026-11-30', 'mgmt_fee', -100)], undefined, '2026-11-15');
+  assert.deepEqual(out.map((e) => [e.transaction.occurred_on, e.amount]), [['2026-11-01', -50], ['2026-11-30', -100]]);
+});
+
 test('censored ledger: only the accounts kept', () => {
   const out = censorEntries([row('1', 'a', '2026-02-01', 'rent', 1000), row('2', 'office', '2026-02-01', 'mgmt_fee', 100)], (id) => id === 'a');
   assert.deepEqual(out.map((e) => e.id), ['1']);
