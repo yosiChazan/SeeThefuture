@@ -36,7 +36,7 @@ interface Conversation { id: string; client_party_id: string | null; wa_phone: s
   ai_guide_id?: string | null; ai_until?: string | null; ai_handback_reason?: string | null; ai_handback_at?: string | null;
   ai_summary?: string | null; ai_summary_at?: string | null; ai_waiting_on?: 'us' | 'client' | 'none' | null; staff_read_at?: string | null }
 interface Message { id: string; conversation_id: string; direction: 'in' | 'out'; body: string | null; media_path: string | null; sent_by: string | null; created_at: string;
-  kind?: string; origin?: 'api' | 'app' | 'history' | 'ai'; status?: string | null; error?: string | null; file_name?: string | null;
+  kind?: string; origin?: 'api' | 'app' | 'history' | 'ai' | 'bot'; status?: string | null; error?: string | null; file_name?: string | null;
   wa_message_id?: string | null; reply_to?: string | null; played_at?: string | null; edited_at?: string | null; deleted_at?: string | null }
 
 const WA = {
@@ -495,6 +495,7 @@ export function Messages() {
                             {out && (() => {
                               // Who in the office answered (decision 189): the staff member, the AI, or the company phone.
                               const s = m.origin === 'ai' ? { t: 'AI', c: '#7048e8', i: <IconRobot size={12} /> }
+                                : m.origin === 'bot' ? { t: 'בוט הצוות', c: '#5c940d', i: <IconRobot size={12} /> }
                                 : m.origin === 'app' || m.origin === 'history' ? { t: 'מהטלפון של החברה', c: '#0b7a5f', i: <IconDeviceMobile size={12} /> }
                                 : { t: (m.sent_by && staffNames.get(m.sent_by)) || 'המשרד', c: '#1c7ed6', i: null };
                               return <Group gap={3} mb={2} wrap="nowrap" style={{ color: s.c }}>{s.i}<Text size="xs" fw={700} c={s.c}>{s.t}</Text></Group>;

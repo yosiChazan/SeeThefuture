@@ -9,6 +9,7 @@ import { Stats } from './pages/Stats';
 import { CashBoxes } from './pages/CashBoxes';
 import { Tasks } from './pages/Tasks';
 import { Messages } from './pages/Messages';
+import { TeamLog } from './pages/TeamLog';
 import { DriveZipImport } from './pages/DriveZipImport';
 import { FolderImport } from './pages/FolderImport';
 import { DocInbox } from './pages/DocInbox';
@@ -54,6 +55,7 @@ export function App() {
             <Route path="cash" element={<CashBoxes />} />
             <Route path="tasks" element={<Tasks />} />
             <Route path="messages" element={<Messages />} />
+            <Route path="team-log" element={<TeamLog />} />
             <Route path="documents-zip" element={<DriveZipImport />} />
             <Route path="folders-import" element={<FolderImport />} />
             <Route path="doc-inbox" element={<DocInbox />} />
