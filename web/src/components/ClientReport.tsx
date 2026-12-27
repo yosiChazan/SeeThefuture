@@ -50,7 +50,7 @@ export function ClientReport({ partyId, name, conversationId, canSend, onClose, 
         label: fee ? 'דמי ניהול' : [categoryLabel(e.transaction.category), e.transaction.description].filter(Boolean).join(' · '),
         place: e.property ? `${e.property.building?.name ?? ''} ${e.property.unit_no}`.trim() : null,
       };
-    })), from, to), [accounts.data, entries.data, from, to]);
+    }), from, to), from, to), [accounts.data, entries.data, from, to]);
   const fileName = `דוח ${name} ${d(from)}-${d(to)}.pdf`;
 
   // The preview as an A4 PDF, page after page.

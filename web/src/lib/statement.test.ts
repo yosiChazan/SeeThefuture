@@ -23,6 +23,14 @@ test('the manager\'s fee and the company\'s are one line (decision 255)', () => 
   assert.deepEqual(lines.map((l) => [l.label, l.amount]), [['שכירות', 1000], ['דמי ניהול', -150], ['דמי ניהול', -60]]);
 });
 
+test('the fees of one month are one line, on the last of their days, and a period cuts a month (decision 306)', () => {
+  const f = (on: string, amount: number) => ({ account_id: 'a', amount, on, label: 'דמי ניהול', place: 'X 1', fee: true });
+  const lines = mergeFees([f('2026-11-01', -50), { account_id: 'a', amount: 1000, on: '2026-11-03', label: 'שכירות', place: 'X 1' }, f('2026-11-30', -100), f('2026-12-01', -50), f('2026-12-31', -100)]);
+  assert.deepEqual(lines.map((l) => [l.on, l.label, l.amount]), [['2026-11-03', 'שכירות', 1000], ['2026-11-30', 'דמי ניהול', -150], ['2026-12-31', 'דמי ניהול', -150]]);
+  const cut = mergeFees([f('2026-12-01', -50), f('2026-12-31', -100)], '2026-11-01', '2026-12-20');
+  assert.deepEqual(cut.map((l) => [l.on, l.amount]), [['2026-12-01', -50], ['2026-12-31', -100]]);
+});
+
 test('all accounts by date, with every balance (decision 256)', () => {
   const st = buildStatement([{ id: 'a', title: 'A', currency: 'UAH' }, { id: 'b', title: 'B', currency: 'USD' }], [
     { account_id: 'a', amount: 100, on: '2026-01-01', label: 'פתיחה', place: null },

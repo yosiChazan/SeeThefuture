@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAccess } from '../lib/access';
 import { must, supabase } from '../lib/supabase';
 import { useState } from 'react';
+import { DateInput } from '@mantine/dates';
+import dayjs from 'dayjs';
 import { ACCOUNT_KIND_HE, balanceOrder, categoryLabel, amountLabel, date, money, owners, propertyTitle } from '../lib/format';
 import { useProperties } from '../lib/queries';
 import type { EntryRow } from '../lib/queries';
@@ -227,10 +229,17 @@ export function AccountLedger({ accounts, entries: all, property = false, edit: 
   const [censored, setCensored] = useState(false);
   const owners = clientIds ? new Set(clientIds) : null;
   const beneficiary = new Map(accounts.map((a) => [a.id, a.beneficiary?.id]));
-  const entries = censored ? censorEntries(all, (id) => !owners || owners.has(beneficiary.get(id) ?? '')) : all;
   const edit = censored ? undefined : editAll;
   const onVoid = censored ? undefined : (e: EntryRow) => setVoiding(e);
-  const [range, setRange] = useState<'2026' | 'all'>('2026');
+  const [range, setRange] = useState<'2026' | 'all' | 'custom'>('2026');
+  // A range of dates (decision 307): what is before it is one opening line, what is after it is left out.
+  const [cFrom, setCFrom] = useState(dayjs().startOf('year').format('YYYY-MM-DD'));
+  const [cTo, setCTo] = useState(dayjs().format('YYYY-MM-DD'));
+  const from = range === '2026' ? FROM : range === 'custom' ? cFrom : null;
+  const to = range === 'custom' ? cTo : null;
+  const period = range === '2026' ? 'מתחילת 2026' : range === 'custom' ? `${date(cFrom)}–${date(cTo)}` : 'כל התנועות';
+  const inRange = to ? all.filter((e) => e.transaction.occurred_on <= to) : all;
+  const entries = censored ? censorEntries(inRange, (id) => !owners || owners.has(beneficiary.get(id) ?? ''), from ?? undefined) : inRange;
   const [view, setView] = useState<'date' | 'account' | 'both'>('date');
   const [sortA, setSortA] = useState<LedgerSort>({ key: 'date', desc: false });
   const marks = useMarks();
@@ -257,25 +266,30 @@ export function AccountLedger({ accounts, entries: all, property = false, edit: 
       <Group gap="sm">
         <SegmentedControl value={view} onChange={(v) => setView(v as 'date' | 'account' | 'both')} w="fit-content"
           data={[{ value: 'date', label: 'לפי תאריך' }, { value: 'account', label: 'לפי קופה' }, { value: 'both', label: 'תאריך + יתרות' }]} />
-        <SegmentedControl value={range} onChange={(v) => setRange(v as '2026' | 'all')} w="fit-content"
-          data={[{ value: '2026', label: 'מתחילת 2026' }, { value: 'all', label: 'כל התנועות' }]} />
+        <SegmentedControl value={range} onChange={(v) => setRange(v as '2026' | 'all' | 'custom')} w="fit-content"
+          data={[{ value: '2026', label: 'מתחילת 2026' }, { value: 'all', label: 'כל התנועות' }, { value: 'custom', label: 'טווח תאריכים' }]} />
+        {range === 'custom' && <>
+          <DateInput size="xs" aria-label="מתאריך" placeholder="מתאריך" valueFormat="DD.MM.YYYY" value={cFrom} maxDate={cTo} onChange={(x) => x && setCFrom(dayjs(x).format('YYYY-MM-DD'))} w={115} />
+          <Text size="xs">עד</Text>
+          <DateInput size="xs" aria-label="עד תאריך" placeholder="עד תאריך" valueFormat="DD.MM.YYYY" value={cTo} minDate={cFrom} onChange={(x) => x && setCTo(dayjs(x).format('YYYY-MM-DD'))} w={115} />
+        </>}
         <Switch size="sm" label="הצגת מבוטלות" checked={showVoid} onChange={(x) => setShowVoid(x.currentTarget.checked)} />
         <Switch size="sm" label="מצונזר (כמו בדוח ללקוח)" checked={censored} onChange={(x) => { setCensored(x.currentTarget.checked); marks.clear(); }} />
         {view === 'account' && !!shown.length && (
           // Every account as shown: its rows in the order chosen, with the running total (decision 230).
-          <ExportButtons title={title} subtitle={`לפי קופה · ${range === '2026' ? 'מתחילת 2026' : 'כל התנועות'}`}
+          <ExportButtons title={title} subtitle={`לפי קופה · ${period}`}
             headers={['קופה', 'תאריך', 'סוג', ...(property ? [] : ['דירה']), 'תיאור', 'מטבע', 'סכום', 'מצטבר']}
             rows={() => shown.flatMap((a) => {
               const mine = entries.filter((e) => e.account_id === a.id);
-              const before = range === '2026' ? mine.filter((e) => e.transaction.occurred_on < FROM) : [];
-              const rows = range === '2026' ? mine.filter((e) => e.transaction.occurred_on >= FROM) : mine;
+              const before = from ? mine.filter((e) => e.transaction.occurred_on < from) : [];
+              const rows = from ? mine.filter((e) => e.transaction.occurred_on >= from) : mine;
               let run = before.reduce((x, e) => x + Number(e.amount), 0);
               const open = run;
               const totals = new Map(rows.map((e) => [e.id, (run += Number(e.amount))]));
               const sorted = sortLedger(rows, sortA, (e) => ({ date: e.transaction.occurred_on, type: typeOf(e), desc: descOf(e), unit: unitOf(e), amount: Number(e.amount), source: sources.data?.get(e.transaction.id)?.source ?? '' }));
               const name = `${accountName(a, property)} · ${a.currency}`;
               return [
-                ...(range === '2026' ? [[name, '01.01.2026', 'יתרת פתיחה', ...(property ? [] : ['']), `${before.length} תנועות קודמות`, a.currency, null, r2(open)]] : []),
+                ...(from ? [[name, date(from), 'יתרת פתיחה', ...(property ? [] : ['']), `${before.length} תנועות קודמות`, a.currency, null, r2(open)]] : []),
                 ...sorted.map((e) => [name, date(e.transaction.occurred_on), typeOf(e), ...(property ? [] : [unitOf(e)]), descOf(e), e.currency, Number(e.amount), r2(totals.get(e.id) ?? 0)]),
               ];
             })} />
@@ -284,8 +298,8 @@ export function AccountLedger({ accounts, entries: all, property = false, edit: 
       {voiding && <VoidTxn e={voiding} onClose={() => setVoiding(null)} />}
       {moving && <MoveToProperty entries={marked} all={entries} onClose={(done) => { setMoving(false); if (done) marks.clear(); }} />}
       {!shown.length && <Text c="dimmed" size="sm">עוד אין תנועות. הן ייכנסו עם קליטת הדוחות מהמנהלים המקומיים.</Text>}
-      {view === 'date' && !!shown.length && <ByDate title={title} accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} sources={showSrc ? sources.data : undefined} verified={verified} marks={marks} onVoid={onVoid} />}
-      {view === 'both' && !!shown.length && <Combined title={title} accounts={shown} entries={entries} from={range === '2026' ? FROM : null} property={property} edit={edit} marks={marks} onVoid={onVoid} />}
+      {view === 'date' && !!shown.length && <ByDate title={title} accounts={shown} entries={entries} from={from} period={period} property={property} edit={edit} sources={showSrc ? sources.data : undefined} verified={verified} marks={marks} onVoid={onVoid} />}
+      {view === 'both' && !!shown.length && <Combined title={title} accounts={shown} entries={entries} from={from} period={period} property={property} edit={edit} marks={marks} onVoid={onVoid} />}
       {showVoid && !censored && <Voided accountIds={accounts.map((a) => a.id)} />}
       {marked.length > 0 && (
         <Affix position={{ bottom: 16, left: 16, right: 16 }}>
@@ -302,8 +316,8 @@ export function AccountLedger({ accounts, entries: all, property = false, edit: 
       )}
       {view === 'account' && shown.map((a) => {
         const mine = entries.filter((e) => e.account_id === a.id);
-        const before = range === '2026' ? mine.filter((e) => e.transaction.occurred_on < FROM) : [];
-        const rows = range === '2026' ? mine.filter((e) => e.transaction.occurred_on >= FROM) : mine;
+        const before = from ? mine.filter((e) => e.transaction.occurred_on < from) : [];
+        const rows = from ? mine.filter((e) => e.transaction.occurred_on >= from) : mine;
         let running = before.reduce((s, e) => s + Number(e.amount), 0);
         // The running total follows the date; another order keeps each row's total as it was then.
         const totals = new Map(rows.map((e) => [e.id, (running += Number(e.amount))]));
@@ -323,11 +337,11 @@ export function AccountLedger({ accounts, entries: all, property = false, edit: 
                   <Table.Tr><MarkAll m={marks} ids={order} /><SortTh k="date" sort={sortA} set={setSortA} w={100}>תאריך</SortTh><SortTh k="type" sort={sortA} set={setSortA} w={110}>סוג</SortTh>{!property && <SortTh k="unit" sort={sortA} set={setSortA} w={150}>דירה</SortTh>}<SortTh k="desc" sort={sortA} set={setSortA}>תיאור</SortTh>{showSrc && <SortTh k="source" sort={sortA} set={setSortA} w={70}>מקור</SortTh>}<SortTh k="amount" sort={sortA} set={setSortA} w={120}>סכום</SortTh><Table.Th w={130}>{label} מצטבר</Table.Th><Table.Th w={110} /></Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {range === '2026' && (
+                  {from && (
                     <Table.Tr fw={600}>
                       <Table.Td />
-                      <Table.Td>01.01.2026</Table.Td>
-                      <Table.Td colSpan={(showSrc ? 3 : 2) + (property ? 0 : 1)}>{property ? 'עד 1.1.2026' : a.kind === 'client_bank' ? 'הופקד עד 1.1.2026' : 'יתרת פתיחה ב-1.1.2026'} ({before.length} תנועות קודמות)</Table.Td>
+                      <Table.Td>{date(from)}</Table.Td>
+                      <Table.Td colSpan={(showSrc ? 3 : 2) + (property ? 0 : 1)}>{property ? `עד ${date(from)}` : a.kind === 'client_bank' ? `הופקד עד ${date(from)}` : `יתרת פתיחה ב-${date(from)}`} ({before.length} תנועות קודמות)</Table.Td>
                       <Table.Td />
                       <Table.Td style={{ whiteSpace: 'nowrap' }}>{money(running, a.currency)}</Table.Td>
                       <Table.Td />
@@ -361,8 +375,8 @@ export function AccountLedger({ accounts, entries: all, property = false, edit: 
 const accountName = (a: Account, property: boolean) =>
   `${ACCOUNT_KIND_HE[a.kind] ?? a.kind} · ${a.holder.display_name}${property ? ` · של ${a.beneficiary.display_name}` : ''}`;
 
-function ByDate({ title, accounts, entries, from, property, edit, sources, verified, marks, onVoid }: {
-  title: string; accounts: Account[]; entries: EntryRow[]; from: string | null; property: boolean; edit?: { can: (e: EntryRow) => boolean; open: (transactionId: string) => void };
+function ByDate({ title, accounts, entries, from, period, property, edit, sources, verified, marks, onVoid }: {
+  title: string; accounts: Account[]; entries: EntryRow[]; from: string | null; period: string; property: boolean; edit?: { can: (e: EntryRow) => boolean; open: (transactionId: string) => void };
   sources?: Map<string, TxnSource>; verified?: VerifiedRows; marks: Marks; onVoid?: (e: EntryRow) => void;
 }) {
   const showSrc = !!sources;
@@ -387,7 +401,7 @@ function ByDate({ title, accounts, entries, from, property, edit, sources, verif
         {currencies.length > 1 && <Select size="xs" placeholder="כל המטבעות" clearable value={currency} onChange={setCurrency} w={130} data={currencies} />}
         <Text size="xs" c="dimmed">{rows.length} תנועות</Text>
         <ExportButtons title={title}
-          subtitle={['לפי תאריך', from ? 'מתחילת 2026' : 'כל התנועות', account ? `קופה: ${accountName(byId.get(account)!, property)}` : '', currency ? `מטבע: ${currency}` : ''].filter(Boolean).join(' · ')}
+          subtitle={['לפי תאריך', period, account ? `קופה: ${accountName(byId.get(account)!, property)}` : '', currency ? `מטבע: ${currency}` : ''].filter(Boolean).join(' · ')}
           headers={['תאריך', 'סוג', ...(property ? [] : ['דירה']), 'תיאור', 'קופה', 'מטבע', 'סכום']}
           rows={() => rows.map((e) => [date(e.transaction.occurred_on), typeOf(e), ...(property ? [] : [unitOf(e)]), descOf(e), accountName(byId.get(e.account_id ?? '')!, property), e.currency, Number(e.amount)])} />
       </Group>
@@ -460,8 +474,8 @@ function ColumnOrder({ cols, all, label, onChange }: { cols: Account[]; all: Acc
 // one list, as by date, and a column per account with its balance after each row; the row's own
 // account in bold, the others carried over. The totals follow the date, oldest first; the list is
 // shown newest first.
-function Combined({ title, accounts, entries, from, property, edit, marks, onVoid }: {
-  title: string; accounts: Account[]; entries: EntryRow[]; from: string | null; property: boolean; edit?: Edit; marks: Marks; onVoid?: (e: EntryRow) => void;
+function Combined({ title, accounts, entries, from, period, property, edit, marks, onVoid }: {
+  title: string; accounts: Account[]; entries: EntryRow[]; from: string | null; period: string; property: boolean; edit?: Edit; marks: Marks; onVoid?: (e: EntryRow) => void;
 }) {
   // The columns, in the order chosen (dragged), kept in this browser for this set of accounts.
   const storeKey = `ledger-cols-v2:${accounts.map((a) => a.id).sort().join(',')}`;
@@ -495,8 +509,8 @@ function Combined({ title, accounts, entries, from, property, edit, marks, onVoi
   const head = (a: Account) => `${ACCOUNT_KIND_HE[a.kind] ?? a.kind} · ${a.holder.display_name}${property ? ` · של ${a.beneficiary.display_name}` : ''}`;
   const openRow = from && (
     <Table.Tr fw={600}>
-      <Table.Td /><Table.Td>01.01.2026</Table.Td>
-      <Table.Td colSpan={property ? 3 : 4}>יתרות ב-1.1.2026</Table.Td>
+      <Table.Td /><Table.Td>{date(from)}</Table.Td>
+      <Table.Td colSpan={property ? 3 : 4}>יתרות ב-{date(from)}</Table.Td>
       {shownCols.map((a) => <Table.Td key={a.id} style={{ whiteSpace: 'nowrap' }}>{money(opening.get(a.id) ?? 0, a.currency)}</Table.Td>)}
       <Table.Td />
     </Table.Tr>
@@ -507,10 +521,10 @@ function Combined({ title, accounts, entries, from, property, edit, marks, onVoi
         <ColumnOrder cols={shownCols} all={accounts} label={(a) => `${head(a)} · ${a.currency}`} onChange={setCols} />
         <Switch size="sm" label="החדשות למעלה" checked={newest} onChange={(x) => setNewest(x.currentTarget.checked)} />
         <Text size="xs" c="dimmed">{rows.length} תנועות</Text>
-        <ExportButtons title={title} subtitle={`תאריך + יתרות · ${from ? 'מתחילת 2026' : 'כל התנועות'}`}
+        <ExportButtons title={title} subtitle={`תאריך + יתרות · ${period}`}
           headers={['תאריך', 'סוג', ...(property ? [] : ['דירה']), 'תיאור', 'קופה', 'מטבע', 'סכום', ...shownCols.map((a) => `יתרה · ${head(a)} · ${a.currency}`)]}
           rows={() => {
-            const open = from ? [['01.01.2026', 'יתרות פתיחה', ...(property ? [] : ['']), '', '', '', null, ...shownCols.map((a) => r2(opening.get(a.id) ?? 0))]] : [];
+            const open = from ? [[date(from), 'יתרות פתיחה', ...(property ? [] : ['']), '', '', '', null, ...shownCols.map((a) => r2(opening.get(a.id) ?? 0))]] : [];
             const body = list.map(({ e, bal }) => [date(e.transaction.occurred_on), typeOf(e), ...(property ? [] : [unitOf(e)]), descOf(e), head(byId.get(e.account_id ?? '')!), e.currency, Number(e.amount), ...shownCols.map((a) => r2(bal.get(a.id) ?? 0))]);
             return newest ? [...body, ...open] : [...open, ...body];
           }} />

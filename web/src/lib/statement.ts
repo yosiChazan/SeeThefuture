@@ -38,19 +38,23 @@ export function buildStatement(accounts: StatementAccount[], entries: StatementE
 }
 
 // The manager's fee and the company's fee are one "דמי ניהול" line for the client (decision 255):
-// fee lines of the same account, day and apartment are added up into one.
-export function mergeFees<T extends StatementEntry & { fee?: boolean }>(entries: T[]): StatementEntry[] {
+// fee lines of the same account, month and apartment are added up into one, dated on the last of
+// them (decision 306: the office's fee is posted on the 1st, the manager's at the month's end).
+// With a period, a month cut by its start or end is merged on each side apart, so no fee moves
+// into or out of the period.
+export function mergeFees<T extends StatementEntry & { fee?: boolean }>(entries: T[], from?: string, to?: string): StatementEntry[] {
   const out: StatementEntry[] = [];
   const at = new Map<string, StatementEntry>();
   for (const e of entries) {
     const { fee, ...line } = e;
     if (!fee) { out.push(line); continue; }
-    const k = `${e.account_id}|${e.on}|${e.place ?? ''}`;
+    const side = from && e.on < from ? '<' : to && e.on > to ? '>' : '';
+    const k = `${e.account_id}|${e.on.slice(0, 7)}${side}|${e.place ?? ''}`;
     const was = at.get(k);
-    if (was) was.amount = r2(was.amount + e.amount);
+    if (was) { was.amount = r2(was.amount + e.amount); if (e.on > was.on) was.on = e.on; }
     else { const n = { ...line }; at.set(k, n); out.push(n); }
   }
-  return out;
+  return out.sort((a, b) => a.on.localeCompare(b.on));
 }
 
 // All the accounts in one list by date, with every account's balance after each line (decision
