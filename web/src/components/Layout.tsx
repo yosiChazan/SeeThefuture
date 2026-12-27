@@ -1,7 +1,7 @@
 import { ActionIcon, AppShell, Badge, Burger, Button, Center, Group, Loader, Image, NavLink, ScrollArea, Stack, Text, Tooltip } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
-  IconBuildingCommunity, IconChecklist, IconFileImport, IconFileText, IconHome, IconLogout, IconMessages, IconSettings, IconSignature, IconUserShield, IconUsers, IconChartBar, IconCash, IconListCheck, IconInbox, IconCalendarTime, IconCalendarEvent, IconPictureInPictureOn } from '@tabler/icons-react';
+  IconBuildingCommunity, IconChecklist, IconFileImport, IconFileText, IconHome, IconLogout, IconMessages, IconSettings, IconSignature, IconUserShield, IconUsers, IconChartBar, IconCash, IconListCheck, IconInbox, IconCalendarTime, IconCalendarEvent, IconPictureInPictureOn, IconRobot } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Navigate, NavLink as RouterLink, Outlet, useLocation } from 'react-router-dom';
 import { useAccess } from '../lib/access';
@@ -28,6 +28,7 @@ const NAV = [
   { to: '/cash', label: 'קופות', icon: IconCash },
   { to: '/tasks', label: 'משימות/שאלות', icon: IconListCheck },
   { to: '/messages', label: 'הודעות', icon: IconMessages },
+  { to: '/team-log', label: 'הודעות צוות', icon: IconRobot },
 ];
 
 // Screens from SPEC §6.1 that wait for later stages (§9).

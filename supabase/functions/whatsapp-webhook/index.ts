@@ -105,6 +105,8 @@ async function keepMedia(conversation: string, wamid: string, media: Json): Prom
 
 // Chats with a new client message (for the AI, decision 183).
 const fresh = new Set<string>();
+// New messages from the team bot's members (decision 309), in order, with the menu choice tapped.
+const botCalls: { message_id: string; phone: string; reply_id: string | null }[] = [];
 
 // One message into its chat (once: the WhatsApp id is unique).
 async function save(m: Json, o: { direction: 'in' | 'out'; peer: string; name?: string | null; origin: 'api' | 'app' | 'history'; status?: string | null }) {
@@ -145,6 +147,10 @@ async function save(m: Json, o: { direction: 'in' | 'out'; peer: string; name?: 
   if (media) {
     const path = await keepMedia(conversation, m.id, media);
     if (path) await admin.from('messages').update({ media_path: path }).eq('id', added[0].id);
+  }
+  if (o.direction === 'in' && o.origin === 'api' && kind !== 'reaction') {
+    const { data: member } = await admin.from('team_bot_members').select('phone').eq('phone', `+${o.peer}`).eq('active', true).maybeSingle();
+    if (member) botCalls.push({ message_id: added[0].id, phone: o.peer, reply_id: m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id ?? null });
   }
   // The chat's last time; a client's new message opens a closed or waiting chat again.
   const { data: c } = await admin.from('conversations').select('last_message_at, status').eq('id', conversation).single();
@@ -229,6 +235,7 @@ Deno.serve(async (req) => {
   try { payload = JSON.parse(raw); } catch { return new Response('bad json', { status: 400 }); }
   // Saved before answering: if something could not be saved, Meta gets an error and sends again.
   fresh.clear();
+  botCalls.length = 0;
   try { await handle(payload); } catch (e) {
     console.error('whatsapp-webhook', (e as Error).message);
     return new Response('not saved', { status: 500 });
@@ -244,6 +251,20 @@ Deno.serve(async (req) => {
       // @ts-ignore EdgeRuntime is Supabase's
       EdgeRuntime.waitUntil(call);
     }
+  }
+  // The team bot answers its members, one message after the other (decision 309).
+  if (botCalls.length) {
+    const calls = [...botCalls];
+    const run = (async () => {
+      for (const c of calls) {
+        await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/team-bot`, {
+          method: 'POST', headers: { Authorization: `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(c),
+        }).catch(() => undefined);
+      }
+    })();
+    // @ts-ignore EdgeRuntime is Supabase's
+    EdgeRuntime.waitUntil(run);
   }
   return new Response('ok', { status: 200 });
 });
