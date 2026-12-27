@@ -1,4 +1,4 @@
--- The team bot, faster (decision 310). The bot now runs inside whatsapp-webhook (no second
+-- The team bot, faster (decision 311). The bot now runs inside whatsapp-webhook (no second
 -- function to wake), reads every apartment the employee may see in one call and builds the
 -- ready lists from it (recent apartments, by city, by client), and the webhook is kept warm.
 

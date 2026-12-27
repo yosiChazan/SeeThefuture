@@ -222,7 +222,7 @@ async function handle(payload: Json, bot: BotCall[], at: string) {
 
 Deno.serve(async (req) => {
   const url = new URL(req.url);
-  if (req.method === 'GET' && url.searchParams.get('warm')) return new Response('awake', { status: 200 });   // kept awake every minute (decision 310)
+  if (req.method === 'GET' && url.searchParams.get('warm')) return new Response('awake', { status: 200 });   // kept awake every minute (decision 311)
   if (req.method === 'GET') {
     const ok = url.searchParams.get('hub.mode') === 'subscribe' && env('WA_VERIFY_TOKEN') && url.searchParams.get('hub.verify_token') === env('WA_VERIFY_TOKEN');
     return ok ? new Response(url.searchParams.get('hub.challenge') ?? '', { status: 200 }) : new Response('forbidden', { status: 403 });
@@ -254,7 +254,7 @@ Deno.serve(async (req) => {
       EdgeRuntime.waitUntil(call);
     }
   }
-  // The team bot answers its members, one message after the other, right here (decisions 309, 310).
+  // The team bot answers its members, one message after the other, right here (decisions 309, 311).
   if (botCalls.length) {
     const calls = botCalls.map((c) => ({ ...c, sent_at: new Date().toISOString() }));
     const run = (async () => { for (const c of calls) await runBot(admin, c).catch((e) => console.error('team-bot', (e as Error).message)); })();

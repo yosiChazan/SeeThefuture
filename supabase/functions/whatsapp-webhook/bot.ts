@@ -1,4 +1,4 @@
-// The team bot (decisions 309, 310), run by whatsapp-webhook for each new message from a number
+// The team bot (decisions 309, 311), run by whatsapp-webhook for each new message from a number
 // in app.team_bot_members, after the webhook has answered Meta. A fixed menu, no AI: the message
 // becomes a line in app.team_log, waiting for its apartment, and the bot asks which one with a
 // ready list (the apartments this person wrote about lately, by city, the manager's apartments,
