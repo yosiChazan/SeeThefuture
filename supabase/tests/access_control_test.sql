@@ -2078,4 +2078,18 @@ select pg_temp.check((select count(*) from app.team_bot_pairs('00000000-0000-000
 update app.team_bot_state set pick_token = 'abc', pick_expires = now() + interval '30 minutes' where phone = '+972500000001';
 reset role;
 
+-- Team bot as a group per client (decision 319)
+insert into app.team_bot_members (phone, name, user_id) values ('+972500000002', 'UA finance', '00000000-0000-0000-0000-00000000000c');
+set role service_role;
+select pg_temp.check((select array_agg(phone) from app.team_bot_audience('10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001')) = array['+972500000002'],
+  'a line on a client goes to the members who may see that client, not to other countries');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+do $$ begin
+  perform 1 from app.team_bot_notices;
+  raise exception 'FAILED: a user read the bot''s sent notices';
+exception when insufficient_privilege then raise notice 'ok - the bot''s notices are not for users';
+end $$;
+reset role;
+
 \echo ALL TESTS PASSED
