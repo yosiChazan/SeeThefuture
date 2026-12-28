@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { ADAPTERS } from '../intake/adapters';
+import { ADAPTERS, pickAdapter } from '../intake/adapters';
 import { bookFromXlsx } from '../intake/grid';
 import { docFromDocx } from '../intake/docx';
 import { matchProperty, sameTenant, type PropertyForMatch } from '../intake/match';
@@ -153,6 +153,14 @@ export async function readReport(source: Source, file: File): Promise<ParseResul
   if (!adapter) throw new Error('למקור הזה עוד אין קורא קבצים');
   if (adapter.parseDoc) return adapter.parseDoc(await docFromDocx(await file.arrayBuffer()), file.name);
   return adapter.parse!(await bookFromXlsx(await file.arrayBuffer()), file.name);
+}
+
+// A workbook from WhatsApp that could be any of several reports (decision 316): read with the
+// source whose format it fits.
+export async function readReportAny(sources: Source[], file: File): Promise<{ source: Source; result: ParseResult }> {
+  const book = await bookFromXlsx(await file.arrayBuffer());
+  const { key, result } = pickAdapter(sources.map((s) => s.adapter), book, file.name);
+  return { source: sources.find((s) => s.adapter === key)!, result };
 }
 
 const safeName = (name: string) => name.normalize('NFKD').replace(/[^\w.-]+/g, '_');
