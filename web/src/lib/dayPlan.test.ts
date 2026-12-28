@@ -82,8 +82,10 @@ test('a line worked on before needs only what is left', () => {
 test('5 minutes a line until 25 lines were measured, then the person\'s own average', () => {
   const measured = (n: number, m: number) => Array.from({ length: n }, (_, k) => line(`d${k}`, {
     started_at: L(2027, 1, 2, 9).toISOString(), done_at: new Date(L(2027, 1, 2, 9).getTime() + m * 60000).toISOString() }));
-  assert.deepEqual(planMinutes(measured(24, 12)), { minutes: 5, measured: 24 });
-  assert.deepEqual(planMinutes(measured(25, 12)), { minutes: 12, measured: 25 });
+  assert.deepEqual(planMinutes(measured(24, 12)), { minutes: 5, measured: 24, byAverage: false });
+  assert.deepEqual(planMinutes(measured(25, 12)), { minutes: 12, measured: 25, byAverage: true });
+  assert.deepEqual(planMinutes(measured(25, 12), { task_minutes: 10, use_average: false, min_measured: 25 }), { minutes: 10, measured: 25, byAverage: false }, 'the set minutes, always');
+  assert.deepEqual(planMinutes(measured(10, 12), { task_minutes: 10, use_average: true, min_measured: 10 }), { minutes: 12, measured: 10, byAverage: true }, 'an average from fewer lines');
   assert.equal(remainingMinutes(line('x'), 12), 10, 'to the nearest 5 minutes');
   const plan = planDays([line('a'), line('b')], [], [win(3)], L(2027, 1, 3, 9), 12, 20);
   assert.deepEqual(plan.blocks.map((b) => `${b.item.id} ${hm(b.start)}-${hm(b.end)}`), ['a 3 9:00-3 9:20', 'b 3 9:20-3 9:40']);

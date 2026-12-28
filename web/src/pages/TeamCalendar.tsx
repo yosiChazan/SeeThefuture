@@ -10,11 +10,12 @@ import { useAgenda } from '../components/Agenda';
 import { useMe } from '../components/ManualTopics';
 import { useAccess } from '../lib/access';
 import { averageMinutes, planMinutes, type AgendaItem } from '../lib/agenda';
+import { usePlanSettings } from '../lib/agendaSettings';
 import { useCalendarToAgenda, useEvents, useStaff, useWorkHours } from '../lib/calendarData';
 import { notToday, planDays, type PlanBlock } from '../lib/dayPlan';
 import { commonWindow, dayOffNote, DEFAULT_WEEK, workWindow, windowText, type WorkDay, type WorkHour } from '../lib/workHours';
 import {
-  addDays, DAY_HE, dayKey, expand, freeSlots, hhmm, KIND_COLOR, KIND_HE, layoutDay, onDay, peopleOf, REPEAT_HE, startOfDay, startOfWeek,
+  addDays, DAY_HE, hourHeights, minutesAtY, yAt, dayKey, expand, freeSlots, hhmm, KIND_COLOR, KIND_HE, layoutDay, onDay, peopleOf, REPEAT_HE, startOfDay, startOfWeek,
   type CalEvent, type CalKind, type CalRepeat, type Occurrence, type Slot,
 } from '../lib/calendar';
 import { must, supabase } from '../lib/supabase';
@@ -24,6 +25,8 @@ import { must, supabase } from '../lib/supabase';
 // whoever wrote an event changes it.
 
 const HOUR_PX = 44;
+/** The least height of one item in the grid: an hour grows until each short item has this. */
+const ROW_PX = 18;
 // An hour range kept left to right inside Hebrew text (otherwise 09:00–09:30 shows as 09:30–09:00).
 const timeRange = (a: Date, b: Date) => `\u2066${hhmm(a)}–${hhmm(b)}\u2069`;
 const FIRST_HOUR = 7, LAST_HOUR = 21;
@@ -46,6 +49,7 @@ export function TeamCalendar() {
   const q = useEvents(week, weekEnd);
   const hours = useWorkHours();
   const agenda = useAgenda();
+  const planSet = usePlanSettings();
   useCalendarToAgenda(me);
   const names = useMemo(() => new Map((staff.data ?? []).map((p) => [p.user_id, p.display_name])), [staff.data]);
   const week_ = hours.data?.week ?? [], days_ = hours.data?.days ?? [];
@@ -66,9 +70,9 @@ export function TeamCalendar() {
       const w = workWindow(me, d, week_, days_);
       if (w) windows.push(w);
     }
-    const p = planDays(agenda.data, busy, windows, now, averageMinutes(agenda.data).minutes, planMinutes(agenda.data).minutes);
+    const p = planDays(agenda.data, busy, windows, now, averageMinutes(agenda.data).minutes, planMinutes(agenda.data, planSet.data).minutes);
     return { ...p, notToday: notToday(p, agenda.data, now) };
-  }, [planOn, agenda.data, allOccs, me, week, weekEnd.getTime(), week_, days_]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [planOn, agenda.data, planSet.data, allOccs, me, week, weekEnd.getTime(), week_, days_]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Links: one event (/calendar?e=<id>&d=<day>), a new event for a task (?task=<id>) or for an
   // agenda line (?line=<id>).
@@ -111,11 +115,21 @@ export function TeamCalendar() {
     if (error) notifications.show({ color: 'red', message: error.message });
     await qc.invalidateQueries({ queryKey: ['agenda'] });
   }
+  // Flexible hours (decision 322): an hour full of short items grows, the same on every day.
+  const heights = useMemo(() => hourHeights([
+    ...occs.filter((o) => !o.event.all_day && o.end.getTime() - o.start.getTime() < 86400000),
+    ...(plan?.blocks ?? []),
+  ], FIRST_HOUR, LAST_HOUR, HOUR_PX, ROW_PX), [occs, plan]);
+  const gridHeight = heights.reduce((a, b) => a + b, 0);
   const timeAt = (ev: React.MouseEvent | React.DragEvent, d: Date, step: number) => {
     const y = ev.clientY - (ev.currentTarget as HTMLElement).getBoundingClientRect().top;
-    const minutes = Math.max(0, Math.floor(y / HOUR_PX * (60 / step)) * step);
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), FIRST_HOUR, minutes);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), FIRST_HOUR, minutesAtY(heights, y, step));
   };
+  // The hour lines, at the flexible heights.
+  const hourLines = `linear-gradient(to bottom, ${heights.map((_, i) => {
+    const top = heights.slice(0, i).reduce((a, b) => a + b, 0);
+    return `var(--mantine-color-gray-2) ${top}px, var(--mantine-color-gray-2) ${top + 1}px, transparent ${top + 1}px, transparent ${top + heights[i]}px`;
+  }).join(', ')})`;
 
   return (
     <Stack maw={1400}>
@@ -177,32 +191,25 @@ export function TeamCalendar() {
             <Box style={{ display: 'grid', gridTemplateColumns: `48px repeat(7, 1fr)` }}>
               <Box>
                 {Array.from({ length: LAST_HOUR - FIRST_HOUR }, (_, i) => (
-                  <Box key={i} h={HOUR_PX}><Text size="xs" c="dimmed" ta="center">{String(FIRST_HOUR + i).padStart(2, '0')}:00</Text></Box>
+                  <Box key={i} h={heights[i]}><Text size="xs" c="dimmed" ta="center">{String(FIRST_HOUR + i).padStart(2, '0')}:00</Text></Box>
                 ))}
               </Box>
               {days.map((d) => {
                 const timed = occs.filter((o) => !o.event.all_day && o.end.getTime() - o.start.getTime() < 86400000 && onDay(o, d));
                 const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), FIRST_HOUR).getTime();
-                const y = (t: number) => Math.min(HOUR_PX * (LAST_HOUR - FIRST_HOUR), Math.max(0, (t - dayStart) / 3600000 * HOUR_PX));
+                const y = (t: number) => (t <= dayStart ? 0 : Math.min(gridHeight, yAt(heights, FIRST_HOUR, new Date(t))));
                 const w = focus ? workWindow(focus, d, week_, days_) : null;
                 const mine = (plan?.blocks ?? []).filter((b) => b.start.toDateString() === d.toDateString());
-                // The plan's blocks are laid out with the events, as pretend events. Back-to-back short
-                // lines (5 minutes each, decision 315) share one box, one row per line.
-                const groups: PlanBlock[][] = [];
-                for (const b of mine) {
-                  const last = groups.at(-1);
-                  if (last && b.kind !== 'fixed' && last[0].kind !== 'fixed' && b.start.getTime() <= last.at(-1)!.end.getTime()
-                    && last.at(-1)!.end.getTime() - last[0].start.getTime() < 45 * 60000) last.push(b);
-                  else groups.push([b]);
-                }
-                const planOccs: Occurrence[] = groups.map((g) => ({ start: g[0].start, end: g.at(-1)!.end, day: dayKey(d),
-                  event: { id: `plan:${g[0].item.id}:${g[0].start.getTime()}`, title: g.length > 1 ? `${g.length} משימות` : g[0].item.title, details: null, kind: 'other', location: null,
-                    starts_at: g[0].start.toISOString(), ends_at: g.at(-1)!.end.toISOString(), all_day: false, repeat: 'none', repeat_until: null, created_by: me, people: [me], skips: [] } }));
-                const blockOf = new Map(groups.map((g, i) => [planOccs[i].event.id, g]));
+                // The plan's blocks are laid out with the events, as pretend events; each has its own line,
+                // since its hour grows to fit it (decision 322).
+                const planOccs: Occurrence[] = mine.map((b) => ({ start: b.start, end: b.end, day: dayKey(d),
+                  event: { id: `plan:${b.item.id}:${b.start.getTime()}`, title: b.item.title, details: null, kind: 'other', location: null, starts_at: b.start.toISOString(),
+                    ends_at: b.end.toISOString(), all_day: false, repeat: 'none', repeat_until: null, created_by: me, people: [me], skips: [] } }));
+                const blockOf = new Map(mine.map((b, i) => [planOccs[i].event.id, b]));
                 return (
-                  <Box key={dayKey(d)} pos="relative" h={HOUR_PX * (LAST_HOUR - FIRST_HOUR)}
+                  <Box key={dayKey(d)} pos="relative" h={gridHeight}
                     style={{ borderInlineStart: '1px solid var(--mantine-color-gray-3)', background: dayKey(d) === today ? 'var(--mantine-color-blue-0)' : undefined,
-                      backgroundImage: `repeating-linear-gradient(to bottom, var(--mantine-color-gray-2) 0, var(--mantine-color-gray-2) 1px, transparent 1px, transparent ${HOUR_PX}px)` }}
+                      backgroundImage: hourLines }}
                     onDoubleClick={(ev) => setEditing(newDraft(me, timeAt(ev, d, 30)))}
                     onDragOver={(ev) => { if (ev.dataTransfer.types.includes('text/agenda')) ev.preventDefault(); }}
                     onDrop={(ev) => {
@@ -223,27 +230,20 @@ export function TeamCalendar() {
                       const bottom = y(occ.end.getTime());
                       const box = { position: 'absolute' as const, top, height: Math.max(18, bottom - top - 2), insetInlineStart: `calc(${(col / cols) * 100}% + 2px)`, width: `calc(${100 / cols}% - 4px)`,
                         borderRadius: 4, padding: '1px 4px', overflow: 'hidden', cursor: 'pointer' };
-                      const g = blockOf.get(occ.event.id);
-                      if (g) {
-                        // One row per line; each row is dragged on its own.
-                        const drag = (b: PlanBlock) => (ev: React.DragEvent) => ev.dataTransfer.setData('text/agenda', JSON.stringify({ id: b.item.id, kind: b.kind,
-                          offset: ev.clientY - (ev.currentTarget as HTMLElement).getBoundingClientRect().top }));
-                        const label = (b: PlanBlock) => `${hhmm(b.start)} ${b.kind === 'pinned' ? '📌 ' : ''}${b.item.title}`;
-                        return (
-                          <Tooltip key={occ.event.id} multiline maw={320} openDelay={400}
-                            label={<>{g.map((b) => <div key={b.item.id + b.start.getTime()}>{label(b)}</div>)}<div style={{ opacity: 0.7, marginTop: 4 }}>מסדר היום שלך. גרירה לשעה אחרת נועצת את המשימה שם.</div></>}>
-                            <Box onClick={() => navigate('/agenda')}
-                              style={{ ...box, height: Math.max(18, bottom - top - 2, Math.min(g.length, 4) * 15), zIndex: 1,
-                                background: 'var(--mantine-color-violet-0)', border: '1px dashed var(--mantine-color-violet-4)' }}>
-                              {g.map((b) => (
-                                <Text key={b.item.id + b.start.getTime()} draggable onDragStart={drag(b)} size="xs" lh="15px" c="violet.9" truncate style={{ cursor: 'grab' }}>
-                                  {g.length > 1 ? label(b) : `${b.kind === 'pinned' ? '📌 ' : ''}${b.item.title}`}</Text>
-                              ))}
-                              {g.length === 1 && bottom - top >= 36 && <Text size="xs" c="dimmed" lh={1.2} truncate>{timeRange(occ.start, occ.end)} · מסדר היום</Text>}
-                            </Box>
-                          </Tooltip>
-                        );
-                      }
+                      const b = blockOf.get(occ.event.id);
+                      if (b) return (
+                        <Tooltip key={occ.event.id} openDelay={400}
+                          label={`${timeRange(b.start, b.end)} · מסדר היום שלך${b.kind === 'pinned' ? ' (נעוץ לשעה הזו)' : b.kind === 'fixed' ? ' (שעה קבועה)' : ''}. גרירה לשעה אחרת נועצת אותה שם.`}>
+                          <Box draggable onClick={() => navigate('/agenda')}
+                            onDragStart={(ev) => ev.dataTransfer.setData('text/agenda', JSON.stringify({ id: b.item.id, kind: b.kind,
+                              offset: ev.clientY - (ev.currentTarget as HTMLElement).getBoundingClientRect().top }))}
+                            style={{ ...box, height: Math.max(ROW_PX - 2, bottom - top - 2), padding: '0 4px', background: 'var(--mantine-color-violet-0)',
+                              border: '1px dashed var(--mantine-color-violet-4)', cursor: 'grab' }}>
+                            <Text size="xs" lh={`${ROW_PX - 4}px`} c="violet.9" truncate>{b.kind === 'pinned' ? '📌 ' : ''}{occ.event.title}</Text>
+                            {bottom - top >= 36 && <Text size="xs" c="dimmed" lh={1.2} truncate>{timeRange(occ.start, occ.end)} · מסדר היום</Text>}
+                          </Box>
+                        </Tooltip>
+                      );
                       const c = KIND_COLOR[occ.event.kind];
                       return (
                         <Box key={occ.event.id + occ.day} onClick={() => setViewing(occ)} title={occ.event.title}

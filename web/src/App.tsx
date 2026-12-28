@@ -28,7 +28,7 @@ import { Pick } from './pages/Pick';
 import { Agenda, AgendaMini } from './pages/Agenda';
 import { TeamCalendar } from './pages/TeamCalendar';
 
-// The old address of the team's messages (links the bot sent): now a tab of Messages (decision 317).
+// The old address of the team's messages (links the bot sent): now a tab of Messages (decision 322).
 function TeamLogRedirect() {
   const q = new URLSearchParams(useLocation().search);
   q.set('tab', 'team');

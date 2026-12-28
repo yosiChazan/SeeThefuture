@@ -12,6 +12,7 @@ import { WhatsAppSettings } from '../components/WhatsAppSettings';
 import { AiGuidesSettings } from '../components/AiGuidesSettings';
 import { AiUsage } from '../components/AiUsage';
 import { DropboxSettings } from '../components/DropboxSettings';
+import { AgendaPlanSettings } from '../components/AgendaPlanSettings';
 import { useAccess } from '../lib/access';
 
 // Admin settings, by topic (decision 283). The open tab is kept in the address (?tab=…), so a
@@ -22,13 +23,16 @@ const TABS = [
   { value: 'properties', label: 'נכסים' },
   { value: 'money', label: 'הכנסות והוצאות' },
   { value: 'clients', label: 'לקוחות ומשימות' },
+  { value: 'agenda', label: 'סדר היום' },
   { value: 'maintenance', label: 'תחזוקה' },
 ] as const;
 
 export function Settings() {
   const access = useAccess();
   const [params, setParams] = useSearchParams();
-  if (!access.isAdmin) return <Alert color="gray">ההגדרות פתוחות למנהל מערכת בלבד.</Alert>;
+  // Everyone on staff has their own agenda settings (decision 323); the rest is for admins.
+  if (!access.isAdmin) return access.isClient ? <Alert color="gray">ההגדרות פתוחות למנהל מערכת בלבד.</Alert>
+    : <Stack><Title order={2}>הגדרות</Title><AgendaPlanSettings /><Alert color="gray">שאר ההגדרות פתוחות למנהל מערכת בלבד.</Alert></Stack>;
 
   const asked = params.get('tab');
   const tab = TABS.some((t) => t.value === asked) ? asked! : TABS[0].value;
@@ -62,6 +66,9 @@ export function Settings() {
           <FileCategoriesSettings appliesTo="party" />
           <TaskCategoriesSettings />
           <TaskCategoriesSettings table="task_triggers" />
+        </Stack></Tabs.Panel>
+        <Tabs.Panel value="agenda"><Stack>
+          <AgendaPlanSettings />
         </Stack></Tabs.Panel>
         <Tabs.Panel value="maintenance"><Stack>
           <SplitNames />
