@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Anchor, Avatar, Badge, Box, Button, Checkbox, Group, MultiSelect, Image, Menu, Modal, Popover, ScrollArea, Select, Stack, Text, Textarea, TextInput, Title, Tooltip, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Alert, Anchor, Avatar, Badge, Box, Button, Checkbox, Group, MultiSelect, Image, Menu, Modal, Popover, ScrollArea, SegmentedControl, Select, Stack, Text, Textarea, TextInput, Title, Tooltip, UnstyledButton } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconAlertCircle, IconArrowBackUp, IconArrowRight, IconRobot, IconBrandWhatsapp, IconCheck, IconChecks, IconDeviceMobile, IconDotsVertical, IconExternalLink, IconFileText, IconMicrophone, IconMoodSmile, IconSearch, IconSend, IconTemplate, IconX } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -18,6 +18,7 @@ import { ClientReport } from '../components/ClientReport';
 import { QuickReplies } from '../components/QuickReplies';
 import { YarachMonth } from '../components/YarachMonth';
 import { MANUAL } from '../lib/manual';
+import { TeamLog } from './TeamLog';
 import { toE164 } from '../lib/phone';
 import { useAiGuides } from '../components/AiGuidesSettings';
 import { ChatSummary } from '../components/ChatSummary';
@@ -82,7 +83,21 @@ function useMessages(id: string | null) {
   });
 }
 
+// Clients' chats and the team's messages (decision 309) are two tabs of one screen (decision 317).
 export function Messages() {
+  const [params, setParams] = useSearchParams();
+  const team = params.get('tab') === 'team';
+  const pick = (v: string) => setParams((p) => { const n = new URLSearchParams(p); if (v === 'team') n.set('tab', 'team'); else { n.delete('tab'); n.delete('client'); } return n; });
+  return (
+    <Stack gap="sm">
+      <SegmentedControl value={team ? 'team' : 'chats'} onChange={pick} w="fit-content"
+        data={[{ value: 'chats', label: 'שיחות' }, { value: 'team', label: 'הודעות צוות' }]} />
+      {team ? <TeamLog /> : <Inbox />}
+    </Stack>
+  );
+}
+
+function Inbox() {
   const qc = useQueryClient();
   const real = useConversations();
   const recent = useRecentMessages();
@@ -343,7 +358,7 @@ export function Messages() {
           כשיחובר, כל הודעה מלקוח תופיע כאן ותשויך לכרטיס שלו לפי מספר הטלפון. עד אז, ליד כל טלפון בכרטיסים יש כפתור וואטסאפ.
         </Alert>
       )}
-      <Box style={{ display: 'flex', height: 'calc(100vh - 190px)', minHeight: 480, border: `1px solid ${WA.line}`, borderRadius: 8, overflow: 'hidden', background: WA.panel }}>
+      <Box style={{ display: 'flex', height: 'calc(100vh - 236px)', minHeight: 480, border: `1px solid ${WA.line}`, borderRadius: 8, overflow: 'hidden', background: WA.panel }}>
         {/* The chats */}
         <Box style={{ width: 340, flexShrink: 0, borderInlineEnd: `1px solid ${WA.line}`, display: current ? undefined : 'flex', flexDirection: 'column' }}
           visibleFrom={current ? 'sm' : undefined} w={{ base: current ? 340 : '100%', sm: 340 }}>
