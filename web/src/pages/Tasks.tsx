@@ -107,6 +107,9 @@ function useDirectory() {
       { group: 'לקוחות עם כניסה למערכת', items: clientUsers.map((p) => ({ value: `u:${p.user_id}`, label: p.display_name })) },
       { group: 'לקוחות בלי כניסה (מייל בלבד)', items: (clients.data ?? []).filter((c) => !withLogin.has(c.id)).map((c) => ({ value: `p:${c.id}`, label: c.display_name })) },
     ];
+    // Who a recurring task's e-mail can also go to: anyone above, and contacts.
+    const mailOptions = [...assigneeOptions,
+      ...(access.isClient ? [] : [{ group: 'אנשי קשר', items: (contacts.data ?? []).map((c) => ({ value: `p:${c.id}`, label: c.display_name })) }])];
     const linkOptions = [
       { group: 'לקוחות', items: (clients.data ?? []).map((c) => ({ value: `client:${c.id}`, label: c.display_name })) },
       { group: 'נכסים', items: (properties.data ?? []).map((p) => ({ value: `property:${p.id}`, label: propertyTitle(p) })) },
@@ -123,7 +126,7 @@ function useDirectory() {
     const trigLabel = (id: string | null | undefined) => trList.find((c) => c.id === id)?.label ?? null;
     const trigRank = (id: string | null | undefined) => { const i = trList.findIndex((c) => c.id === id); return i < 0 ? 9999 : i; };
     const trigOptions = trList.map((c) => ({ value: c.id, label: c.label }));
-    return { nameOf, emailOf, linkName, linkPath, assigneeOptions, linkOptions, users, catLabel, catRank, catOptions, trigLabel, trigRank, trigOptions };
+    return { nameOf, emailOf, linkName, linkPath, assigneeOptions, mailOptions, linkOptions, users, catLabel, catRank, catOptions, trigLabel, trigRank, trigOptions };
   }, [people.data, clients.data, contacts.data, properties.data, cats.data, trigs.data, places.data, access.isClient]);
 }
 type Directory = ReturnType<typeof useDirectory>;
@@ -420,6 +423,9 @@ function SeriesForm({ dir, series, onClose }: { dir: Directory; series?: Series;
     month_days: (series?.month_days ?? [1]).map(String), last_day: series?.last_day ?? false, year_dates: series?.year_dates ?? [] as string[],
     newDay: 1, newMonth: 1,
     start_on: series?.start_on ?? today(), end_on: series?.end_on ?? null as string | null, lead_days: series?.lead_days ?? 0,
+    mail: series?.mail ?? false, mail_assignees: series?.mail_assignees ?? true, mail_hour: series?.mail_hour ?? 8,
+    mail_people: [...(series?.mail_users ?? []).map((u) => `u:${u}`), ...(series?.mail_parties ?? []).map((p) => `p:${p}`)],
+    mail_subject: series?.mail_subject ?? '', mail_body: series?.mail_body ?? '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -428,6 +434,7 @@ function SeriesForm({ dir, series, onClose }: { dir: Directory; series?: Series;
     last_day: v.frequency === 'monthly' && v.last_day, year_dates: v.frequency === 'yearly' ? v.year_dates : [], workdays_only: v.frequency === 'daily' && v.workdays_only };
   const dateKey = (m: number, d: number) => `${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   const daysOk = v.frequency === 'monthly' ? v.month_days.length > 0 || v.last_day : v.frequency === 'yearly' ? v.year_dates.length > 0 : true;
+  const mailOk = !v.mail || v.mail_assignees || v.mail_people.length > 0;
   const next = nextOccurrence(rule, series?.last_spawned ? dayjs(series.last_spawned).add(1, 'day').format('YYYY-MM-DD') : v.start_on);
   async function save() {
     setBusy(true); setError(null);
@@ -437,6 +444,10 @@ function SeriesForm({ dir, series, onClose }: { dir: Directory; series?: Series;
       users: a.filter((x) => x.user_id).map((x) => x.user_id), parties: a.filter((x) => x.party_id).map((x) => x.party_id), links: v.links.map(toLink),
       frequency: v.frequency, workdays_only: rule.workdays_only, weekday: rule.weekday, month_days: rule.month_days, last_day: rule.last_day,
       year_dates: rule.year_dates, start_on: v.start_on, end_on: v.end_on, lead_days: v.lead_days, updated_at: new Date().toISOString(),
+      mail: v.mail, mail_assignees: v.mail_assignees, mail_hour: v.mail_hour,
+      mail_users: v.mail_people.filter((x) => x.startsWith('u:')).map((x) => x.slice(2)),
+      mail_parties: v.mail_people.filter((x) => x.startsWith('p:')).map((x) => x.slice(2)),
+      mail_subject: v.mail_subject.trim() || null, mail_body: v.mail_body.trim() || null,
     };
     const r = series ? await supabase.from('office_task_series').update(row).eq('id', series.id) : await supabase.from('office_task_series').insert(row);
     if (r.error) { setBusy(false); setError(r.error.message); return; }
@@ -496,10 +507,31 @@ function SeriesForm({ dir, series, onClose }: { dir: Directory; series?: Series;
             <Text size="sm">{recurrenceText(rule)} · המועד הבא: <b>{next ? dayjs(next).format('DD.MM.YYYY') : 'אין (עבר תאריך הסיום)'}</b></Text>
           </Stack>
         </Paper>
+        <Paper withBorder p="sm">
+          <Stack gap="xs">
+            <Switch label="לשלוח גם מייל בכל פעם שהמשימה נפתחת" checked={v.mail} onChange={(e) => setV({ ...v, mail: e.currentTarget.checked })} />
+            {v.mail && <>
+              <Group align="flex-end">
+                <Switch label="למטפלים במשימה" checked={v.mail_assignees} onChange={(e) => setV({ ...v, mail_assignees: e.currentTarget.checked })} mb={8} />
+                <Select label="בשעה" w={110} allowDeselect={false} value={String(v.mail_hour)} onChange={(x) => x && setV({ ...v, mail_hour: Number(x) })}
+                  data={Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${String(h).padStart(2, '0')}:00` }))} />
+              </Group>
+              <MultiSelect label="וגם אל" placeholder="עובד, לקוח או איש קשר שיש לו מייל במערכת" searchable clearable data={dir.mailOptions} value={v.mail_people}
+                onChange={(x) => setV({ ...v, mail_people: x })} nothingFoundMessage="לא נמצא" limit={60} />
+              <TextInput label="נושא המייל" placeholder={`משימה: ${v.subject || '…'}`} value={v.mail_subject} onChange={(e) => setV({ ...v, mail_subject: e.currentTarget.value })} />
+              <Textarea label="תוכן המייל" placeholder="ריק: תוכן המשימה" autosize minRows={2} value={v.mail_body} onChange={(e) => setV({ ...v, mail_body: e.currentTarget.value })} />
+              <Text size="xs" c="dimmed">
+                המייל יוצא מכתובת המערכת ביום שהמשימה נפתחת{v.lead_days ? ` (${v.lead_days} ימים לפני המועד)` : ''}, בשעה שנבחרה (שעון ישראל), רק לכתובות שרשומות במערכת.
+                עובדים ולקוחות עם כניסה מקבלים גם קישור למשימה. מי שאין לו מייל במערכת לא יקבל.
+              </Text>
+              {!mailOk && <Text size="xs" c="red">צריך לבחור למי לשלוח.</Text>}
+            </>}
+          </Stack>
+        </Paper>
         {series && <Text size="xs" c="dimmed">השינוי חל על המשימות שייפתחו מעכשיו. משימות שכבר נפתחו לא משתנות.</Text>}
         {error && <Alert color="red">{error}</Alert>}
         <Group justify="flex-end"><Button variant="default" onClick={onClose}>ביטול</Button>
-          <Button onClick={save} loading={busy} disabled={!v.subject.trim() || !daysOk}>שמירה</Button></Group>
+          <Button onClick={save} loading={busy} disabled={!v.subject.trim() || !daysOk || !mailOk}>שמירה</Button></Group>
       </Stack>
     </Modal>
   );
@@ -546,6 +578,7 @@ function SeriesList({ dir }: { dir: Directory }) {
                   <Badge size="sm" variant="light" color={PRIORITY_COLOR[s.priority]}>{PRIORITY_HE[s.priority]}</Badge>
                   {dir.trigLabel(s.trigger_id) && <Badge size="sm" variant="outline">{dir.trigLabel(s.trigger_id)}</Badge>}
                   {dir.catLabel(s.category_id) && <Badge size="sm" variant="light" color="cyan">{dir.catLabel(s.category_id)}</Badge>}
+                  {s.mail && <Badge size="sm" variant="light" color="grape" leftSection={<IconMail size={10} />}>מייל ב-{String(s.mail_hour).padStart(2, '0')}:00</Badge>}
                 </Group>
                 <Text size="sm"><IconRepeat size={12} /> {recurrenceText(s)}</Text>
                 <Text size="xs" c="dimmed">{people.length ? `בטיפול של ${people.join(', ')}` : 'בלי מטפל'}

@@ -124,6 +124,9 @@ export interface Series {
   frequency: 'daily' | 'weekly' | 'monthly' | 'yearly'; workdays_only: boolean; weekday: number | null; month_days: number[];
   last_day: boolean; year_dates: string[];   // year_dates: 'MM-DD'
   start_on: string; end_on: string | null; lead_days: number; last_spawned: string | null;
+  // The e-mail on each task opened (decision 320): to the handlers and/or these people, at an hour in Israel.
+  mail: boolean; mail_assignees: boolean; mail_users: string[]; mail_parties: string[]; mail_hour: number;
+  mail_subject: string | null; mail_body: string | null;
 }
 export const WEEKDAY_HE = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 export const MONTH_HE = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
