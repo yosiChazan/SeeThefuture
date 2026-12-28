@@ -20,7 +20,8 @@
 // Dualhook: WA_API_BASE, WA_API_KEY; optional WA_GRAPH_VERSION.
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import { type BotCall, pickGet, pickPost, runBot } from './bot.ts';
+import { type BotCall, flowAnswer, flowSetup, pickGet, pickPost, runBot } from './bot.ts';
+import { decryptRequest, encryptResponse, importPrivateKey } from './flow-logic.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false }, db: { schema: 'app' } });
 const env = (k: string) => Deno.env.get(k) ?? '';
@@ -148,7 +149,7 @@ async function save(m: Json, o: { direction: 'in' | 'out'; peer: string; name?: 
     const path = await keepMedia(conversation, m.id, media);
     if (path) await admin.from('messages').update({ media_path: path }).eq('id', added[0].id);
   }
-  if (o.direction === 'in' && o.origin === 'api' && kind !== 'reaction') {
+  if (o.direction === 'in' && o.origin === 'api' && kind !== 'reaction' && m.interactive?.type !== 'nfm_reply') {   // the form's own "sent" is not a new line
     const { data: member } = await admin.from('team_bot_members').select('phone').eq('phone', `+${o.peer}`).eq('active', true).maybeSingle();
     if (member) o.bot?.push({ message_id: added[0].id, phone: o.peer, reply_id: m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id ?? null, received_at: o.at ?? '', sent_at: '' });
   }
@@ -220,6 +221,8 @@ async function handle(payload: Json, bot: BotCall[], at: string) {
   if (failed.length) throw new Error(failed.join('; '));
 }
 
+let flowKey: CryptoKey | undefined;
+
 Deno.serve(async (req) => {
   const url = new URL(req.url);
   if (req.method === 'GET' && url.searchParams.get('warm')) return new Response('awake', { status: 200 });   // kept awake every minute (decision 311)
@@ -235,6 +238,34 @@ Deno.serve(async (req) => {
       console.error('team-bot pick', (e as Error).message);
       return new Response(JSON.stringify({ error: 'failed' }), { status: 500, headers: cors });
     }
+  }
+  // The team bot's WhatsApp form (decision 313): Meta's encrypted requests, answered encrypted.
+  if (url.searchParams.get('flow') && req.method === 'POST') {
+    let dec: Awaited<ReturnType<typeof decryptRequest>>;
+    try {
+      flowKey ??= await importPrivateKey(env('FLOW_PRIVATE_KEY'));
+      dec = await decryptRequest(await req.json(), flowKey);
+    } catch (e) {
+      console.error('team-bot flow decrypt', (e as Error).message);
+      return new Response('cannot decrypt', { status: 421 });   // Meta fetches the public key again
+    }
+    let answer: unknown;
+    try {
+      // @ts-ignore EdgeRuntime is Supabase's
+      answer = await flowAnswer(admin, dec.req, (p) => EdgeRuntime.waitUntil(p));
+    } catch (e) {
+      console.error('team-bot flow', (e as Error).message);
+      answer = { screen: 'SEARCH', data: { intro: 'משהו השתבש. נסה שוב.', error_message: 'משהו השתבש. נסה שוב.' } };
+    }
+    return new Response(await encryptResponse(answer, dec.aes, dec.iv), { status: 200, headers: { 'Content-Type': 'text/plain' } });
+  }
+  // Setting the form up at Meta, by the administrator only (FLOW_SETUP_TOKEN).
+  const setup = url.searchParams.get('flow_setup');
+  if (setup !== null && req.method === 'POST') {
+    if (!env('FLOW_SETUP_TOKEN') || setup !== env('FLOW_SETUP_TOKEN')) return new Response('forbidden', { status: 403 });
+    const endpoint = `${env('SUPABASE_URL')}/functions/v1/whatsapp-webhook?flow=1`;
+    const r = await flowSetup(admin, endpoint, { flowId: url.searchParams.get('flow_id') ?? undefined, publish: url.searchParams.get('publish') === '1' });
+    return new Response(JSON.stringify(r), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
   if (req.method === 'GET') {
     const ok = url.searchParams.get('hub.mode') === 'subscribe' && env('WA_VERIFY_TOKEN') && url.searchParams.get('hub.verify_token') === env('WA_VERIFY_TOKEN');

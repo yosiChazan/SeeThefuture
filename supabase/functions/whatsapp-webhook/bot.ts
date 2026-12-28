@@ -9,6 +9,7 @@
 // 24 hours, since the member has just written) and are kept in the inbox with origin 'bot'.
 
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
+import { FLOW_JSON, type Item, apartments, publicKeyPem, recent as recentItems, search } from './flow-logic.ts';
 import {
   type Apartment, type Client, type Outgoing, apartmentTitle, askPeriod, asText, chooseApartment, chooseCity, chooseCityClient, chooseClient,
   firstMenu, history, idsOf, isCancel, isHistory, payload, pickLink, saved, splitCode,
@@ -123,7 +124,8 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
       st.pick_token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
       st.pick_expires = new Date(Date.now() + PICK_MS).toISOString();
     }
-    await say(pickLink(`${APP()}/pick?t=${st.pick_token}`));
+    if (env('TEAM_FLOW_ID')) await say(flowMessage(st.pick_token!, await intro(admin, st.pending)));
+    else await say(pickLink(`${APP()}/pick?t=${st.pick_token}`));
     return menu(firstMenu(recent, !!member.party_id), 'ask');
   };
 
@@ -284,7 +286,7 @@ export async function pickGet(admin: SupabaseClient<any, any, any>, token: strin
   } };
 }
 
-export async function pickPost(admin: SupabaseClient<any, any, any>, token: string, choice: { party_id?: string; property_id?: string | null }): Promise<{ status: number; body: unknown }> {
+export async function pickPost(admin: SupabaseClient<any, any, any>, token: string, choice: { party_id?: string; property_id?: string | null }, later?: (p: Promise<unknown>) => void): Promise<{ status: number; body: any }> {
   const found = await byToken(admin, token);
   if (!found) return { status: 410, body: { error: 'expired' } };
   const { st, member } = found;
@@ -298,7 +300,122 @@ export async function pickPost(admin: SupabaseClient<any, any, any>, token: stri
   await admin.from('team_log').update({ party_id: choice.party_id, property_id: apt?.property_id ?? null, country_code: apt?.country_code ?? mine[0].country_code, assigned_at: now }).in('id', ids).is('assigned_at', null);
   await admin.from('team_bot_state').update({ step: 'idle', pending: [], options: {}, last_party_id: choice.party_id, last_property_id: apt?.property_id ?? null, last_at: now, pick_token: null, pick_expires: null, updated_at: now }).eq('phone', member.phone);
   const where = apt ? (apt.short_code ? `${apt.short_code} · ${apt.label}` : apt.label) : 'כללי ללקוח';
-  const { data: conv } = await admin.from('conversations').select('id').eq('wa_phone', member.phone).maybeSingle();
-  if (conv) await send(admin, member, conv.id, saved(mine[0].party_name, where, ids.length), {}).catch((e) => console.error('team-bot pick', (e as Error).message));
+  const confirm = (async () => {
+    const { data: conv } = await admin.from('conversations').select('id').eq('wa_phone', member.phone).maybeSingle();
+    if (conv) await send(admin, member, conv.id, saved(mine[0].party_name, where, ids.length), {});
+  })().catch((e) => console.error('team-bot pick', (e as Error).message));
+  if (later) later(confirm); else await confirm;
   return { status: 200, body: { ok: true, count: ids.length, client: mine[0].party_name, where } };
+}
+
+// ---------------------------------------------------------------------------
+// The WhatsApp form (decision 313): the same choice as the search window, on WhatsApp's own screens.
+// The form's token is the member's personal link token (pick_token), so it expires the same way.
+// ---------------------------------------------------------------------------
+async function intro(admin: SupabaseClient<any, any, any>, pending: string[]): Promise<string> {
+  if (!pending.length) return 'אין הודעה שממתינה לשיוך.';
+  const { data } = await admin.from('team_log').select('body, media_kind').in('id', pending).is('assigned_at', null).order('created_at');
+  const lines = (data ?? []) as { body: string | null; media_kind: string | null }[];
+  const first = lines[0] ? (lines[0].body ?? `[${lines[0].media_kind ?? 'קובץ'}]`) : '';
+  const quote = `"${first.length > 120 ? `${first.slice(0, 119)}…` : first}"`;
+  return lines.length > 1 ? `${lines.length} הודעות ממתינות, הראשונה: ${quote}` : `ממתינה: ${quote}`;
+}
+
+function flowMessage(token: string, introText: string): Outgoing {
+  return { kind: 'flow', text: 'על איזו דירה לשמור? לחץ על "חיפוש לקוח".\n\nבלי לחכות בכלל: קוד דירה ואחריו הטקסט, למשל B17 נשבר הדוד', button: 'חיפוש לקוח',
+    flow_id: env('TEAM_FLOW_ID'), token, mode: env('TEAM_FLOW_MODE') === 'draft' ? 'draft' : 'published', data: { intro: introText } };
+}
+
+type FlowReq = { action?: string; screen?: string; data?: Record<string, any>; flow_token?: string };
+
+/** One request from the form (already decrypted): the next screen, or SUCCESS once the lines are filed. */
+export async function flowAnswer(admin: SupabaseClient<any, any, any>, r: FlowReq, later: (p: Promise<unknown>) => void): Promise<unknown> {
+  if (r.action === 'ping') return { data: { status: 'active' } };
+  if (r.data?.error) return { data: { acknowledged: true } };   // the client tells us of an error: nothing to do
+  const token = r.flow_token ?? '';
+  const found = await byToken(admin, token);
+  // On the first screen an error shows there; later screens can't go back to it, so the form closes
+  // and the reason comes in the chat.
+  const fail = (msg: string, m?: Member) => {
+    if (!r.screen || r.screen === 'SEARCH') return { screen: 'SEARCH', data: { intro: msg, error_message: msg } };
+    if (m) later((async () => {
+      const { data: conv } = await admin.from('conversations').select('id').eq('wa_phone', m.phone).maybeSingle();
+      if (conv) await send(admin, m, conv.id, { kind: 'text', text: msg }, {});
+    })().catch((e) => console.error('team-bot flow', (e as Error).message)));
+    return { screen: 'SUCCESS', data: { extension_message_response: { params: { flow_token: token, error: msg } } } };
+  };
+  if (!found) return fail('הקישור פג. שלח לבוט הודעה חדשה.');
+  const { st, member } = found;
+  if (r.action === 'INIT' || r.action === 'BACK') return { screen: 'SEARCH', data: { intro: await intro(admin, st.pending) } };
+  const [{ data: pairsData }, { data: mine }] = await Promise.all([
+    admin.rpc('team_bot_pairs', { p_user: member.user_id }),
+    admin.from('team_log').select('property_id').eq('author_phone', member.phone).not('property_id', 'is', null).order('created_at', { ascending: false }).limit(60),
+  ]);
+  const pairs = (pairsData ?? []) as Pair[];
+  const save = async (party: string, property: string | null) => {
+    const res = await pickPost(admin, token, { party_id: party, property_id: property }, later);
+    if (res.status !== 200) return fail(res.status === 410 ? 'הקישור פג. שלח לבוט הודעה חדשה.' : 'הבחירה לא אפשרית.', member);
+    return { screen: 'SUCCESS', data: { extension_message_response: { params: { flow_token: token, saved: `${res.body.client ?? ''} ${res.body.where ?? ''}`.trim() } } } };
+  };
+  const toApts = (party: string) => {
+    const name = pairs.find((p) => p.party_id === party)?.party_name ?? 'הלקוח';
+    return { screen: 'APTS', data: { client: name, party, items: apartments(pairs, party) } };
+  };
+  const results = (heading: string, items: Item[]) => ({ screen: 'RESULTS', data: { heading, items } });
+  const step = String(r.data?.step ?? '');
+  if (step === 'search') {
+    const q = String(r.data?.q ?? '').trim();
+    if (!q) {
+      const items = recentItems(pairs, (mine ?? []).map((l: any) => l.property_id as string));
+      return items.length ? results('הדירות האחרונות שלך', items) : { screen: 'SEARCH', data: { intro: await intro(admin, st.pending), error_message: 'הקלד חלק משם הלקוח' } };
+    }
+    const found2 = search(pairs, q);
+    if (found2.code) return save(found2.code.party_id, found2.code.property_id);
+    if (!found2.items.length) return { screen: 'SEARCH', data: { intro: await intro(admin, st.pending), error_message: `לא נמצא "${q.slice(0, 20)}"` } };
+    if (found2.items.length === 1 && found2.items[0].id.startsWith('c:')) return toApts(found2.items[0].id.slice(2));
+    return results(found2.more ? 'יש עוד: הקלד יותר כדי לצמצם' : `נמצאו ${found2.items.length}`, found2.items);
+  }
+  const pick = String(r.data?.pick ?? r.data?.apt ?? '');
+  if (pick.startsWith('c:')) return toApts(pick.slice(2));
+  if (pick.startsWith('a:')) {
+    const p = pairs.find((x) => x.property_id === pick.slice(2));
+    return p ? save(p.party_id, p.property_id) : fail('הדירה לא נמצאה.', member);
+  }
+  if (pick === 'general' && r.data?.party) return save(String(r.data.party), null);
+  return fail('משהו השתבש. שלח לבוט הודעה חדשה.', member);
+}
+
+/** Sets the form up at Meta, once: our public key, then the form (a draft) and its screens. */
+export async function flowSetup(admin: SupabaseClient<any, any, any>, endpoint: string, opts: { flowId?: string; publish?: boolean }): Promise<unknown> {
+  const [{ data: acct }, { data: sec }] = await Promise.all([
+    admin.from('whatsapp_account').select('waba_id, phone_number_id').eq('id', 1).maybeSingle(),
+    admin.from('whatsapp_secret').select('token').eq('id', 1).maybeSingle(),
+  ]);
+  const key = env('WA_API_KEY') || sec?.token;
+  const pem = env('FLOW_PRIVATE_KEY');
+  if (!acct?.waba_id || !acct.phone_number_id || !key || !pem) return { error: 'missing', waba: !!acct?.waba_id, pid: !!acct?.phone_number_id, key: !!key, pem: !!pem };
+  const auth = { Authorization: `Bearer ${key}` };
+  const call = async (path: string, init: RequestInit) => {
+    const res = await fetch(`${GRAPH()}/${path}`, { ...init, headers: { ...auth, ...(init.headers ?? {}) } });
+    return { status: res.status, body: await res.json().catch(async () => (await res.text()).slice(0, 500)) };
+  };
+  const out: Record<string, unknown> = {};
+  out.key = await call(`${acct.phone_number_id}/whatsapp_business_encryption`, { method: 'POST', body: new URLSearchParams({ business_public_key: await publicKeyPem(pem) }) });
+  let flowId = opts.flowId;
+  if (!flowId) {
+    const made = await call(`${acct.waba_id}/flows`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'team-bot-pick', categories: ['OTHER'], endpoint_uri: endpoint }) });
+    out.create = made;
+    flowId = (made.body as any)?.id;
+  } else {
+    out.update = await call(flowId, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint_uri: endpoint }) });
+  }
+  if (!flowId) return out;
+  const form = new FormData();
+  form.append('name', 'flow.json');
+  form.append('asset_type', 'FLOW_JSON');
+  form.append('file', new Blob([JSON.stringify(FLOW_JSON)], { type: 'application/json' }), 'flow.json');
+  out.assets = await call(`${flowId}/assets`, { method: 'POST', body: form });
+  if (opts.publish) out.publish = await call(`${flowId}/publish`, { method: 'POST' });
+  out.flow_id = flowId;
+  return out;
 }

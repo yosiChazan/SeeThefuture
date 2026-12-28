@@ -8,7 +8,8 @@ export type Outgoing =
   | { kind: 'text'; text: string }
   | { kind: 'buttons'; text: string; buttons: Button[] }
   | { kind: 'list'; text: string; button: string; rows: Row[] }
-  | { kind: 'link'; text: string; button: string; url: string };
+  | { kind: 'link'; text: string; button: string; url: string }
+  | { kind: 'flow'; text: string; button: string; flow_id: string; token: string; mode: 'draft' | 'published'; data: Record<string, string> };
 
 export type Apartment = { property_id: string; short_code: string | null; label: string; city: string; party_id: string | null; party_name: string | null; country_code: string };
 export type Client = { party_id: string; name: string; apartments: number };
@@ -144,6 +145,10 @@ export function history(clientName: string, days: number, lines: LogLine[], link
 export function payload(to: string, o: Outgoing): Record<string, unknown> {
   const base = { messaging_product: 'whatsapp', recipient_type: 'individual', to };
   if (o.kind === 'text') return { ...base, type: 'text', text: { body: o.text, preview_url: false } };
+  if (o.kind === 'flow') return { ...base, type: 'interactive', interactive: { type: 'flow', body: { text: o.text }, action: { name: 'flow', parameters: {
+    flow_message_version: '3', flow_token: o.token, flow_id: o.flow_id, flow_cta: cut(o.button, 30), flow_action: 'navigate', mode: o.mode,
+    flow_action_payload: { screen: 'SEARCH', data: o.data },
+  } } } };
   if (o.kind === 'link') return { ...base, type: 'interactive', interactive: { type: 'cta_url', body: { text: o.text }, action: { name: 'cta_url', parameters: { display_text: cut(o.button, 20), url: o.url } } } };
   if (o.kind === 'buttons') return { ...base, type: 'interactive', interactive: { type: 'button', body: { text: o.text }, action: { buttons: o.buttons.map((b) => ({ type: 'reply', reply: { id: b.id, title: cut(b.title, 20) } })) } } };
   return { ...base, type: 'interactive', interactive: { type: 'list', body: { text: o.text }, action: { button: cut(o.button, 20), sections: [{ title: 'בחירה', rows: o.rows.map((r) => ({ id: r.id.slice(0, 200), title: cut(r.title, 24), ...(r.description ? { description: cut(r.description, 72) } : {}) })) }] } } };
@@ -153,6 +158,7 @@ export function payload(to: string, o: Outgoing): Record<string, unknown> {
 export function asText(o: Outgoing): string {
   if (o.kind === 'text') return o.text;
   if (o.kind === 'link') return `${o.text}\n🔗 ${o.button}`;
+  if (o.kind === 'flow') return `${o.text}\n📋 ${o.button}`;
   const opts = o.kind === 'buttons' ? o.buttons.map((b) => b.title) : o.rows.map((r) => r.title);
   return `${o.text}\n${opts.map((t) => `▫️ ${t}`).join('\n')}`;
 }
