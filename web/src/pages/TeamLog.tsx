@@ -16,7 +16,7 @@ import { must, supabase } from '../lib/supabase';
 // on top, to be placed by hand. The admin lists the numbers the bot answers and sets apartment codes.
 
 interface Line {
-  id: string; created_at: string; source: 'whatsapp' | 'system'; author_user_id: string | null; author_phone: string | null; author_name: string;
+  id: string; created_at: string; source: 'whatsapp' | 'system' | 'import'; author_user_id: string | null; author_phone: string | null; author_name: string;
   body: string | null; media_path: string | null; media_kind: string | null; party_id: string | null; property_id: string | null;
   country_code: string | null; assigned_at: string | null; reply_to: string | null; done_at: string | null;
   party: { id: string; display_name: string } | null;
@@ -27,7 +27,7 @@ const COLS = `id, created_at, source, author_user_id, author_phone, author_name,
 
 const aptName = (p: NonNullable<Line['property']>) => `${p.short_code ? p.short_code + ' · ' : ''}${p.building.address || p.building.name}, דירה ${p.unit_no} · ${p.building.city.name_he}`;
 
-function Thumb({ path, kind }: { path: string; kind: string | null }) {
+export function Thumb({ path, kind }: { path: string; kind: string | null }) {
   const url = useQuery({ queryKey: ['wa-media', path], staleTime: 50 * 60_000, queryFn: async () => (await supabase.storage.from('whatsapp').createSignedUrl(path, 3600)).data?.signedUrl ?? null });
   if (!url.data) return null;
   if (kind === 'image' || kind === 'sticker') return <Anchor href={url.data} target="_blank"><Image src={url.data} w={120} h={84} fit="cover" radius="sm" alt="תמונה מההודעה" /></Anchor>;
@@ -98,7 +98,7 @@ export function TeamLog() {
         <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
           <Group gap={8} wrap="wrap">
             <Text fw={700} size="sm">{l.author_name}</Text>
-            <Badge size="sm" variant="light" color={l.source === 'whatsapp' ? 'green' : 'blue'}>{l.source === 'whatsapp' ? 'בוואטסאפ' : 'מהמערכת'}</Badge>
+            <Badge size="sm" variant="light" color={l.source === 'whatsapp' ? 'green' : l.source === 'import' ? 'gray' : 'blue'}>{l.source === 'whatsapp' ? 'בוואטסאפ' : l.source === 'import' ? 'מהקבוצה הישנה' : 'מהמערכת'}</Badge>
             <Text size="xs" c="dimmed">{dayjs(l.created_at).format('DD.MM HH:mm')}</Text>
             {l.party && <PartyLink party={l.party} size="sm" />}
             {l.property ? <PropertyAnchor id={l.property.id} size="sm"><Badge size="sm" variant="light" style={{ cursor: 'pointer' }}>{aptName(l.property)}</Badge></PropertyAnchor>
