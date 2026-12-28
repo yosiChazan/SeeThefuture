@@ -156,7 +156,7 @@ export function history(clientName: string, days: number, lines: HistoryLine[], 
   return out;
 }
 
-// A line, to everyone else who may see the client (decision 318): who wrote, on whom, where, and
+// A line, to everyone else who may see the client (decision 319): who wrote, on whom, where, and
 // the words. A picture or file goes as itself, with this as its caption. Outside WhatsApp's 24 hours
 // only an approved template may go: its three values hold the same, on one line each.
 export function notice(author: string, client: string, place: string, body: string | null, mediaKind: string | null, mediaUrl: string | null): Outgoing {

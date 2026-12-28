@@ -226,7 +226,7 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
   const text = String(msg.body ?? '').trim();
   const isText = msg.kind === 'text';
 
-  // A swipe-reply to a line the bot brought (decision 318): saved on the same client and apartment,
+  // A swipe-reply to a line the bot brought (decision 319): saved on the same client and apartment,
   // and sent to everyone, like a reply in the client's group.
   if (msg.reply_to) {
     const { data: n } = await admin.from('team_bot_notices').select('log_id').eq('wa_message_id', msg.reply_to).eq('phone', member.phone).maybeSingle();
@@ -456,7 +456,7 @@ export async function flowSetup(admin: SupabaseClient<any, any, any>, endpoint: 
 }
 
 // ---------------------------------------------------------------------------
-// The client's "group" (decision 318): each line goes to every member who may see the client,
+// The client's "group" (decision 319): each line goes to every member who may see the client,
 // except the writer. Inside WhatsApp's 24 hours as a plain message (a picture as itself); outside
 // them only through the approved template TEAM_NOTICE_TEMPLATE, if there is one (else the line
 // waits in the system). Returns how many got it.

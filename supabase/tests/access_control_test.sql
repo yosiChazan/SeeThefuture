@@ -2078,7 +2078,7 @@ select pg_temp.check((select count(*) from app.team_bot_pairs('00000000-0000-000
 update app.team_bot_state set pick_token = 'abc', pick_expires = now() + interval '30 minutes' where phone = '+972500000001';
 reset role;
 
--- Team bot as a group per client (decision 318)
+-- Team bot as a group per client (decision 319)
 insert into app.team_bot_members (phone, name, user_id) values ('+972500000002', 'UA finance', '00000000-0000-0000-0000-00000000000c');
 set role service_role;
 select pg_temp.check((select array_agg(phone) from app.team_bot_audience('10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001')) = array['+972500000002'],
