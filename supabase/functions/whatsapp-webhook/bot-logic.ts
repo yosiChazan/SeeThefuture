@@ -126,21 +126,33 @@ const MEDIA_HE: Record<string, string> = { image: 'תמונה', video: 'סרטו
 export const mediaName = (kind: string | null) => MEDIA_HE[kind ?? ''] ?? 'קובץ';
 export const placeOf = (l: LogLine) => (l.property_id ? (l.short_code ?? l.label ?? 'דירה') : 'כללי');
 
-// The lines themselves, in the order they were written (decision 314); never a summary. Each line:
-// date and time, who wrote, where (apartment code or "כללי"), and the words. A picture or file that
-// follows the text is named by its number.
-export function history(clientName: string, days: number, lines: LogLine[], link: string | null): Outgoing {
-  const head = `${clientName} · ${days === 7 ? 'שבוע אחרון' : 'חודש אחרון'} · ${lines.length === 1 ? 'הודעה אחת' : `${lines.length} הודעות`}`;
-  if (!lines.length) return { kind: 'text', text: `${head}\nלא נכתב כלום בתקופה הזו.` };
-  let text = head;
-  for (const l of [...lines].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
-    const media = l.media_kind ? `[${mediaName(l.media_kind)}${l.media_no ? ` ${l.media_no}, למטה` : ''}]` : '';
-    const words = [l.body ? l.body.replace(/\s+/g, ' ') : '', media].filter(Boolean).join(' ');
-    text += `\n\n${when(l.created_at)} · ${l.author_name} · ${placeOf(l)}\n${words}`;
+// The lines themselves, in the order they were written (decision 314), one WhatsApp message each;
+// never a summary. A heading first; then each line: date and time, who wrote, where (apartment code
+// or "כללי"), and the words. A picture or file goes as itself, with that heading as its caption.
+// At most HISTORY_MAX lines, the latest; the rest are in the system.
+export const HISTORY_MAX = 30;
+export type HistoryLine = LogLine & { media_url?: string | null };
+export function history(clientName: string, days: number, lines: HistoryLine[], link: string | null): Outgoing[] {
+  const sorted = [...lines].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const shown = sorted.slice(-HISTORY_MAX);
+  const count = lines.length === 1 ? 'הודעה אחת' : `${lines.length} הודעות`;
+  const head = `${clientName} · ${days === 7 ? 'שבוע אחרון' : 'חודש אחרון'} · ${count}`;
+  if (!lines.length) return [{ kind: 'text', text: `${head}\nלא נכתב כלום בתקופה הזו.` }];
+  const more = shown.length < lines.length ? `\n${HISTORY_MAX} האחרונות למטה. הקודמות במערכת${link ? `: ${link}` : '.'}` : '';
+  const out: Outgoing[] = [{ kind: 'text', text: head + more }];
+  for (const l of shown) {
+    const top = `${when(l.created_at)} · ${l.author_name} · ${placeOf(l)}`;
+    const words = l.body ? l.body.trim() : '';
+    if (l.media_kind && l.media_url) {
+      const media = (['image', 'video', 'audio'].includes(l.media_kind) ? l.media_kind : 'document') as 'image' | 'video' | 'audio' | 'document';
+      out.push({ kind: 'media', media, url: l.media_url, caption: cut(words ? `${top}\n${words}` : top, 1024) });
+      if (media === 'audio') out.push({ kind: 'text', text: top });   // a recording has no caption
+    } else {
+      const mark = l.media_kind ? ` [${mediaName(l.media_kind)}, במערכת]` : '';
+      out.push({ kind: 'text', text: cut(`${top}\n${words}${mark}`.trim(), 4096) });
+    }
   }
-  const tail = link ? `\n\nלכל ההודעות: ${link}` : '';
-  if (text.length + tail.length > 4096) text = text.slice(0, 4096 - tail.length - 30) + '\n…(יש עוד, במערכת)';
-  return { kind: 'text', text: text + tail };
+  return out;
 }
 
 // The WhatsApp API body of a message.

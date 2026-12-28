@@ -12,7 +12,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { FLOW_JSON, type Item, apartments, publicKeyPem, recent as recentItems, search } from './flow-logic.ts';
 import {
   type Apartment, type Client, type Outgoing, apartmentTitle, askPeriod, asText, chooseApartment, chooseCity, chooseCityClient, chooseClient,
-  firstMenu, history, idsOf, isCancel, isHistory, mediaName, payload, pickLink, placeOf, saved, splitCode,
+  firstMenu, history, HISTORY_MAX, idsOf, isCancel, isHistory, payload, pickLink, saved, splitCode,
 } from './bot-logic.ts';
 
 export type BotCall = { message_id: string; phone: string; reply_id: string | null; received_at: string; sent_at: string };
@@ -30,7 +30,6 @@ const KEEP_MS = 3 * 60 * 1000;
 const PICK_MS = 30 * 60 * 1000;
 // A menu left open longer than this is forgotten: the next message opens a fresh one.
 const OPEN_MS = 10 * 60 * 1000;
-const MEDIA_MAX = 6;   // pictures sent after a history, at most
 
 // Kept while the function is awake.
 let sender: { pid: string; key: string; at: number } | null = null;
@@ -159,15 +158,14 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     const labels = new Map(list.map((a) => [a.property_id, a]));
     const lines = (data ?? []).filter((l: any) => !l.property_id || labels.has(l.property_id))
       .map((l: any) => ({ ...l, short_code: labels.get(l.property_id)?.short_code ?? null, label: labels.get(l.property_id)?.label ?? null }));
-    // The pictures and files themselves follow the text, the latest MEDIA_MAX, each with its line's number.
-    const withMedia = lines.filter((l: any) => l.media_path).slice(-MEDIA_MAX);
-    withMedia.forEach((l: any, i: number) => { l.media_no = i + 1; });
-    await say(history(name, days, lines, `${APP()}/team-log?client=${party}`));
-    for (const l of withMedia as any[]) {
+    // Each line as its own message, in order (decision 314); a picture or file as itself.
+    const shown = [...lines].sort((x: any, y: any) => x.created_at.localeCompare(y.created_at)).slice(-HISTORY_MAX);
+    await Promise.all(shown.filter((l: any) => l.media_path).map(async (l: any) => {
       const { data: signed } = await admin.storage.from('whatsapp').createSignedUrl(l.media_path, 3600);
-      if (!signed?.signedUrl) continue;
-      const media = (['image', 'video', 'audio'].includes(l.media_kind) ? l.media_kind : 'document') as 'image' | 'video' | 'audio' | 'document';
-      await say({ kind: 'media', media, url: signed.signedUrl, caption: `${mediaName(l.media_kind)} ${l.media_no} · ${l.author_name} · ${placeOf(l)}${l.body ? `\n${l.body.slice(0, 200)}` : ''}` }).catch((e) => console.error('team-bot media', (e as Error).message));
+      l.media_url = signed?.signedUrl ?? null;
+    }));
+    for (const o of history(name, days, lines, `${APP()}/team-log?client=${party}`)) {
+      await say(o).catch((e) => console.error('team-bot history', (e as Error).message));
     }
     await save({ step: 'idle', options: {}, last_party_id: party, last_at: new Date().toISOString() });
   };
