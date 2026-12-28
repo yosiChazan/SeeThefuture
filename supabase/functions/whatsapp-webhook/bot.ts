@@ -18,7 +18,7 @@ export type BotCall = { message_id: string; phone: string; reply_id: string | nu
 type State = {
   phone: string; step: string; pending: string[]; options: Record<string, any>;
   last_party_id: string | null; last_property_id: string | null; last_at: string | null; timing?: unknown;
-  pick_token?: string | null; pick_expires?: string | null;
+  pick_token?: string | null; pick_expires?: string | null; updated_at?: string;
 };
 type Member = { phone: string; name: string; user_id: string | null; party_id: string | null };
 
@@ -27,6 +27,8 @@ const GRAPH = () => env('WA_API_BASE') || `https://graph.facebook.com/${env('WA_
 const APP = () => (env('APP_URL') || 'https://seethefuture-office.pages.dev').replace(/\/$/, '');
 const KEEP_MS = 3 * 60 * 1000;
 const PICK_MS = 30 * 60 * 1000;
+// A menu left open longer than this is forgotten: the next message opens a fresh one.
+const OPEN_MS = 10 * 60 * 1000;
 
 // Kept while the function is awake.
 let sender: { pid: string; key: string; at: number } | null = null;
@@ -244,7 +246,10 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     body: text || (msg.media_path ? null : `[${msg.kind}]`), media_path: msg.media_path ?? null, media_kind: isText ? null : msg.kind, message_id: msg.id,
   }).select('id').single();
   if (error) throw error;
-  const waiting = st.step !== 'idle' && st.pending.length > 0;
+  const fresh = !!st.updated_at && Date.now() - Date.parse(st.updated_at) < OPEN_MS;
+  const waiting = st.step !== 'idle' && st.pending.length > 0 && fresh;
+  // An old open menu: its lines stay in the team log, waiting for an apartment there; this message starts anew.
+  if (!fresh) st.pending = [];
   st.pending = [...st.pending, line.id];
   if (waiting) return save({});   // the menu is already open: this joins the same choice
   return first();
