@@ -1364,22 +1364,22 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000f');
 select pg_temp.check(not exists (select 1 from app.office_task_series), 'an employee not on a recurring task does not see it');
 reset role;
 
--- A recurring task's e-mail (decision 320): queued when a task opens, to its handlers and the
+-- A recurring task's e-mail (decisions 320, 321): queued when a task opens, to its handlers and the
 -- people chosen who have an address, at the hour chosen in Israel; days caught up on send nothing.
 update app.parties set email = 'Client.One@example.test' where id = '10000000-0000-0000-0000-000000000001';
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
-insert into app.office_task_series (subject, body, frequency, start_on, users, mail, mail_parties, mail_hour, mail_subject)
-values ('דוח שבועי', 'לשלוח את הדוח', 'daily', '2026-05-01', array['00000000-0000-0000-0000-00000000000b']::uuid[], true,
-        array['10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002']::uuid[], 9, 'תזכורת: דוח');
+insert into app.office_task_series (subject, body, priority, frequency, start_on, users, mail, mail_parties, mail_hour)
+values ('דוח שבועי', 'לשלוח את הדוח', 'high', 'daily', '2026-05-01', array['00000000-0000-0000-0000-00000000000b']::uuid[], true,
+        array['10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002']::uuid[], 9);
 select app.spawn_recurring_tasks('2026-05-03');
 select app.spawn_recurring_tasks('2026-05-03');
 reset role;
 select pg_temp.check(
   (select count(*) from app.office_tasks where subject = 'דוח שבועי') = 3
-  and (select string_agg(t.occurrence_on || ' ' || m.to_email || ' ' || m.with_link || ' ' || to_char(m.send_after at time zone 'Asia/Jerusalem', 'HH24:MI'), ',' order by t.occurrence_on, m.to_email)
+  and (select string_agg(t.occurrence_on || ' ' || m.to_email || ' ' || to_char(m.send_after at time zone 'Asia/Jerusalem', 'HH24:MI'), ',' order by t.occurrence_on, m.to_email)
        from app.task_mails m join app.office_tasks t on t.id = m.task_id where t.subject = 'דוח שבועי')
-      = '2026-05-02 client.one@example.test false 09:00,2026-05-02 ro.editor@example.test true 09:00,2026-05-03 client.one@example.test false 09:00,2026-05-03 ro.editor@example.test true 09:00'
-  and (select bool_and(subject = 'תזכורת: דוח' and body = 'לשלוח את הדוח') from app.task_mails),
+      = '2026-05-02 client.one@example.test 09:00,2026-05-02 ro.editor@example.test 09:00,2026-05-03 client.one@example.test 09:00,2026-05-03 ro.editor@example.test 09:00'
+  and (select bool_and(subject = 'דוח שבועי' and body = 'לשלוח את הדוח' and priority = 'high' and from_name is not null) from app.task_mails),
   'a recurring task''s mail is queued once per person with an address, at the hour in Israel, not for days long past');
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000f');
 select pg_temp.check(not exists (select 1 from app.task_mails), 'an employee not on the task sees none of its mails');

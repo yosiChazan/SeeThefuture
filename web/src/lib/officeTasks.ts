@@ -100,7 +100,8 @@ export function describeEvent(e: TaskEvent, who: (a: Assignee) => string, link: 
   }
 }
 
-// The e-mail to whoever the task is with: plain text, links as "name: address".
+// The e-mail to whoever the task is with: plain text, links as "name: address". A recurring task's
+// mail is the same (supabase/functions/task-mail/template.ts; taskMailTemplate.test.ts checks).
 const NAMED = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g;
 export function taskMail(t: { subject: string; body: string | null; priority: Priority; id: string; trigger?: string | null },
                          to: string, from: string, origin: string): { subject: string; body: string } {
@@ -124,9 +125,9 @@ export interface Series {
   frequency: 'daily' | 'weekly' | 'monthly' | 'yearly'; workdays_only: boolean; weekday: number | null; month_days: number[];
   last_day: boolean; year_dates: string[];   // year_dates: 'MM-DD'
   start_on: string; end_on: string | null; lead_days: number; last_spawned: string | null;
-  // The e-mail on each task opened (decision 320): to the handlers and/or these people, at an hour in Israel.
+  // The e-mail on each task opened (decisions 320, 321): the mail of a task sent by hand (taskMail),
+  // to the handlers and/or these people, at an hour in Israel.
   mail: boolean; mail_assignees: boolean; mail_users: string[]; mail_parties: string[]; mail_hour: number;
-  mail_subject: string | null; mail_body: string | null;
 }
 export const WEEKDAY_HE = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 export const MONTH_HE = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
