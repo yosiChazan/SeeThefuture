@@ -1364,6 +1364,40 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000f');
 select pg_temp.check(not exists (select 1 from app.office_task_series), 'an employee not on a recurring task does not see it');
 reset role;
 
+-- A recurring task's e-mail (decision 320): queued when a task opens, to its handlers and the
+-- people chosen who have an address, at the hour chosen in Israel; days caught up on send nothing.
+update app.parties set email = 'Client.One@example.test' where id = '10000000-0000-0000-0000-000000000001';
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+insert into app.office_task_series (subject, body, frequency, start_on, users, mail, mail_parties, mail_hour, mail_subject)
+values ('דוח שבועי', 'לשלוח את הדוח', 'daily', '2026-05-01', array['00000000-0000-0000-0000-00000000000b']::uuid[], true,
+        array['10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002']::uuid[], 9, 'תזכורת: דוח');
+select app.spawn_recurring_tasks('2026-05-03');
+select app.spawn_recurring_tasks('2026-05-03');
+reset role;
+select pg_temp.check(
+  (select count(*) from app.office_tasks where subject = 'דוח שבועי') = 3
+  and (select string_agg(t.occurrence_on || ' ' || m.to_email || ' ' || m.with_link || ' ' || to_char(m.send_after at time zone 'Asia/Jerusalem', 'HH24:MI'), ',' order by t.occurrence_on, m.to_email)
+       from app.task_mails m join app.office_tasks t on t.id = m.task_id where t.subject = 'דוח שבועי')
+      = '2026-05-02 client.one@example.test false 09:00,2026-05-02 ro.editor@example.test true 09:00,2026-05-03 client.one@example.test false 09:00,2026-05-03 ro.editor@example.test true 09:00'
+  and (select bool_and(subject = 'תזכורת: דוח' and body = 'לשלוח את הדוח') from app.task_mails),
+  'a recurring task''s mail is queued once per person with an address, at the hour in Israel, not for days long past');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000f');
+select pg_temp.check(not exists (select 1 from app.task_mails), 'an employee not on the task sees none of its mails');
+reset role;
+set role service_role;
+update app.task_mails set send_after = now() - interval '1 minute';
+select pg_temp.check((select count(*) from app.task_mails_due()) = 4 and (select count(*) from app.task_mails_due()) = 0, 'each due mail is taken by one call only');
+select app.task_mail_done(id) from app.task_mails;
+reset role;
+select pg_temp.check(not exists (select 1 from app.task_mails where sent_at is null), 'a mail sent is marked');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+do $$ begin
+  perform app.task_mails_due();
+  raise exception 'FAILED: a user took the mail queue';
+exception when insufficient_privilege then raise notice 'ok - only the mail function takes the queue';
+end $$;
+reset role;
+
 -- Where a transaction came from (decision 136): set on its own, filled in once, never changed.
 select pg_temp.check((select count(*) from app.transactions where source is null) = 0
   and exists (select 1 from app.transactions where source like 'report:%') and exists (select 1 from app.transactions where source = 'manual'),
