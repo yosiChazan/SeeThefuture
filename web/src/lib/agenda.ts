@@ -57,13 +57,25 @@ export function averageMinutes(items: AgendaItem[]): { minutes: number; basis: '
 
 /** Lines measured before the day plan trusts the average (decision 315). */
 export const PLAN_MIN_MEASURED = 25;
-/** Minutes per line for the day plan (decision 315): 5, until at least 25 of the person's lines were
- *  measured (started and checked off); then their own average, so the plan learns whether they work
- *  faster or slower. */
-export function planMinutes(items: AgendaItem[]): { minutes: number; measured: number } {
+/** The person's own choices for the day plan (decision 323, in Settings). */
+export interface PlanSettings {
+  /** Minutes a line gets while there is no average to go by (or always, without use_average). */
+  task_minutes: number;
+  /** Move to the person's own average once enough lines were measured. */
+  use_average: boolean;
+  /** How many measured lines make an average. */
+  min_measured: number;
+}
+export const DEFAULT_PLAN: PlanSettings = { task_minutes: 5, use_average: true, min_measured: PLAN_MIN_MEASURED };
+
+/** Minutes per line for the day plan (decisions 315, 323): the set minutes (5), until enough of the
+ *  person's lines were measured (started and checked off, 25); then their own average, so the plan
+ *  learns whether they work faster or slower. */
+export function planMinutes(items: AgendaItem[], set: PlanSettings = DEFAULT_PLAN): { minutes: number; measured: number; byAverage: boolean } {
   const a = averageMinutes(items);
   const measured = a.basis === 'history' ? a.count : 0;
-  return { minutes: measured >= PLAN_MIN_MEASURED ? a.minutes : 5, measured };
+  const byAverage = set.use_average && measured >= set.min_measured;
+  return { minutes: byAverage ? a.minutes : set.task_minutes, measured, byAverage };
 }
 
 /** Minutes worked on a line so far: the stretches before (continued later) and the one running now. */

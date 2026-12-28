@@ -155,7 +155,7 @@ export async function readReport(source: Source, file: File): Promise<ParseResul
   return adapter.parse!(await bookFromXlsx(await file.arrayBuffer()), file.name);
 }
 
-// A workbook from WhatsApp that could be any of several reports (decision 318): read with the
+// A workbook from WhatsApp that could be any of several reports (decision 323): read with the
 // source whose format it fits.
 export async function readReportAny(sources: Source[], file: File): Promise<{ source: Source; result: ParseResult }> {
   const book = await bookFromXlsx(await file.arrayBuffer());

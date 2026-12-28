@@ -69,3 +69,18 @@ test('no free time in the past; it starts at the next quarter hour', () => {
 test('the week starts on Sunday', () => {
   assert.equal(dayKey(startOfWeek(L(2027, 1, 6, 15))), '2027-01-03');
 });
+
+test('an hour with short items grows so each has a line, the same hour on every day; y and back', async () => {
+  const { hourHeights, yAt, minutesAtY } = await import('./calendar.ts');
+  const h = hourHeights([
+    { start: L(2027, 1, 3, 9), end: L(2027, 1, 3, 9, 5) },        // 5 minutes: 9:00 grows to 12 lines
+    { start: L(2027, 1, 4, 10, 50), end: L(2027, 1, 4, 11, 20) }, // 30 minutes over two hours, another day
+    { start: L(2027, 1, 3, 12), end: L(2027, 1, 3, 14) },         // long: no change
+  ], 7, 21, 44, 18);
+  assert.deepEqual(h.slice(0, 8), [44, 44, 216, 44, 44, 44, 44, 44]);
+  assert.equal(h[3], 44, 'a 30-minute item fits a normal hour');
+  assert.equal(yAt(h, 7, L(2027, 1, 3, 9, 5)), 88 + 18);
+  assert.equal(yAt(h, 7, L(2027, 1, 3, 10)), 88 + 216);
+  assert.equal(minutesAtY(h, 88 + 18 * 3 + 1, 5), 2 * 60 + 15);
+  assert.equal(minutesAtY(h, 88 + 216 + 22, 30), 3 * 60 + 30);
+});

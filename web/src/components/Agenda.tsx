@@ -7,8 +7,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { agendaForAi, averageMinutes, planMinutes, PLAN_MIN_MEASURED, continueLater, doneToday, looksLikeMeeting, splitPauses, fmtMinutes, rankAgenda, type AgendaItem, type AgendaPriority, type AgendaSource, type ContinueWhen, type Ranked } from '../lib/agenda';
+import { usePlanSettings } from '../lib/agendaSettings';
 import { useCalendarToAgenda } from '../lib/calendarData';
 import { must, supabase } from '../lib/supabase';
+import { TaskContextView, useAgendaTaskContext } from './AgendaTaskContext';
 import { useMe } from './ManualTopics';
 
 // The personal agenda (decision 294): each employee's own checklist, ranked so that the line to do
@@ -246,6 +248,10 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
   // My team events of the coming week come in as lines (decision 314).
   const cal = useCalendarToAgenda(me);
   const items = useMemo(() => q.data ?? [], [q.data]);
+  // A task's line shows the task's whole context (decision 321).
+  const taskCtx = useAgendaTaskContext(items);
+  const planSet = usePlanSettings();
+  const plan_ = planMinutes(items, planSet.data);
   const avg = useMemo(() => averageMinutes(items), [items]);
   const ranked = useMemo(() => rankAgenda(items, now, avg.minutes), [items, now, avg.minutes]);
   const done = useMemo(() => doneToday(items, now), [items, now]);
@@ -324,6 +330,8 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
               {note && <Text span size="xs" c={plan && noteOf(r.item.id) ? 'violet.8' : 'dimmed'}>{plan && noteOf(r.item.id) ? '✨ ' : ''}{note}</Text>}
               {sourceLink(r.item)}
             </Group>
+            {r.item.source_kind === 'task' && r.item.source_id && taskCtx.data?.get(r.item.source_id)
+              && <TaskContextView ctx={taskCtx.data.get(r.item.source_id)!} compact={compact} open={open} startOpen={first && !compact} />}
             {!compact && first && splitPauses(r.item.details).text && <Text size="xs" c="dimmed" mt={2} style={{ whiteSpace: 'pre-wrap' }}>{splitPauses(r.item.details).text}</Text>}
             {/* The last "continue later" note, small, on every line (decision 300); all of them in the edit form. */}
             {splitPauses(r.item.details).last && <Text size="xs" c="orange.8" mt={2} style={{ overflowWrap: 'anywhere' }}>
@@ -406,10 +414,10 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
         <Text size="xs" c="dimmed">
           זמן ממוצע למשימה: {fmtMinutes(avg.minutes)}{avg.basis === 'history' ? ` (לפי ${avg.count} שסיימת)` : avg.basis === 'estimates' ? ' (לפי ההערכות)' : ''}
         </Text>
-        <Tooltip label="נמדדת משימה שלחצת עליה &quot;התחלתי&quot; ואחר כך סימנת ✓. מ-25 משימות כאלה היומן משבץ לפי הממוצע שלך." disabled={compact}>
-          <Text size="xs" c="dimmed">בשיבוץ ביומן: {planMinutes(items).measured >= PLAN_MIN_MEASURED
-            ? `${fmtMinutes(planMinutes(items).minutes)} למשימה (הממוצע שלך)`
-            : `5 דק׳ למשימה, עד ${PLAN_MIN_MEASURED} משימות שנמדדו (יש ${planMinutes(items).measured})`}</Text>
+<Tooltip label="נמדדת משימה שלחצת עליה &quot;התחלתי&quot; ואחר כך סימנת ✓. משנים בהגדרות, בלשונית סדר היום." disabled={compact}>
+          <Text size="xs" c="dimmed" style={{ cursor: compact ? undefined : 'pointer' }} onClick={compact ? undefined : () => open('/settings?tab=agenda')}>
+            בשיבוץ ביומן: {fmtMinutes(plan_.minutes)} למשימה{plan_.byAverage ? ' (הממוצע שלך)'
+              : planSet.data?.use_average !== false ? `, עד ${planSet.data?.min_measured ?? PLAN_MIN_MEASURED} משימות שנמדדו (יש ${plan_.measured})` : ''}</Text>
         </Tooltip>
         <Button size="compact-xs" variant="light" color="violet" leftSection={<IconSparkles size={12} />} loading={planning} disabled={!ranked.length} onClick={askAi}>מה עכשיו?</Button>
       </Group>

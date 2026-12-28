@@ -171,3 +171,44 @@ export function freeSlots(occs: Occurrence[], users: string[], days: Date[], min
   return out;
 }
 
+
+// ---- Flexible hour heights (decision 322) ----------------------------------------------------
+// An hour that holds short items grows, so that each of them has at least one readable line: an
+// item of m minutes needs rowPx for its m, so its hour is rowPx × 60 / m high (a 5-minute task makes
+// its hour 12 lines high). The same height for that hour on every day of the week, so rows line up.
+
+/** The height of each hour from firstHour to lastHour, for the spans shown (any day of the week). */
+export function hourHeights(spans: { start: Date; end: Date }[], firstHour: number, lastHour: number, base: number, rowPx: number): number[] {
+  const h = Array.from({ length: lastHour - firstHour }, () => base);
+  for (const s of spans) {
+    const minutes = (s.end.getTime() - s.start.getTime()) / 60000;
+    if (minutes <= 0 || minutes >= 60) continue;
+    const need = Math.ceil(rowPx * 60 / minutes);
+    const day0 = new Date(s.start.getFullYear(), s.start.getMonth(), s.start.getDate(), firstHour).getTime();
+    const from = Math.floor((s.start.getTime() - day0) / 3600000), to = Math.ceil((s.end.getTime() - day0) / 3600000);
+    for (let i = Math.max(0, from); i < Math.min(h.length, to); i++) h[i] = Math.max(h[i], need);
+  }
+  return h;
+}
+
+/** Pixels from the top of the day (firstHour) to the moment t, with these hour heights. */
+export function yAt(heights: number[], firstHour: number, t: Date): number {
+  const m = (t.getHours() - firstHour) * 60 + t.getMinutes() + t.getSeconds() / 60;
+  if (m <= 0) return 0;
+  let y = 0;
+  for (let i = 0; i < heights.length; i++) {
+    if (m < (i + 1) * 60) return y + (m - i * 60) / 60 * heights[i];
+    y += heights[i];
+  }
+  return y;
+}
+
+/** The minutes after firstHour at y pixels from the top, down to `step` minutes. */
+export function minutesAtY(heights: number[], y: number, step: number): number {
+  let top = 0;
+  for (let i = 0; i < heights.length; i++) {
+    if (y < top + heights[i]) return Math.max(0, Math.floor((i * 60 + (y - top) / heights[i] * 60) / step) * step);
+    top += heights[i];
+  }
+  return heights.length * 60;
+}

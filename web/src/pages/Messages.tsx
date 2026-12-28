@@ -83,7 +83,7 @@ function useMessages(id: string | null) {
   });
 }
 
-// Clients' chats and the team's messages (decision 309) are two tabs of one screen (decision 317).
+// Clients' chats and the team's messages (decision 309) are two tabs of one screen (decision 322).
 export function Messages() {
   const [params, setParams] = useSearchParams();
   const team = params.get('tab') === 'team';
@@ -279,7 +279,7 @@ function Inbox() {
   const [saving, setSaving] = useState<WaFile | null>(null);
   // A manager's report sent in the chat (decision 207): read into the intake straight from the message.
   // Offered on a file of the kind the manager's source reads, in the chat of the source's holder, named
-  // like his reports ("… ניהול דירה.docx", "… Apt 31 …"). Workbooks (decision 318): in the chat of the
+  // like his reports ("… ניהול דירה.docx", "… Apt 31 …"). Workbooks (decision 323): in the chat of the
   // holder of any source marked `chat` (Gershon sends his report and Vitaly's), every such source is a
   // candidate, and the one whose format the file fits reads it.
   const sources = useSources();
