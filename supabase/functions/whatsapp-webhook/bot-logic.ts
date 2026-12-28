@@ -9,11 +9,12 @@ export type Outgoing =
   | { kind: 'buttons'; text: string; buttons: Button[] }
   | { kind: 'list'; text: string; button: string; rows: Row[] }
   | { kind: 'link'; text: string; button: string; url: string }
+  | { kind: 'media'; media: 'image' | 'video' | 'audio' | 'document'; url: string; caption: string }
   | { kind: 'flow'; text: string; button: string; flow_id: string; token: string; mode: 'draft' | 'published'; data: Record<string, string> };
 
 export type Apartment = { property_id: string; short_code: string | null; label: string; city: string; party_id: string | null; party_name: string | null; country_code: string };
 export type Client = { party_id: string; name: string; apartments: number };
-export type LogLine = { created_at: string; author_name: string; body: string | null; media_kind: string | null; property_id: string | null; short_code?: string | null; label?: string | null };
+export type LogLine = { created_at: string; author_name: string; body: string | null; media_kind: string | null; property_id: string | null; short_code?: string | null; label?: string | null; media_no?: number };
 
 const cut = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1) + '…');
 
@@ -116,25 +117,26 @@ export function saved(clientName: string, where: string, count: number): Outgoin
   return { kind: 'text', text: `נשמר על ${clientName}, ${where}${count > 1 ? ` (${count} הודעות)` : ''}.` };
 }
 
-const day = (iso: string) => {
-  const d = new Date(iso);
-  const p = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric' }).formatToParts(d);
-  return `${p.find((x) => x.type === 'day')?.value}.${p.find((x) => x.type === 'month')?.value}`;
+const when = (iso: string) => {
+  const p = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(iso));
+  const v = (t: string) => p.find((x) => x.type === t)?.value ?? '';
+  return `${v('day')}.${v('month')} ${v('hour')}:${v('minute')}`;
 };
+const MEDIA_HE: Record<string, string> = { image: 'תמונה', video: 'סרטון', audio: 'הקלטה', document: 'קובץ', sticker: 'מדבקה' };
+export const mediaName = (kind: string | null) => MEDIA_HE[kind ?? ''] ?? 'קובץ';
+export const placeOf = (l: LogLine) => (l.property_id ? (l.short_code ?? l.label ?? 'דירה') : 'כללי');
 
-// The lines themselves, by apartment, oldest first within each; never a summary.
+// The lines themselves, in the order they were written (decision 314); never a summary. Each line:
+// date and time, who wrote, where (apartment code or "כללי"), and the words. A picture or file that
+// follows the text is named by its number.
 export function history(clientName: string, days: number, lines: LogLine[], link: string | null): Outgoing {
   const head = `${clientName} · ${days === 7 ? 'שבוע אחרון' : 'חודש אחרון'} · ${lines.length === 1 ? 'הודעה אחת' : `${lines.length} הודעות`}`;
   if (!lines.length) return { kind: 'text', text: `${head}\nלא נכתב כלום בתקופה הזו.` };
-  const groups = new Map<string, LogLine[]>();
-  for (const l of [...lines].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
-    const k = l.property_id ? (l.short_code ? `${l.short_code} · ${l.label ?? ''}` : l.label ?? 'דירה') : 'כללי';
-    groups.set(k, [...(groups.get(k) ?? []), l]);
-  }
   let text = head;
-  for (const [k, ls] of groups) {
-    text += `\n\n*${k}*`;
-    for (const l of ls) text += `\n${day(l.created_at)} ${l.author_name}: ${l.body ? l.body.replace(/\s+/g, ' ') : `[${l.media_kind === 'image' ? 'תמונה' : 'קובץ'}]`}`;
+  for (const l of [...lines].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+    const media = l.media_kind ? `[${mediaName(l.media_kind)}${l.media_no ? ` ${l.media_no}, למטה` : ''}]` : '';
+    const words = [l.body ? l.body.replace(/\s+/g, ' ') : '', media].filter(Boolean).join(' ');
+    text += `\n\n${when(l.created_at)} · ${l.author_name} · ${placeOf(l)}\n${words}`;
   }
   const tail = link ? `\n\nלכל ההודעות: ${link}` : '';
   if (text.length + tail.length > 4096) text = text.slice(0, 4096 - tail.length - 30) + '\n…(יש עוד, במערכת)';
@@ -145,6 +147,7 @@ export function history(clientName: string, days: number, lines: LogLine[], link
 export function payload(to: string, o: Outgoing): Record<string, unknown> {
   const base = { messaging_product: 'whatsapp', recipient_type: 'individual', to };
   if (o.kind === 'text') return { ...base, type: 'text', text: { body: o.text, preview_url: false } };
+  if (o.kind === 'media') return { ...base, type: o.media, [o.media]: o.media === 'audio' ? { link: o.url } : { link: o.url, caption: o.caption } };
   if (o.kind === 'flow') return { ...base, type: 'interactive', interactive: { type: 'flow', body: { text: o.text }, action: { name: 'flow', parameters: {
     flow_message_version: '3', flow_token: o.token, flow_id: o.flow_id, flow_cta: cut(o.button, 30), flow_action: 'navigate', mode: o.mode,
     flow_action_payload: { screen: 'SEARCH', data: o.data },
@@ -159,6 +162,7 @@ export function asText(o: Outgoing): string {
   if (o.kind === 'text') return o.text;
   if (o.kind === 'link') return `${o.text}\n🔗 ${o.button}`;
   if (o.kind === 'flow') return `${o.text}\n📋 ${o.button}`;
+  if (o.kind === 'media') return `[${mediaName(o.media)}] ${o.caption}`;
   const opts = o.kind === 'buttons' ? o.buttons.map((b) => b.title) : o.rows.map((r) => r.title);
   return `${o.text}\n${opts.map((t) => `▫️ ${t}`).join('\n')}`;
 }

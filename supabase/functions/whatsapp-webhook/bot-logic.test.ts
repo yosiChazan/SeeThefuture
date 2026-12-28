@@ -69,17 +69,24 @@ test('WhatsApp limits: titles are cut to 20 and 24 characters', () => {
   assert.ok(f.interactive.action.sections[0].rows.every((x: any) => x.title.length <= 24));
 });
 
-test('history sends the lines as written, by apartment, oldest first', () => {
+test('history sends the lines as written, in the order they were written, with time, writer and place', () => {
   const o = history('אהרון לוי', 30, [
     { created_at: '2026-12-27T07:12:00Z', author_name: 'מיכאל', body: 'נשבר הדוד', media_kind: null, property_id: 'p1', short_code: 'B17', label: 'Calea Victoriei 12, דירה 4' },
     { created_at: '2026-12-03T16:47:00Z', author_name: 'רון', body: 'השוכר רוצה להאריך', media_kind: null, property_id: 'p1', short_code: 'B17', label: 'Calea Victoriei 12, דירה 4' },
-    { created_at: '2026-12-20T14:30:00Z', author_name: 'דנה', body: null, media_kind: 'image', property_id: null },
+    { created_at: '2026-12-20T14:30:00Z', author_name: 'דנה', body: null, media_kind: 'image', property_id: null, media_no: 1 },
   ], 'https://x/team-log');
   assert.equal(o.kind, 'text');
   const t = (o as any).text as string;
-  assert.ok(t.indexOf('3.12 רון') < t.indexOf('27.12 מיכאל'));
-  assert.ok(t.includes('*כללי*') && t.includes('20.12 דנה: [תמונה]'));
+  assert.ok(t.indexOf('3.12 18:47 · רון · B17') < t.indexOf('20.12 16:30 · דנה · כללי'));
+  assert.ok(t.indexOf('20.12 16:30 · דנה') < t.indexOf('27.12 09:12 · מיכאל'));
+  assert.ok(t.includes('[תמונה 1, למטה]'));
   assert.ok(t.startsWith('אהרון לוי · חודש אחרון · 3 הודעות'));
+});
+
+test('a picture goes out as a picture, with its caption', () => {
+  const p = payload('972500000001', { kind: 'media', media: 'image', url: 'https://x/a.jpg', caption: 'תמונה 1 · דנה · B17' }) as any;
+  assert.equal(p.type, 'image');
+  assert.deepEqual(p.image, { link: 'https://x/a.jpg', caption: 'תמונה 1 · דנה · B17' });
 });
 
 test('the search window is a link button (cta_url) with its own address', async () => {
