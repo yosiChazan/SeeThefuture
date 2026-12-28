@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import type { AgendaItem } from './agenda.ts';
+import { planMinutes, type AgendaItem } from './agenda.ts';
 import { expand, freeSlots, type CalEvent } from './calendar.ts';
 import { notToday, planDays, remainingMinutes } from './dayPlan.ts';
 import { commonWindow, workWindow, type WorkDay, type WorkHour } from './workHours.ts';
@@ -64,11 +64,27 @@ test('what does not fit today goes to the next working day, and is counted as no
   assert.deepEqual(plan.blocks.map((b) => `${b.item.id} ${hm(b.start)}-${hm(b.end)}`), ['a 3 16:00-3 17:30', 'b 3 17:30-3 18:00', 'b 4 9:00-4 10:30']);
   assert.deepEqual(notToday(plan, items, now).map((i) => i.id), []);
   const late = planDays(items, [], [win(3), win(4)], L(2027, 1, 3, 17, 50), 30);
-  assert.deepEqual(notToday(late, items, L(2027, 1, 3, 17, 50)).map((i) => i.id), ['a', 'b'], 'a 10-minute gap is left free');
+  assert.deepEqual(notToday(late, items, L(2027, 1, 3, 17, 50)).map((i) => i.id), ['b'], 'the last 10 minutes start the first line');
+});
+
+test('lines with no length of their own get 5 minutes each, one after the other', () => {
+  const now = L(2027, 1, 3, 9);
+  const plan = planDays([line('a'), line('b'), line('c', { estimate_minutes: 20 })], [], [win(3)], now, 45);
+  assert.deepEqual(plan.blocks.map((b) => `${b.item.id} ${hm(b.start)}-${hm(b.end)}`), ['a 3 9:00-3 9:05', 'b 3 9:05-3 9:10', 'c 3 9:10-3 9:30']);
 });
 
 test('a line worked on before needs only what is left', () => {
-  assert.equal(remainingMinutes(line('x', { estimate_minutes: 60, worked_minutes: 40 }), 30), 20);
-  assert.equal(remainingMinutes(line('x', { estimate_minutes: 60, worked_minutes: 58 }), 30), 15);
-  assert.equal(remainingMinutes(line('x'), 42), 45);
+  assert.equal(remainingMinutes(line('x', { estimate_minutes: 60, worked_minutes: 40 })), 20);
+  assert.equal(remainingMinutes(line('x', { estimate_minutes: 60, worked_minutes: 58 })), 5);
+  assert.equal(remainingMinutes(line('x')), 5, 'a line with no length of its own gets 5 minutes');
+});
+
+test('5 minutes a line until 25 lines were measured, then the person\'s own average', () => {
+  const measured = (n: number, m: number) => Array.from({ length: n }, (_, k) => line(`d${k}`, {
+    started_at: L(2027, 1, 2, 9).toISOString(), done_at: new Date(L(2027, 1, 2, 9).getTime() + m * 60000).toISOString() }));
+  assert.deepEqual(planMinutes(measured(24, 12)), { minutes: 5, measured: 24 });
+  assert.deepEqual(planMinutes(measured(25, 12)), { minutes: 12, measured: 25 });
+  assert.equal(remainingMinutes(line('x'), 12), 10, 'to the nearest 5 minutes');
+  const plan = planDays([line('a'), line('b')], [], [win(3)], L(2027, 1, 3, 9), 12, 20);
+  assert.deepEqual(plan.blocks.map((b) => `${b.item.id} ${hm(b.start)}-${hm(b.end)}`), ['a 3 9:00-3 9:20', 'b 3 9:20-3 9:40']);
 });

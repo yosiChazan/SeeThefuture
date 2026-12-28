@@ -6,7 +6,7 @@ import dayjs from 'dayjs';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { agendaForAi, averageMinutes, continueLater, doneToday, looksLikeMeeting, splitPauses, fmtMinutes, rankAgenda, type AgendaItem, type AgendaPriority, type AgendaSource, type ContinueWhen, type Ranked } from '../lib/agenda';
+import { agendaForAi, averageMinutes, planMinutes, PLAN_MIN_MEASURED, continueLater, doneToday, looksLikeMeeting, splitPauses, fmtMinutes, rankAgenda, type AgendaItem, type AgendaPriority, type AgendaSource, type ContinueWhen, type Ranked } from '../lib/agenda';
 import { useCalendarToAgenda } from '../lib/calendarData';
 import { must, supabase } from '../lib/supabase';
 import { useMe } from './ManualTopics';
@@ -406,6 +406,11 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
         <Text size="xs" c="dimmed">
           זמן ממוצע למשימה: {fmtMinutes(avg.minutes)}{avg.basis === 'history' ? ` (לפי ${avg.count} שסיימת)` : avg.basis === 'estimates' ? ' (לפי ההערכות)' : ''}
         </Text>
+        <Tooltip label="נמדדת משימה שלחצת עליה &quot;התחלתי&quot; ואחר כך סימנת ✓. מ-25 משימות כאלה היומן משבץ לפי הממוצע שלך." disabled={compact}>
+          <Text size="xs" c="dimmed">בשיבוץ ביומן: {planMinutes(items).measured >= PLAN_MIN_MEASURED
+            ? `${fmtMinutes(planMinutes(items).minutes)} למשימה (הממוצע שלך)`
+            : `5 דק׳ למשימה, עד ${PLAN_MIN_MEASURED} משימות שנמדדו (יש ${planMinutes(items).measured})`}</Text>
+        </Tooltip>
         <Button size="compact-xs" variant="light" color="violet" leftSection={<IconSparkles size={12} />} loading={planning} disabled={!ranked.length} onClick={askAi}>מה עכשיו?</Button>
       </Group>
     </Stack>
