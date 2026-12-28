@@ -1927,6 +1927,108 @@ delete from app.calendar_events where id = 'ca000000-0000-0000-0000-000000000001
 select pg_temp.check(not exists (select 1 from app.calendar_event_people), 'deleting an event takes its people with it');
 reset role;
 
+-- Agenda, tasks and team calendar (decision 314) ---------------------------
+
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+insert into app.calendar_events (id, title, kind, starts_at, ends_at)
+  values ('ca000000-0000-0000-0000-000000000002', 'פגישת הנהלה', 'meeting', '2027-01-04 10:00+02', '2027-01-04 11:00+02');
+insert into app.calendar_event_people (event_id, user_id) values
+  ('ca000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-00000000000b'),
+  ('ca000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-00000000000c');
+-- A date of an event the person is not in is not added, even when the app hands it in.
+insert into app.calendar_events (id, title, kind, starts_at, ends_at)
+  values ('ca000000-0000-0000-0000-000000000003', 'של אחר', 'meeting', '2027-01-04 12:00+02', '2027-01-04 13:00+02');
+insert into app.calendar_event_people (event_id, user_id) values ('ca000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-00000000000e');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check(app.agenda_sync_calendar('2027-01-03', '2027-01-10', '[
+  {"event_id": "ca000000-0000-0000-0000-000000000002", "occurs_on": "2027-01-04", "starts_at": "2027-01-04T08:00:00Z", "ends_at": "2027-01-04T09:00:00Z"},
+  {"event_id": "ca000000-0000-0000-0000-000000000003", "occurs_on": "2027-01-04", "starts_at": "2027-01-04T10:00:00Z", "ends_at": "2027-01-04T11:00:00Z"}]')->>'added' = '1'
+  and (select title || '|' || fixed_time || '|' || estimate_minutes || '|' || source_path from app.agenda_items where source_kind = 'calendar')
+    = 'פגישת הנהלה|true|60|/calendar?e=ca000000-0000-0000-0000-000000000002&d=2027-01-04',
+  'an event the person is in becomes a line at its hour and length (only theirs)');
+select pg_temp.check(app.agenda_sync_calendar('2027-01-03', '2027-01-10', '[
+  {"event_id": "ca000000-0000-0000-0000-000000000002", "occurs_on": "2027-01-04", "starts_at": "2027-01-04T08:00:00Z", "ends_at": "2027-01-04T09:00:00Z"}]')
+  = '{"added": 0, "moved": 0, "removed": 0}', 'syncing again changes nothing');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+update app.calendar_events set title = 'פגישת הנהלה חודשית', starts_at = '2027-01-04 11:00+02', ends_at = '2027-01-04 12:30+02' where id = 'ca000000-0000-0000-0000-000000000002';
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select app.agenda_sync_calendar('2027-01-03', '2027-01-10', '[
+  {"event_id": "ca000000-0000-0000-0000-000000000002", "occurs_on": "2027-01-04", "starts_at": "2027-01-04T09:00:00Z", "ends_at": "2027-01-04T10:30:00Z"}]') ->> 'moved' as moved \gset
+select pg_temp.check(:'moved' = '1'
+  and (select title || '|' || (due_at = '2027-01-04 09:00+00') || '|' || estimate_minutes from app.agenda_items where source_kind = 'calendar')
+    = 'פגישת הנהלה חודשית|true|90', 'an event moved or renamed moves the line');
+update app.agenda_items set due_at = '2027-01-04 09:15+00' where source_kind = 'calendar';
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+update app.calendar_events set starts_at = '2027-01-04 11:30+02', ends_at = '2027-01-04 12:30+02' where id = 'ca000000-0000-0000-0000-000000000002';
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select app.agenda_sync_calendar('2027-01-03', '2027-01-10', '[
+  {"event_id": "ca000000-0000-0000-0000-000000000002", "occurs_on": "2027-01-04", "starts_at": "2027-01-04T09:30:00Z", "ends_at": "2027-01-04T10:30:00Z"}]');
+select pg_temp.check((select due_at from app.agenda_items where source_kind = 'calendar') = '2027-01-04 09:15+00',
+  'an hour the person changed on their agenda stays theirs');
+-- Ticked off: nothing changes in the calendar.
+update app.agenda_items set done_at = now() where source_kind = 'calendar';
+select pg_temp.check((select starts_at from app.calendar_events where id = 'ca000000-0000-0000-0000-000000000002') = '2027-01-04 11:30+02',
+  'ticking a calendar line off leaves the event');
+update app.agenda_items set done_at = null where source_kind = 'calendar';
+-- Deleted by the person: the date is not added again.
+delete from app.agenda_items where source_kind = 'calendar';
+select app.agenda_sync_calendar('2027-01-03', '2027-01-10', '[
+  {"event_id": "ca000000-0000-0000-0000-000000000002", "occurs_on": "2027-01-04", "starts_at": "2027-01-04T09:30:00Z", "ends_at": "2027-01-04T10:30:00Z"}]');
+select pg_temp.check(not exists (select 1 from app.agenda_items where source_kind = 'calendar') and exists (select 1 from app.agenda_calendar_skips),
+  'a calendar line the person deleted does not come back');
+delete from app.agenda_calendar_skips;
+select app.agenda_sync_calendar('2027-01-03', '2027-01-10', '[
+  {"event_id": "ca000000-0000-0000-0000-000000000002", "occurs_on": "2027-01-04", "starts_at": "2027-01-04T09:30:00Z", "ends_at": "2027-01-04T10:30:00Z"}]');
+reset role;
+-- No longer in it: the open line leaves.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+delete from app.calendar_event_people where event_id = 'ca000000-0000-0000-0000-000000000002' and user_id = '00000000-0000-0000-0000-00000000000c';
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select app.agenda_sync_calendar('2027-01-03', '2027-01-10', '[
+  {"event_id": "ca000000-0000-0000-0000-000000000002", "occurs_on": "2027-01-04", "starts_at": "2027-01-04T09:30:00Z", "ends_at": "2027-01-04T10:30:00Z"}]') ->> 'removed' as removed \gset
+select pg_temp.check(:'removed' = '1'
+  and not exists (select 1 from app.agenda_items where source_kind = 'calendar'), 'taken out of an event: the line leaves the agenda');
+do $$ begin
+  insert into app.agenda_items (title, source_kind, source_id) values ('בלי תאריך', 'calendar', 'ca000000-0000-0000-0000-000000000002');
+  raise exception 'FAILED: a calendar line without its date';
+exception when check_violation then raise notice 'ok - a calendar line names its date';
+end $$;
+-- Working hours: everyone on staff sees them, each writes their own.
+insert into app.work_hours (user_id, weekday, starts, ends) values
+  ('00000000-0000-0000-0000-00000000000c', 0, '09:00', '18:00'), ('00000000-0000-0000-0000-00000000000c', 5, '09:00', '13:00');
+insert into app.work_hours_days (user_id, day, note) values ('00000000-0000-0000-0000-00000000000c', '2027-01-05', 'חופש');
+do $$ begin
+  insert into app.work_hours (user_id, weekday, starts, ends) values ('00000000-0000-0000-0000-00000000000b', 1, '09:00', '18:00');
+  raise exception 'FAILED: an employee set someone else''s working hours';
+exception when insufficient_privilege then raise notice 'ok - each employee sets their own working hours';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from app.work_hours where user_id = '00000000-0000-0000-0000-00000000000c') = 2
+  and exists (select 1 from app.work_hours_days), 'every employee sees the others'' working hours');
+update app.work_hours set ends = '20:00';
+select pg_temp.check(not exists (select 1 from app.work_hours where ends = '20:00'), 'nobody changes someone else''s working hours');
+-- An event set for a task.
+reset role;
+insert into app.office_tasks (id, created_by, subject) values ('a3100000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-00000000000a', 'לקבוע שיחה');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+update app.calendar_events set task_id = 'a3100000-0000-0000-0000-000000000003' where id = 'ca000000-0000-0000-0000-000000000002';
+select pg_temp.check((select task_id from app.calendar_events where id = 'ca000000-0000-0000-0000-000000000002') = 'a3100000-0000-0000-0000-000000000003', 'an event names the task it was set for');
+reset role;
+delete from app.office_tasks where id = 'a3100000-0000-0000-0000-000000000003';
+select pg_temp.check((select task_id from app.calendar_events where id = 'ca000000-0000-0000-0000-000000000002') is null, 'a deleted task leaves its event');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select pg_temp.check(not exists (select 1 from app.work_hours) and app.agenda_sync_calendar('2027-01-03', '2027-01-10', '[]')->>'added' = '0', 'a client sees no working hours');
+reset role;
+delete from app.calendar_events where id in ('ca000000-0000-0000-0000-000000000002', 'ca000000-0000-0000-0000-000000000003');
+delete from app.work_hours; delete from app.work_hours_days;
+
 -- Team bot and team log (decision 309) -------------------------------------
 insert into app.team_bot_members (phone, name, user_id) values ('+972500000001', 'RO editor', '00000000-0000-0000-0000-00000000000b');
 update app.properties set short_code = 'K12' where id = '30000000-0000-0000-0000-000000000001';

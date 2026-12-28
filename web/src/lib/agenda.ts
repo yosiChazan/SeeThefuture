@@ -7,7 +7,7 @@
 // time is the average line; for a deadline it is the line's own estimate (or the average).
 
 export type AgendaPriority = 'low' | 'medium' | 'high';
-export type AgendaSource = 'manual' | 'task' | 'chat' | 'note';
+export type AgendaSource = 'manual' | 'task' | 'chat' | 'note' | 'calendar';
 export interface AgendaItem {
   id: string;
   title: string;
@@ -25,6 +25,12 @@ export interface AgendaItem {
   created_at: string;
   /** Minutes already worked before the person stopped to continue later (decision 295). */
   worked_minutes?: number;
+  /** A calendar line (decision 314): the date of the event it stands for (source_id is the event). */
+  occurs_on?: string | null;
+  /** The person moved the hour of a calendar line: the event no longer moves it. */
+  time_set?: boolean;
+  /** The hour the person pinned the line to in their day plan. */
+  planned_at?: string | null;
 }
 
 export type Urgency = 'overdue' | 'now' | 'soon' | 'today' | 'later';

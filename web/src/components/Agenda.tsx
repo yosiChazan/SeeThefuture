@@ -1,20 +1,22 @@
 import { ActionIcon, Alert, Badge, Box, Button, Checkbox, Group, Loader, Menu, Modal, NumberInput, Paper, Progress, SegmentedControl, Stack, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconArrowsMaximize, IconArrowsMinimize, IconCalendarCheck, IconCalendarPlus, IconCheck, IconDotsVertical, IconExternalLink, IconPencil, IconPlus, IconPlayerPause, IconPlayerPlay, IconSparkles, IconTrash } from '@tabler/icons-react';
+import { IconArrowsMaximize, IconArrowsMinimize, IconCalendarCheck, IconCalendarEvent, IconCalendarPlus, IconCheck, IconDotsVertical, IconExternalLink, IconPencil, IconPinnedOff, IconPlus, IconPlayerPause, IconPlayerPlay, IconSparkles, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { agendaForAi, averageMinutes, continueLater, doneToday, looksLikeMeeting, splitPauses, fmtMinutes, rankAgenda, type AgendaItem, type AgendaPriority, type AgendaSource, type ContinueWhen, type Ranked } from '../lib/agenda';
+import { useCalendarToAgenda } from '../lib/calendarData';
 import { must, supabase } from '../lib/supabase';
+import { useMe } from './ManualTopics';
 
 // The personal agenda (decision 294): each employee's own checklist, ranked so that the line to do
 // now is on top. Lines come by hand, or from a task, a chat or a note through the AI, which
 // proposes the line; the person edits and approves it.
 
 const KEY = ['agenda'];
-const COLS = 'id, title, details, due_at, fixed_time, estimate_minutes, priority, source_kind, source_id, source_label, source_path, started_at, done_at, created_at, worked_minutes';
+const COLS = 'id, title, details, due_at, fixed_time, estimate_minutes, priority, source_kind, source_id, source_label, source_path, started_at, done_at, created_at, worked_minutes, occurs_on, time_set, planned_at';
 
 /** The person's own lines: every open one, and the done ones of the last 60 days (for the average). */
 export function useAgenda() {
@@ -36,7 +38,7 @@ export function useNow(ms = 30_000) {
 /** Where a line opens in the app: the task, the chat, or the card the note is on. */
 export const sourcePath = (src: LineSource): string | null =>
   src.source === 'task' ? `/tasks?task=${src.id}` : src.source === 'chat' ? `/messages?c=${src.id}` : src.source === 'note' ? src.path ?? null : null;
-const SOURCE_HE: Record<AgendaSource, string> = { manual: '', task: 'משימה', chat: 'שיחה', note: 'פתק' };
+const SOURCE_HE: Record<AgendaSource, string> = { manual: '', task: 'משימה', chat: 'שיחה', note: 'פתק', calendar: 'יומן צוות' };
 
 // ---- Adding a line --------------------------------------------------------------------------
 
@@ -81,6 +83,16 @@ export function LineEditor({ src, item, ai = true, compact = false, onDone, onCa
   const [question, setQuestion] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // A calendar line whose event I wrote (and that does not repeat): the new hour can move the event
+  // for everyone (decision 314). Otherwise a new hour stays on my agenda only.
+  const me = useMe();
+  const ev = useQuery({
+    queryKey: ['calendar', 'event', item?.source_id], enabled: item?.source_kind === 'calendar' && !!item.source_id,
+    queryFn: async () => must(await supabase.from('calendar_events').select('id, created_by, repeat, starts_at, ends_at').eq('id', item!.source_id!).maybeSingle()) as
+      { id: string; created_by: string | null; repeat: string; starts_at: string; ends_at: string } | null,
+  });
+  const canMove = !!ev.data && ev.data.created_by === me && ev.data.repeat === 'none';
+  const [moveEvent, setMoveEvent] = useState(true);
   useEffect(() => {
     if (!ai || item) return;
     let live = true;
@@ -94,8 +106,19 @@ export function LineEditor({ src, item, ai = true, compact = false, onDone, onCa
     if (!draft?.title.trim()) return;
     setBusy(true);
     try {
-      if (item) must(await supabase.from('agenda_items').update(lineFields(draft)).eq('id', item.id).select('id'));
-      else await insertLine(draft, src);
+      if (item) {
+        const f = lineFields(draft);
+        const moved = f.due_at !== item.due_at || f.estimate_minutes !== item.estimate_minutes;
+        if (item.source_kind === 'calendar' && canMove && moveEvent && moved && f.due_at) {
+          const length = (f.estimate_minutes ?? Math.round((Date.parse(ev.data!.ends_at) - Date.parse(ev.data!.starts_at)) / 60000)) * 60000;
+          must(await supabase.from('calendar_events').update({ starts_at: f.due_at, ends_at: new Date(Date.parse(f.due_at) + length).toISOString() }).eq('id', ev.data!.id).select('id'));
+          must(await supabase.from('agenda_items').update({ ...f, occurs_on: dayjs(f.due_at).format('YYYY-MM-DD'),
+            source_path: `/calendar?e=${ev.data!.id}&d=${dayjs(f.due_at).format('YYYY-MM-DD')}` }).eq('id', item.id).select('id'));
+          // The event moved too, so the line follows the event again.
+          must(await supabase.from('agenda_items').update({ time_set: false }).eq('id', item.id).select('id'));
+          qc.invalidateQueries({ queryKey: ['calendar'] });
+        } else must(await supabase.from('agenda_items').update(f).eq('id', item.id).select('id'));
+      } else await insertLine(draft, src);
       await qc.invalidateQueries({ queryKey: KEY });
       notifications.show({ color: 'teal', message: item ? 'נשמר' : 'נוסף לסדר היום' });
       onDone();
@@ -115,6 +138,9 @@ export function LineEditor({ src, item, ai = true, compact = false, onDone, onCa
       </Group>
       {draft.due && <SegmentedControl size="xs" value={draft.fixed_time ? 'start' : 'end'} onChange={(v) => set({ fixed_time: v === 'start' })}
         data={[{ value: 'start', label: 'מתחיל בשעה הזו (פגישה)' }, { value: 'end', label: 'צריך להסתיים עד' }]} />}
+      {item?.source_kind === 'calendar' && (canMove
+        ? <Checkbox size="xs" label="להזיז גם ביומן הצוות (אתה כתבת את האירוע)" checked={moveEvent} onChange={(e) => setMoveEvent(e.currentTarget.checked)} />
+        : <Text size="xs" c="dimmed">שעה חדשה כאן תשתנה רק בסדר היום שלך, לא ביומן הצוות.</Text>)}
       <SegmentedControl size="xs" value={draft.priority} onChange={(v) => set({ priority: v as AgendaPriority })}
         data={[{ value: 'high', label: 'דחוף' }, { value: 'medium', label: 'רגיל' }, { value: 'low', label: 'יכול לחכות' }]} />
       <Group justify="flex-end" gap="xs">
@@ -216,6 +242,9 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
   const navigate = useNavigate();
   const q = useAgenda();
   const now = useNow();
+  const me = useMe();
+  // My team events of the coming week come in as lines (decision 314).
+  const cal = useCalendarToAgenda(me);
   const items = useMemo(() => q.data ?? [], [q.data]);
   const avg = useMemo(() => averageMinutes(items), [items]);
   const ranked = useMemo(() => rankAgenda(items, now, avg.minutes), [items, now, avg.minutes]);
@@ -291,6 +320,7 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
               {first && <Badge size="xs" color="violet" variant="filled">עכשיו</Badge>}
               {r.item.started_at && <Badge size="xs" color="teal" variant="light">בעבודה</Badge>}
               {timeNote(r)}
+              {r.item.planned_at && <Text span size="xs" c="violet.7">📌 ביומן ב-{dayjs(r.item.planned_at).format(dayjs(r.item.planned_at).isSame(dayjs(), 'day') ? 'HH:mm' : 'DD.MM HH:mm')}</Text>}
               {note && <Text span size="xs" c={plan && noteOf(r.item.id) ? 'violet.8' : 'dimmed'}>{plan && noteOf(r.item.id) ? '✨ ' : ''}{note}</Text>}
               {sourceLink(r.item)}
             </Group>
@@ -307,7 +337,14 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
               <Menu.Item leftSection={<IconPlayerPlay size={14} />} onClick={() => start(r.item)}>{r.item.started_at ? 'ביטול "התחלתי"' : 'התחלתי (מודד זמן)'}</Menu.Item>
               <Menu.Item leftSection={<IconPlayerPause size={14} />} color="orange" onClick={() => setPausing(r.item.id)}>המשך אחר כך</Menu.Item>
               <Menu.Item leftSection={<IconPencil size={14} />} onClick={() => setEditingId(r.item.id)}>עריכה</Menu.Item>
-              <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={() => remove(r.item)}>מחיקה</Menu.Item>
+              {r.item.source_kind === 'task' && r.item.source_id
+                ? <Menu.Item leftSection={<IconCalendarEvent size={14} />} onClick={() => open(`/calendar?task=${r.item.source_id}`)}>לקבוע ביומן הצוות</Menu.Item>
+                : r.item.source_kind !== 'calendar' && r.item.due_at && r.item.fixed_time
+                  && <Menu.Item leftSection={<IconCalendarEvent size={14} />} onClick={() => open(`/calendar?line=${r.item.id}`)}>להוסיף ליומן הצוות</Menu.Item>}
+              {r.item.planned_at && <Menu.Item leftSection={<IconPinnedOff size={14} />} onClick={async () => { await patch(r.item.id, { planned_at: null }); await refresh(); }}>
+                ביטול הנעיצה ביומן</Menu.Item>}
+              <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={() => remove(r.item)}>
+                {r.item.source_kind === 'calendar' ? 'הסרה מסדר היום (נשאר ביומן)' : 'מחיקה'}</Menu.Item>
             </Menu.Dropdown>
           </Menu>
         </Group>
@@ -339,6 +376,7 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
         </Group>
       )}
 
+      {cal.absencesToday.length > 0 && <Alert color="orange" p="xs"><Text size="xs">היום: {cal.absencesToday.join(', ')}</Text></Alert>}
       {q.isError && <Alert color="red" p="xs"><Text size="xs">סדר היום לא נטען: {(q.error as Error).message}</Text></Alert>}
       {plan?.tip && <Alert color="violet" p="xs" icon={<IconSparkles size={16} />} withCloseButton onClose={() => setPlan({ ...plan, tip: null })}><Text size="xs">{plan.tip}</Text></Alert>}
 
