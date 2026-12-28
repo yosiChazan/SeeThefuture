@@ -158,7 +158,7 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     const labels = new Map(list.map((a) => [a.property_id, a]));
     const lines = (data ?? []).filter((l: any) => !l.property_id || labels.has(l.property_id))
       .map((l: any) => ({ ...l, short_code: labels.get(l.property_id)?.short_code ?? null, label: labels.get(l.property_id)?.label ?? null }));
-    // Each line as its own message, in order (decision 314); a picture or file as itself.
+    // Each line as its own message, in order (decision 316); a picture or file as itself.
     const shown = [...lines].sort((x: any, y: any) => x.created_at.localeCompare(y.created_at)).slice(-HISTORY_MAX);
     await Promise.all(shown.filter((l: any) => l.media_path).map(async (l: any) => {
       const { data: signed } = await admin.storage.from('whatsapp').createSignedUrl(l.media_path, 3600);

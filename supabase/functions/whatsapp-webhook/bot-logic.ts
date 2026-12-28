@@ -126,7 +126,7 @@ const MEDIA_HE: Record<string, string> = { image: 'תמונה', video: 'סרטו
 export const mediaName = (kind: string | null) => MEDIA_HE[kind ?? ''] ?? 'קובץ';
 export const placeOf = (l: LogLine) => (l.property_id ? (l.short_code ?? l.label ?? 'דירה') : 'כללי');
 
-// The lines themselves, in the order they were written (decision 314), one WhatsApp message each;
+// The lines themselves, in the order they were written (decision 316), one WhatsApp message each;
 // never a summary. A heading first; then each line: date and time, who wrote, where (apartment code
 // or "כללי"), and the words. A picture or file goes as itself, with that heading as its caption.
 // At most HISTORY_MAX lines, the latest; the rest are in the system.

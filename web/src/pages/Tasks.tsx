@@ -5,10 +5,12 @@ import { AiFollowUp } from '../components/AiFollowUp';
 import { AddToAgendaButton } from '../components/Agenda';
 import dayjs from 'dayjs';
 import { notifications } from '@mantine/notifications';
-import { IconCheck, IconSearch, IconFile, IconFileTypePdf, IconMail, IconPencil, IconPhoto, IconPlus, IconRepeat, IconTrash, IconX } from '@tabler/icons-react';
+import { IconCalendarEvent, IconCheck, IconSearch, IconFile, IconFileTypePdf, IconMail, IconPencil, IconPhoto, IconPlus, IconRepeat, IconTrash, IconX } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { addDays, DAY_HE, expand, hhmm, startOfDay } from '../lib/calendar';
+import { useTaskEvents } from '../lib/calendarData';
 import { AddLink, append, LinkedText, useMe } from '../components/ManualTopics';
 import { taskPrint, type PrintReply } from '../lib/taskPrint';
 
@@ -355,6 +357,7 @@ function TaskView({ task, dir, onClose }: { task: OfficeTask; dir: Directory; on
           {!access.isClient && task.office_task_assignees.length > 0 && <Button size="compact-xs" variant="subtle" leftSection={<IconMail size={12} />} onClick={() => setMailTo(task.office_task_assignees)}>מייל</Button>}
         </Group>
         {mailTo && <Paper withBorder p="sm"><MailLinks task={task} to={mailTo} dir={dir} from={access.displayName} /></Paper>}
+        {!access.isClient && <TaskSchedule taskId={task.id} />}
 
         <AiSummary taskId={task.id} />
 
@@ -1011,5 +1014,26 @@ function Composer({ taskId, initialText = '', initialFiles = [], placeholder, su
         </Group>
       </Group>
     </Stack>
+  );
+}
+
+/** "לקבוע ביומן" (decision 314): an event in the team calendar for the task, with the people on it,
+ *  and the dates already set for it. The event comes into the agenda of everyone in it. */
+function TaskSchedule({ taskId }: { taskId: string }) {
+  const q = useTaskEvents(taskId);
+  const navigate = useNavigate();
+  const from = startOfDay(new Date());
+  const occs = expand(q.data ?? [], addDays(from, -7), addDays(from, 60)).slice(0, 4);
+  return (
+    <Group gap="xs" align="center">
+      <Text size="sm" fw={600} w={80}>ביומן:</Text>
+      {occs.map((o) => (
+        <Badge key={o.event.id + o.day} color={o.start < from ? 'gray' : 'blue'} variant="light" style={{ cursor: 'pointer', textTransform: 'none' }}
+          onClick={() => navigate(`/calendar?e=${o.event.id}&d=${o.day}`)}>
+          נקבע ל{DAY_HE[o.start.getDay()]} {o.start.getDate()}.{o.start.getMonth() + 1}{o.event.all_day ? '' : ` ${hhmm(o.start)}`}</Badge>
+      ))}
+      <Button size="compact-xs" variant="subtle" leftSection={<IconCalendarEvent size={12} />} onClick={() => navigate(`/calendar?task=${taskId}`)}>
+        {occs.length ? 'לקבוע עוד מועד' : 'לקבוע ביומן'}</Button>
+    </Group>
   );
 }

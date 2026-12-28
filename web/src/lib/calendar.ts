@@ -17,6 +17,7 @@ export interface CalEvent {
   repeat: CalRepeat;
   repeat_until: string | null;   // YYYY-MM-DD
   created_by: string | null;
+  task_id?: string | null;       // the task it was set for (decision 314)
   people: string[];              // user ids
   skips: string[];               // YYYY-MM-DD of dates that do not happen
 }
@@ -127,6 +128,8 @@ export interface FreeOptions {
   workDays: number[];
   /** Nothing before this moment (no slot in the past). */
   notBefore?: Date;
+  /** The hours all of them work that day (decision 314), instead of dayStart, dayEnd and workDays. */
+  windowOf?: (day: Date) => { start: Date; end: Date } | null;
 }
 
 /**
@@ -141,10 +144,17 @@ export function freeSlots(occs: Occurrence[], users: string[], days: Date[], min
     .sort((a, b) => a.start - b.start);
   const out: Slot[] = [];
   for (const day of days) {
-    if (!opt.workDays.includes(day.getDay())) continue;
     const d0 = startOfDay(day);
-    let cursor = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate(), opt.dayStart).getTime();
-    const dayEnd = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate(), opt.dayEnd).getTime();
+    let cursor: number, dayEnd: number;
+    if (opt.windowOf) {
+      const w = opt.windowOf(d0);
+      if (!w) continue;
+      cursor = w.start.getTime(); dayEnd = w.end.getTime();
+    } else {
+      if (!opt.workDays.includes(day.getDay())) continue;
+      cursor = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate(), opt.dayStart).getTime();
+      dayEnd = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate(), opt.dayEnd).getTime();
+    }
     if (opt.notBefore) {
       // From the next quarter hour after now.
       const q = 15 * 60000;

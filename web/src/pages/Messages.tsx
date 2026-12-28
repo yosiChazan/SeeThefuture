@@ -83,7 +83,7 @@ function useMessages(id: string | null) {
   });
 }
 
-// Clients' chats and the team's messages (decision 309) are two tabs of one screen (decision 315).
+// Clients' chats and the team's messages (decision 309) are two tabs of one screen (decision 317).
 export function Messages() {
   const [params, setParams] = useSearchParams();
   const team = params.get('tab') === 'team';
