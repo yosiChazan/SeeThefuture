@@ -69,17 +69,30 @@ test('WhatsApp limits: titles are cut to 20 and 24 characters', () => {
   assert.ok(f.interactive.action.sections[0].rows.every((x: any) => x.title.length <= 24));
 });
 
-test('history sends the lines as written, by apartment, oldest first', () => {
-  const o = history('אהרון לוי', 30, [
+test('history sends each line as its own message, in the order written, with time, writer and place', () => {
+  const out = history('אהרון לוי', 30, [
     { created_at: '2026-12-27T07:12:00Z', author_name: 'מיכאל', body: 'נשבר הדוד', media_kind: null, property_id: 'p1', short_code: 'B17', label: 'Calea Victoriei 12, דירה 4' },
     { created_at: '2026-12-03T16:47:00Z', author_name: 'רון', body: 'השוכר רוצה להאריך', media_kind: null, property_id: 'p1', short_code: 'B17', label: 'Calea Victoriei 12, דירה 4' },
-    { created_at: '2026-12-20T14:30:00Z', author_name: 'דנה', body: null, media_kind: 'image', property_id: null },
+    { created_at: '2026-12-20T14:30:00Z', author_name: 'דנה', body: 'החשבונית', media_kind: 'image', property_id: null, media_url: 'https://x/a.jpg' },
   ], 'https://x/team-log');
-  assert.equal(o.kind, 'text');
-  const t = (o as any).text as string;
-  assert.ok(t.indexOf('3.12 רון') < t.indexOf('27.12 מיכאל'));
-  assert.ok(t.includes('*כללי*') && t.includes('20.12 דנה: [תמונה]'));
-  assert.ok(t.startsWith('אהרון לוי · חודש אחרון · 3 הודעות'));
+  assert.equal(out.length, 4);
+  assert.deepEqual(out[0], { kind: 'text', text: 'אהרון לוי · חודש אחרון · 3 הודעות' });
+  assert.deepEqual(out[1], { kind: 'text', text: '3.12 18:47 · רון · B17\nהשוכר רוצה להאריך' });
+  assert.deepEqual(out[2], { kind: 'media', media: 'image', url: 'https://x/a.jpg', caption: '20.12 16:30 · דנה · כללי\nהחשבונית' });
+  assert.equal((out[3] as any).text, '27.12 09:12 · מיכאל · B17\nנשבר הדוד');
+});
+
+test('a long history sends the latest lines and points to the rest', () => {
+  const many = Array.from({ length: 35 }, (_, i) => ({ created_at: `2026-12-${String(1 + (i % 28)).padStart(2, '0')}T10:${String(i).padStart(2, '0')}:00Z`, author_name: 'יוסי', body: `שורה ${i}`, media_kind: null, property_id: null }));
+  const out = history('אהרון לוי', 30, many, 'https://x/team-log');
+  assert.equal(out.length, 31);
+  assert.ok((out[0] as any).text.includes('30 האחרונות למטה'));
+});
+
+test('a picture goes out as a picture, with its caption', () => {
+  const p = payload('972500000001', { kind: 'media', media: 'image', url: 'https://x/a.jpg', caption: 'תמונה 1 · דנה · B17' }) as any;
+  assert.equal(p.type, 'image');
+  assert.deepEqual(p.image, { link: 'https://x/a.jpg', caption: 'תמונה 1 · דנה · B17' });
 });
 
 test('the search window is a link button (cta_url) with its own address', async () => {

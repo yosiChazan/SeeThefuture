@@ -10,7 +10,7 @@ import { parseVitaly } from './vitaly.ts';
 // `drive`: the Drive folder where the office keeps this manager's reports, opened in a new
 // tab from the report dialog (SPEC decision 89). The parent folder, so it holds every year.
 // `parseDoc`: the report is a Word document (Ofir's, decision 207) rather than a workbook.
-// `chat`: the report arrives in WhatsApp and gets a "קליטת דוח" button there (decision 316). Its value
+// `chat`: the report arrives in WhatsApp and gets a "קליטת דוח" button there (decision 318). Its value
 // is a file name pattern, used only to try this adapter first; whether the file fits is the parse.
 export const ADAPTERS: Record<string, { parse?: (book: Book, fileName: string) => ParseResult; parseDoc?: (doc: Doc, fileName: string) => ParseResult; accept: string; example: string; drive?: string; chat?: RegExp }> = {
   vitaly_rent_xlsx: { parse: parseVitaly, accept: '.xlsx', example: '2026_RENT_JANUARY_PLC.xlsx', drive: 'https://drive.google.com/drive/folders/1w3D_hm45NPDuieEl-HX4XEf9eZZGL1fN', chat: /rent/i },
@@ -20,7 +20,7 @@ export const ADAPTERS: Record<string, { parse?: (book: Book, fileName: string) =
 };
 
 // A workbook from the chat could be either of several reports (Gershon sends his utilities report and
-// Vitaly's rent report in the same chat, decision 316). Tries each adapter, the one whose file name
+// Vitaly's rent report in the same chat, decision 318). Tries each adapter, the one whose file name
 // pattern matches first, and returns the first that reads the file. A report that fits none throws
 // FormatError with every adapter's reason, so nothing is imported from a file in another layout.
 export function pickAdapter(keys: string[], book: Book, fileName: string): { key: string; result: ParseResult } {

@@ -341,7 +341,7 @@ test('Itai leases: rows hidden in the file are past leases, marked as such', () 
   assert.ok(ls.filter((l) => !l.hidden).every((l) => (l.end ?? '') >= '2026-01-01'), 'the visible lease is the current one');
 });
 
-test('a workbook from the chat is read by the report whose format it fits (decision 316)', async () => {
+test('a workbook from the chat is read by the report whose format it fits (decision 318)', async () => {
   const { pickAdapter } = await import('./adapters.ts');
   const keys = ['gershon_utilities_xlsx', 'vitaly_rent_xlsx'];
   const rent = pickAdapter(keys, bookFromJson(fixture('vitaly_2026_01.json')), 'report.xlsx');
