@@ -102,3 +102,15 @@ test('the search window is a link button (cta_url) with its own address', async 
   assert.equal(p.interactive.action.parameters.url, 'https://x/pick?t=abc');
   assert.ok(p.interactive.action.parameters.display_text.length <= 20);
 });
+
+test('a line goes to the others with who wrote, on whom and where; a picture as itself', async () => {
+  const { notice, noticeTemplate } = await import('./bot-logic.ts');
+  assert.deepEqual(notice('דנה', 'אהרון לוי', 'B17', 'הטכנאי בא', null, null), { kind: 'text', text: '*דנה* על *אהרון לוי* · B17\nהטכנאי בא' });
+  assert.deepEqual(notice('דנה', 'אהרון לוי', 'כללי', 'החשבונית', 'image', 'https://x/a.jpg'),
+    { kind: 'media', media: 'image', url: 'https://x/a.jpg', caption: '*דנה* על *אהרון לוי* · כללי\nהחשבונית' });
+  const t = noticeTemplate('team_update', 'he', 'דנה', 'אהרון לוי', 'B17', 'שורה\nשנייה', null) as any;
+  assert.deepEqual(t.params, ['דנה', 'אהרון לוי · B17', 'שורה שנייה']);
+  const p = payload('972500000001', t) as any;
+  assert.equal(p.type, 'template');
+  assert.equal(p.template.components[0].parameters[2].text, 'שורה שנייה');
+});

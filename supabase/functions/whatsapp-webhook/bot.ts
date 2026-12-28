@@ -12,7 +12,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { FLOW_JSON, type Item, apartments, publicKeyPem, recent as recentItems, search } from './flow-logic.ts';
 import {
   type Apartment, type Client, type Outgoing, apartmentTitle, askPeriod, asText, chooseApartment, chooseCity, chooseCityClient, chooseClient,
-  firstMenu, history, HISTORY_MAX, idsOf, isCancel, isHistory, payload, pickLink, saved, splitCode,
+  firstMenu, history, HISTORY_MAX, idsOf, notice, noticeTemplate, isCancel, isHistory, payload, pickLink, saved, splitCode,
 } from './bot-logic.ts';
 
 export type BotCall = { message_id: string; phone: string; reply_id: string | null; received_at: string; sent_at: string };
@@ -39,7 +39,7 @@ export async function runBot(admin: SupabaseClient<any, any, any>, call: BotCall
   const phone = `+${String(call.phone ?? '').replace(/\D/g, '')}`;
   const [{ data: member }, { data: msg }, { data: st0 }] = await Promise.all([
     admin.from('team_bot_members').select('phone, name, user_id, party_id').eq('phone', phone).eq('active', true).maybeSingle(),
-    admin.from('messages').select('id, conversation_id, body, kind, media_path, created_at').eq('id', call.message_id).maybeSingle(),
+    admin.from('messages').select('id, conversation_id, body, kind, media_path, created_at, reply_to').eq('id', call.message_id).maybeSingle(),
     admin.from('team_bot_state').select('*').eq('phone', phone).maybeSingle(),
   ]);
   if (!member || !msg) return;
@@ -52,7 +52,7 @@ export async function runBot(admin: SupabaseClient<any, any, any>, call: BotCall
   }
 }
 
-async function send(admin: SupabaseClient<any, any, any>, member: Member, conversation: string, o: Outgoing, timing: Record<string, string>) {
+async function send(admin: SupabaseClient<any, any, any>, member: Member, conversation: string, o: Outgoing, timing: Record<string, string>): Promise<string | null> {
   if (!sender || Date.now() - sender.at > KEEP_MS) {
     const [{ data: acct }, { data: sec }] = await Promise.all([
       admin.from('whatsapp_account').select('phone_number_id').eq('id', 1).maybeSingle(),
@@ -78,6 +78,7 @@ async function send(admin: SupabaseClient<any, any, any>, member: Member, conver
     }),
     admin.from('conversations').update({ last_message_at: now }).eq('id', conversation),
   ]);
+  return j.messages?.[0]?.id ?? null;
 }
 
 async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: any, replyId: string | null, st0: State | null, timing: Record<string, string>) {
@@ -140,6 +141,7 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
       say(ids.length ? saved(name, property ? apartmentTitle(property) : 'כללי ללקוח', ids.length) : { kind: 'text', text: 'אין הודעה שממתינה לשיוך.' }),
     ]);
     await save({ step: 'idle', pending: [], options: {}, last_party_id: party, last_property_id: property?.property_id ?? null, last_at: new Date().toISOString() });
+    if (ids.length) await notify(admin, ids);
   };
 
   const showClient = async (party: string, name: string) => {
@@ -153,7 +155,7 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     const since = new Date(Date.now() - days * 86400000).toISOString();
     const [list, { data }] = await Promise.all([
       some({ party }),
-      admin.from('team_log').select('created_at, author_name, body, media_kind, media_path, property_id').eq('party_id', party).gte('created_at', since).order('created_at').limit(200),
+      admin.from('team_log').select('id, created_at, author_name, body, media_kind, media_path, property_id').eq('party_id', party).gte('created_at', since).order('created_at').limit(200),
     ]);
     const labels = new Map(list.map((a) => [a.property_id, a]));
     const lines = (data ?? []).filter((l: any) => !l.property_id || labels.has(l.property_id))
@@ -164,8 +166,15 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
       const { data: signed } = await admin.storage.from('whatsapp').createSignedUrl(l.media_path, 3600);
       l.media_url = signed?.signedUrl ?? null;
     }));
-    for (const o of history(name, days, lines, `${APP()}/messages?tab=team&client=${party}`)) {
-      await say(o).catch((e) => console.error('team-bot history', (e as Error).message));
+    const outs = history(name, days, lines, `${APP()}/messages?tab=team&client=${party}`);
+    // After the heading, one message per line; a recording is followed by its heading as text.
+    let j = -1;
+    for (const [k, o] of outs.entries()) {
+      const prev = outs[k - 1];
+      if (k > 0 && !(prev?.kind === 'media' && prev.media === 'audio')) j++;
+      const wamid = await say(o).catch((e) => { console.error('team-bot history', (e as Error).message); return null; });
+      const l: any = j >= 0 ? shown[j] : null;
+      if (wamid && l?.id) await admin.from('team_bot_notices').insert({ wa_message_id: wamid, log_id: l.id, phone: member.phone });
     }
     await save({ step: 'idle', options: {}, last_party_id: party, last_at: new Date().toISOString() });
   };
@@ -216,6 +225,23 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
 
   const text = String(msg.body ?? '').trim();
   const isText = msg.kind === 'text';
+
+  // A swipe-reply to a line the bot brought (decision 318): saved on the same client and apartment,
+  // and sent to everyone, like a reply in the client's group.
+  if (msg.reply_to) {
+    const { data: n } = await admin.from('team_bot_notices').select('log_id').eq('wa_message_id', msg.reply_to).eq('phone', member.phone).maybeSingle();
+    const { data: orig } = n ? await admin.from('team_log').select('id, party_id, property_id, country_code').eq('id', n.log_id).maybeSingle() : { data: null };
+    if (orig?.party_id && (await all()).some((a) => a.party_id === orig.party_id)) {
+      const { data: line, error } = await admin.from('team_log').insert({
+        source: 'whatsapp', author_user_id: member.user_id, author_phone: member.phone, author_name: member.name,
+        body: text || (msg.media_path ? null : `[${msg.kind}]`), media_path: msg.media_path ?? null, media_kind: isText ? null : msg.kind, message_id: msg.id,
+        party_id: orig.party_id, property_id: orig.property_id, country_code: orig.country_code, assigned_at: new Date().toISOString(), reply_to: orig.id,
+      }).select('id').single();
+      if (error) throw error;
+      const sent = await notify(admin, [line.id]);
+      return say({ kind: 'text', text: sent ? `נשלח ל-${sent === 1 ? 'אדם אחד' : `${sent} אנשים`} ונשמר.` : 'נשמר. אין עוד מישהו שמקבל הודעות על הלקוח הזה.' });
+    }
+  }
 
   if (isText && isCancel(text)) { await save({ step: 'idle', options: {}, pending: [] }); return say({ kind: 'text', text: 'בוטל. מה שנכתב נשאר בהודעות הצוות, ממתין לשיוך.' }); }
 
@@ -311,6 +337,7 @@ export async function pickPost(admin: SupabaseClient<any, any, any>, token: stri
   const confirm = (async () => {
     const { data: conv } = await admin.from('conversations').select('id').eq('wa_phone', member.phone).maybeSingle();
     if (conv) await send(admin, member, conv.id, saved(mine[0].party_name, where, ids.length), {});
+    await notify(admin, ids);
   })().catch((e) => console.error('team-bot pick', (e as Error).message));
   if (later) later(confirm); else await confirm;
   return { status: 200, body: { ok: true, count: ids.length, client: mine[0].party_name, where } };
@@ -426,4 +453,49 @@ export async function flowSetup(admin: SupabaseClient<any, any, any>, endpoint: 
   if (opts.publish) out.publish = await call(`${flowId}/publish`, { method: 'POST' });
   out.flow_id = flowId;
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// The client's "group" (decision 318): each line goes to every member who may see the client,
+// except the writer. Inside WhatsApp's 24 hours as a plain message (a picture as itself); outside
+// them only through the approved template TEAM_NOTICE_TEMPLATE, if there is one (else the line
+// waits in the system). Returns how many got it.
+// ---------------------------------------------------------------------------
+const DAY_MS = 24 * 3600 * 1000;
+export async function notify(admin: SupabaseClient<any, any, any>, ids: string[]): Promise<number> {
+  if (!ids.length) return 0;
+  const { data: lines } = await admin.from('team_log').select('id, author_name, author_phone, body, media_kind, media_path, party_id, property_id')
+    .in('id', ids).not('party_id', 'is', null).order('created_at');
+  let count = 0;
+  const reached = new Set<string>();
+  for (const l of (lines ?? []) as any[]) {
+    const [{ data: who }, { data: party }, { data: prop }, signed] = await Promise.all([
+      admin.rpc('team_bot_audience', { p_party: l.party_id, p_property: l.property_id }),
+      admin.from('parties').select('display_name').eq('id', l.party_id).maybeSingle(),
+      l.property_id ? admin.from('properties').select('short_code').eq('id', l.property_id).maybeSingle() : Promise.resolve({ data: null }),
+      l.media_path ? admin.storage.from('whatsapp').createSignedUrl(l.media_path, 6 * 3600) : Promise.resolve({ data: null }),
+    ]);
+    let place = 'כללי';
+    if (l.property_id) place = (prop as any)?.short_code ?? ((await admin.rpc('team_bot_label', { p_property: l.property_id })).data as string | null) ?? 'דירה';
+    const client = (party as any)?.display_name ?? 'הלקוח';
+    for (const m of ((who ?? []) as Member[]).filter((x) => x.phone !== l.author_phone)) {
+      try {
+        const { data: conv } = await admin.from('conversations').select('id').eq('wa_phone', m.phone).maybeSingle();
+        if (!conv) continue;
+        const { data: last } = await admin.from('messages').select('created_at').eq('conversation_id', conv.id).eq('direction', 'in')
+          .order('created_at', { ascending: false }).limit(1).maybeSingle();
+        const open = !!last && Date.now() - Date.parse(last.created_at) < DAY_MS - 5 * 60 * 1000;
+        const o = open ? notice(l.author_name, client, place, l.body, l.media_kind, (signed as any)?.data?.signedUrl ?? null)
+          : env('TEAM_NOTICE_TEMPLATE') ? noticeTemplate(env('TEAM_NOTICE_TEMPLATE'), env('TEAM_NOTICE_LANG') || 'he', l.author_name, client, place, l.body, l.media_kind) : null;
+        if (!o) continue;
+        const wamid = await send(admin, m, conv.id, o, {});
+        if (wamid) await admin.from('team_bot_notices').insert({ wa_message_id: wamid, log_id: l.id, phone: m.phone });
+        reached.add(m.phone);
+      } catch (e) {
+        console.error('team-bot notify', (e as Error).message);
+      }
+    }
+    count = reached.size;
+  }
+  return count;
 }

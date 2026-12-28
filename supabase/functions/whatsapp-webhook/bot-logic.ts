@@ -9,6 +9,7 @@ export type Outgoing =
   | { kind: 'buttons'; text: string; buttons: Button[] }
   | { kind: 'list'; text: string; button: string; rows: Row[] }
   | { kind: 'link'; text: string; button: string; url: string }
+  | { kind: 'template'; name: string; lang: string; params: string[]; text: string }
   | { kind: 'media'; media: 'image' | 'video' | 'audio' | 'document'; url: string; caption: string }
   | { kind: 'flow'; text: string; button: string; flow_id: string; token: string; mode: 'draft' | 'published'; data: Record<string, string> };
 
@@ -155,10 +156,30 @@ export function history(clientName: string, days: number, lines: HistoryLine[], 
   return out;
 }
 
+// A line, to everyone else who may see the client (decision 318): who wrote, on whom, where, and
+// the words. A picture or file goes as itself, with this as its caption. Outside WhatsApp's 24 hours
+// only an approved template may go: its three values hold the same, on one line each.
+export function notice(author: string, client: string, place: string, body: string | null, mediaKind: string | null, mediaUrl: string | null): Outgoing {
+  const top = `*${author}* על *${client}* · ${place}`;
+  const words = (body ?? '').trim();
+  if (mediaKind && mediaUrl) {
+    const media = (['image', 'video', 'audio'].includes(mediaKind) ? mediaKind : 'document') as 'image' | 'video' | 'audio' | 'document';
+    return { kind: 'media', media, url: mediaUrl, caption: cut(words ? `${top}\n${words}` : top, 1024) };
+  }
+  const mark = mediaKind ? ` [${mediaName(mediaKind)}, במערכת]` : '';
+  return { kind: 'text', text: cut(`${top}\n${words}${mark}`, 4096) };
+}
+const flat = (s: string, n: number) => cut(s.replace(/[\r\n\t]+/g, ' ').replace(/ {4,}/g, '   ').trim() || '-', n);
+export function noticeTemplate(name: string, lang: string, author: string, client: string, place: string, body: string | null, mediaKind: string | null): Outgoing {
+  const words = (body ?? '').trim() || (mediaKind ? `[${mediaName(mediaKind)}]` : '');
+  return { kind: 'template', name, lang, params: [flat(author, 60), flat(`${client} · ${place}`, 120), flat(words, 900)], text: `${author} על ${client} · ${place}\n${words}` };
+}
+
 // The WhatsApp API body of a message.
 export function payload(to: string, o: Outgoing): Record<string, unknown> {
   const base = { messaging_product: 'whatsapp', recipient_type: 'individual', to };
   if (o.kind === 'text') return { ...base, type: 'text', text: { body: o.text, preview_url: false } };
+  if (o.kind === 'template') return { ...base, type: 'template', template: { name: o.name, language: { code: o.lang }, components: [{ type: 'body', parameters: o.params.map((t) => ({ type: 'text', text: t })) }] } };
   if (o.kind === 'media') return { ...base, type: o.media, [o.media]: o.media === 'audio' ? { link: o.url } : { link: o.url, caption: o.caption } };
   if (o.kind === 'flow') return { ...base, type: 'interactive', interactive: { type: 'flow', body: { text: o.text }, action: { name: 'flow', parameters: {
     flow_message_version: '3', flow_token: o.token, flow_id: o.flow_id, flow_cta: cut(o.button, 30), flow_action: 'navigate', mode: o.mode,
@@ -175,6 +196,7 @@ export function asText(o: Outgoing): string {
   if (o.kind === 'link') return `${o.text}\n🔗 ${o.button}`;
   if (o.kind === 'flow') return `${o.text}\n📋 ${o.button}`;
   if (o.kind === 'media') return `[${mediaName(o.media)}] ${o.caption}`;
+  if (o.kind === 'template') return o.text;
   const opts = o.kind === 'buttons' ? o.buttons.map((b) => b.title) : o.rows.map((r) => r.title);
   return `${o.text}\n${opts.map((t) => `▫️ ${t}`).join('\n')}`;
 }
