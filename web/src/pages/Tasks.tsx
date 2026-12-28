@@ -415,6 +415,7 @@ const FREQ = [{ value: 'daily', label: 'יומית' }, { value: 'weekly', label:
 const today = () => dayjs().format('YYYY-MM-DD');
 function SeriesForm({ dir, series, onClose }: { dir: Directory; series?: Series; onClose: () => void }) {
   const qc = useQueryClient();
+  const access = useAccess();
   const [v, setV] = useState({
     subject: series?.subject ?? '', body: series?.body ?? '', priority: (series?.priority ?? 'medium') as Priority,
     category: series?.category_id ?? null as string | null, trigger: series?.trigger_id ?? null as string | null,
@@ -425,7 +426,6 @@ function SeriesForm({ dir, series, onClose }: { dir: Directory; series?: Series;
     start_on: series?.start_on ?? today(), end_on: series?.end_on ?? null as string | null, lead_days: series?.lead_days ?? 0,
     mail: series?.mail ?? false, mail_assignees: series?.mail_assignees ?? true, mail_hour: series?.mail_hour ?? 8,
     mail_people: [...(series?.mail_users ?? []).map((u) => `u:${u}`), ...(series?.mail_parties ?? []).map((p) => `p:${p}`)],
-    mail_subject: series?.mail_subject ?? '', mail_body: series?.mail_body ?? '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -435,6 +435,8 @@ function SeriesForm({ dir, series, onClose }: { dir: Directory; series?: Series;
   const dateKey = (m: number, d: number) => `${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   const daysOk = v.frequency === 'monthly' ? v.month_days.length > 0 || v.last_day : v.frequency === 'yearly' ? v.year_dates.length > 0 : true;
   const mailOk = !v.mail || v.mail_assignees || v.mail_people.length > 0;
+  const preview = taskMail({ id: '…', subject: v.subject || '…', body: v.body, priority: v.priority, trigger: dir.trigLabel(v.trigger) },
+    'שם המקבל', series ? dir.nameOf({ user_id: series.created_by, party_id: null }) : access.displayName, window.location.origin);
   const next = nextOccurrence(rule, series?.last_spawned ? dayjs(series.last_spawned).add(1, 'day').format('YYYY-MM-DD') : v.start_on);
   async function save() {
     setBusy(true); setError(null);
@@ -447,7 +449,6 @@ function SeriesForm({ dir, series, onClose }: { dir: Directory; series?: Series;
       mail: v.mail, mail_assignees: v.mail_assignees, mail_hour: v.mail_hour,
       mail_users: v.mail_people.filter((x) => x.startsWith('u:')).map((x) => x.slice(2)),
       mail_parties: v.mail_people.filter((x) => x.startsWith('p:')).map((x) => x.slice(2)),
-      mail_subject: v.mail_subject.trim() || null, mail_body: v.mail_body.trim() || null,
     };
     const r = series ? await supabase.from('office_task_series').update(row).eq('id', series.id) : await supabase.from('office_task_series').insert(row);
     if (r.error) { setBusy(false); setError(r.error.message); return; }
@@ -518,12 +519,11 @@ function SeriesForm({ dir, series, onClose }: { dir: Directory; series?: Series;
               </Group>
               <MultiSelect label="וגם אל" placeholder="עובד, לקוח או איש קשר שיש לו מייל במערכת" searchable clearable data={dir.mailOptions} value={v.mail_people}
                 onChange={(x) => setV({ ...v, mail_people: x })} nothingFoundMessage="לא נמצא" limit={60} />
-              <TextInput label="נושא המייל" placeholder={`משימה: ${v.subject || '…'}`} value={v.mail_subject} onChange={(e) => setV({ ...v, mail_subject: e.currentTarget.value })} />
-              <Textarea label="תוכן המייל" placeholder="ריק: תוכן המשימה" autosize minRows={2} value={v.mail_body} onChange={(e) => setV({ ...v, mail_body: e.currentTarget.value })} />
-              <Text size="xs" c="dimmed">
-                המייל יוצא מכתובת המערכת ביום שהמשימה נפתחת{v.lead_days ? ` (${v.lead_days} ימים לפני המועד)` : ''}, בשעה שנבחרה (שעון ישראל), רק לכתובות שרשומות במערכת.
-                עובדים ולקוחות עם כניסה מקבלים גם קישור למשימה. מי שאין לו מייל במערכת לא יקבל.
-              </Text>
+              <Text size="xs" c="dimmed">המייל כמו בשליחת משימה רגילה: לכל אחד בשמו, עם עדיפות, תוכן המשימה וקישור אליה. יוצא מכתובת המערכת ביום שהמשימה נפתחת{v.lead_days ? ` (${v.lead_days} ימים לפני המועד)` : ''}, בשעה שנבחרה (שעון ישראל), רק למי שיש לו מייל במערכת.</Text>
+              <Paper bg="gray.0" p="xs" style={{ whiteSpace: 'pre-wrap', fontSize: 13 }}>
+                <Text size="xs" fw={600}>{preview.subject}</Text>
+                <Text size="xs">{preview.body}</Text>
+              </Paper>
               {!mailOk && <Text size="xs" c="red">צריך לבחור למי לשלוח.</Text>}
             </>}
           </Stack>
