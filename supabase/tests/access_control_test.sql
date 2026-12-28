@@ -2126,4 +2126,23 @@ exception when insufficient_privilege then raise notice 'ok - the bot''s notices
 end $$;
 reset role;
 
+-- The apartment's conversation and its import from a WhatsApp export (decision 322)
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+insert into app.team_log (source, import_key, imported_by, author_name, body, created_at, party_id, property_id, country_code, assigned_at)
+  values ('import', 'wa:test1', '00000000-0000-0000-0000-00000000000c', 'Vitaly', 'הדוד הוחלף', '2025-03-01 10:00+02', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'UA', now())
+  on conflict (import_key) do nothing;
+insert into app.team_log (source, import_key, imported_by, author_name, body, created_at, party_id, property_id, country_code, assigned_at)
+  values ('import', 'wa:test1', '00000000-0000-0000-0000-00000000000c', 'Vitaly', 'הדוד הוחלף', '2025-03-01 10:00+02', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'UA', now())
+  on conflict (import_key) do nothing;
+select pg_temp.check((select count(*) from app.team_log where import_key = 'wa:test1') = 1, 'an editor imports a group''s message to an apartment, once');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+do $$ begin
+  insert into app.team_log (source, import_key, imported_by, author_name, body, party_id, property_id, country_code, assigned_at)
+    values ('import', 'wa:test2', '00000000-0000-0000-0000-00000000000b', 'x', 'y', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'UA', now());
+  raise exception 'FAILED: imported into another country';
+exception when insufficient_privilege then raise notice 'ok - an import goes only to apartments of the user''s countries';
+end $$;
+reset role;
+
 \echo ALL TESTS PASSED

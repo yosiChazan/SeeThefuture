@@ -8,6 +8,7 @@ import { notifications } from '@mantine/notifications';
 import { must, supabase } from '../lib/supabase';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DeleteRecord } from '../components/DeleteRecord';
+import { PropertyChat } from '../components/PropertyChat';
 import { OwnershipChange, PropertyEdit } from '../components/PropertyEdit';
 import { renovatedLabel } from '../components/PropertyAge';
 import { RedDotBadge, redDotLabel } from '../components/RedDot';
@@ -101,6 +102,7 @@ export function PropertyCard() {
               <Tabs.Tab value="purchase">רכישה</Tabs.Tab>
               <Tabs.Tab value="entries">תנועות</Tabs.Tab>
               <Tabs.Tab value="documents">מסמכים</Tabs.Tab>
+              <Tabs.Tab value="chat">שיחה</Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="general"><Stack>
               <Paper withBorder p="md">
@@ -182,6 +184,9 @@ export function PropertyCard() {
             </Tabs.Panel>
             <Tabs.Panel value="documents">
               <PropertyFiles propertyId={p.id} country={p.country_code} />
+            </Tabs.Panel>
+            <Tabs.Panel value="chat">
+              <PropertyChat propertyId={p.id} country={p.country_code} ownerId={ownerships.find((o) => !o.valid_to)?.party.id ?? null} />
             </Tabs.Panel>
           </Tabs>
         </Stack>
