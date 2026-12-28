@@ -8,7 +8,7 @@ import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { useStaff } from '../components/ManualTopics';
 import { waLink } from '../components/Phone';
 import { useClients, useContacts } from '../lib/queries';
-import { createBatch, readReport, useSources, type Source } from '../lib/intake';
+import { createBatch, readReport, readReportAny, useSources, type Source } from '../lib/intake';
 import { ADAPTERS } from '../intake/adapters';
 import { useAccess } from '../lib/access';
 import { WaSaveDoc, type WaFile } from '../components/WaSaveDoc';
@@ -279,15 +279,24 @@ function Inbox() {
   const [saving, setSaving] = useState<WaFile | null>(null);
   // A manager's report sent in the chat (decision 207): read into the intake straight from the message.
   // Offered on a file of the kind the manager's source reads, in the chat of the source's holder, named
-  // like his reports ("… ניהול דירה.docx", "… Apt 31 …").
+  // like his reports ("… ניהול דירה.docx", "… Apt 31 …"). Workbooks (decision 318): in the chat of the
+  // holder of any source marked `chat` (Gershon sends his report and Vitaly's), every such source is a
+  // candidate, and the one whose format the file fits reads it.
   const sources = useSources();
-  const reportSource = (m: Message): Source | null => {
+  const reportSources = (m: Message): Source[] => {
     const name = m.file_name ?? '';
-    if (!current || !/\.docx$/i.test(name) || !/ניהול (דירה|חשבונות)|\b(ap|apt)\.?\s*\d+/i.test(name)) return null;
-    const docx = (sources.data ?? []).filter((s) => ADAPTERS[s.adapter]?.accept.includes('.docx'));
+    if (!current) return [];
     // The company's own chat ("(אתה)"): reports forwarded to it are read like the manager's.
     const self = !!account.data?.display_phone && digitsOf(current.wa_phone) === digitsOf(account.data.display_phone);
-    return docx.find((s) => s.holder_party_id && s.holder_party_id === current.client_party_id) ?? (self ? docx[0] ?? null : null);
+    const all = (sources.data ?? []).filter((s) => s.active);
+    if (/\.xlsx$/i.test(name)) {
+      const xs = all.filter((s) => ADAPTERS[s.adapter]?.chat);
+      return self || xs.some((s) => s.holder_party_id && s.holder_party_id === current.client_party_id) ? xs : [];
+    }
+    if (!/\.docx$/i.test(name) || !/ניהול (דירה|חשבונות)|\b(ap|apt)\.?\s*\d+/i.test(name)) return [];
+    const docx = all.filter((s) => ADAPTERS[s.adapter]?.accept.includes('.docx'));
+    const s = docx.find((x) => x.holder_party_id && x.holder_party_id === current.client_party_id) ?? (self ? docx[0] : undefined);
+    return s ? [s] : [];
   };
   const [reading, setReading] = useState<string | null>(null);
   // Yarach's transfer screenshots (decision 223): from his chat (or forwarded to the company's own
@@ -310,14 +319,15 @@ function Inbox() {
       setYarachIntake({ source, file: new File([data], name, { type: data.type }), on: dayjs(m.created_at).format('YYYY-MM-DD') });
     } catch (e) { notifications.show({ color: 'red', title: 'פתיחת הקובץ נכשלה', message: (e as Error).message }); } finally { setReading(null); }
   }
-  async function intake(m: Message, source: Source) {
+  async function intake(m: Message, candidates: Source[]) {
     setReading(m.id);
     try {
       const { data, error } = await supabase.storage.from('whatsapp').download(m.media_path!);
       if (error || !data) throw new Error(error?.message ?? 'הקובץ לא נמצא');
       const file = new File([data], m.file_name ?? 'report.docx', { type: data.type });
-      const result = await readReport(source, file);
+      const { source, result } = candidates.length > 1 ? await readReportAny(candidates, file) : { source: candidates[0], result: await readReport(candidates[0], file) };
       const id = await createBatch(source, file, result);
+      notifications.show({ color: 'teal', title: 'הדוח נקלט לבדיקה', message: source.name });
       navigate(`/intake/${id}`);
     } catch (e) { notifications.show({ color: 'red', title: 'קליטת הדוח נכשלה', message: (e as Error).message }); } finally { setReading(null); }
   }
@@ -523,7 +533,7 @@ function Inbox() {
                               <Group gap={4} mt={4}>{saved.data?.has(m.id)
                                 ? <Badge size="xs" variant="light" color="teal" leftSection={<IconCheck size={10} />} style={{ cursor: 'pointer' }} onClick={() => setSaving(m as WaFile)}>נשמר במערכת</Badge>
                                 : <Button size="compact-xs" variant="light" leftSection={<IconFileText size={12} />} onClick={() => setSaving(m as WaFile)}>שמירה במערכת</Button>}
-                                {reportSource(m) && <Button size="compact-xs" variant="light" color="grape" loading={reading === m.id} onClick={() => intake(m, reportSource(m)!)}>קליטת דוח</Button>}
+                                {reportSources(m).length > 0 && <Button size="compact-xs" variant="light" color="grape" loading={reading === m.id} onClick={() => intake(m, reportSources(m))}>קליטת דוח</Button>}
                                 {yarachSource(m) && <Button size="compact-xs" variant="light" color="grape" loading={reading === m.id} onClick={() => intakeYarach(m, yarachSource(m)!)}>קליטת דוח ירח</Button>}</Group>)}
                             {m.kind === 'contacts' && m.body ? <SharedContacts body={m.body} known={(e) => partyByPhone(e)?.display_name ?? null}
                                 onChat={openChat} onAdd={(name, phone) => setAddingContact({ name, phone })} />
