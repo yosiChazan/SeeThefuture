@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthGate } from './auth/AuthGate';
 import { Layout } from './components/Layout';
 import { ClientCard } from './pages/ClientCard';
@@ -9,7 +9,6 @@ import { Stats } from './pages/Stats';
 import { CashBoxes } from './pages/CashBoxes';
 import { Tasks } from './pages/Tasks';
 import { Messages } from './pages/Messages';
-import { TeamLog } from './pages/TeamLog';
 import { DriveZipImport } from './pages/DriveZipImport';
 import { FolderImport } from './pages/FolderImport';
 import { DocInbox } from './pages/DocInbox';
@@ -28,6 +27,13 @@ import { Privacy } from './pages/Privacy';
 import { Pick } from './pages/Pick';
 import { Agenda, AgendaMini } from './pages/Agenda';
 import { TeamCalendar } from './pages/TeamCalendar';
+
+// The old address of the team's messages (links the bot sent): now a tab of Messages (decision 315).
+function TeamLogRedirect() {
+  const q = new URLSearchParams(useLocation().search);
+  q.set('tab', 'team');
+  return <Navigate to={`/messages?${q}`} replace />;
+}
 
 export function App() {
   // The privacy policy is public (decision 180): Meta's reviewers open it without signing in.
@@ -58,7 +64,7 @@ export function App() {
             <Route path="cash" element={<CashBoxes />} />
             <Route path="tasks" element={<Tasks />} />
             <Route path="messages" element={<Messages />} />
-            <Route path="team-log" element={<TeamLog />} />
+            <Route path="team-log" element={<TeamLogRedirect />} />
             <Route path="documents-zip" element={<DriveZipImport />} />
             <Route path="folders-import" element={<FolderImport />} />
             <Route path="doc-inbox" element={<DocInbox />} />

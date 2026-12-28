@@ -164,7 +164,7 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
       const { data: signed } = await admin.storage.from('whatsapp').createSignedUrl(l.media_path, 3600);
       l.media_url = signed?.signedUrl ?? null;
     }));
-    for (const o of history(name, days, lines, `${APP()}/team-log?client=${party}`)) {
+    for (const o of history(name, days, lines, `${APP()}/messages?tab=team&client=${party}`)) {
       await say(o).catch((e) => console.error('team-bot history', (e as Error).message));
     }
     await save({ step: 'idle', options: {}, last_party_id: party, last_at: new Date().toISOString() });
