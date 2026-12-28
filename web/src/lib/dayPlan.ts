@@ -12,12 +12,14 @@ export interface DayPlan { blocks: PlanBlock[]; unplaced: AgendaItem[] }
 
 const MIN = 60_000;
 const STEP = 5 * MIN;
-/** No piece of planned work shorter than this (a gap of 10 minutes stays free). */
-export const MIN_PIECE = 15;
+/** No piece of planned work shorter than this. */
+export const MIN_PIECE = 5;
 
-/** Minutes still to do on a line: its estimate (or the average) less what was already worked. */
-export function remainingMinutes(i: AgendaItem, avg: number): number {
-  const left = (i.estimate_minutes ?? avg) - (i.worked_minutes ?? 0);
+/** Minutes the plan gives a line: what is left of the length the person gave it, or `perLine`
+ *  (5 minutes, or the person's own average once 25 lines were measured: planMinutes). */
+export function remainingMinutes(i: AgendaItem, perLine = 5): number {
+  if (!i.estimate_minutes) return Math.max(MIN_PIECE, Math.round(perLine / 5) * 5);
+  const left = i.estimate_minutes - (i.worked_minutes ?? 0);
   return Math.max(MIN_PIECE, Math.ceil(left / 5) * 5);
 }
 
@@ -25,7 +27,7 @@ export function remainingMinutes(i: AgendaItem, avg: number): number {
  * Plan the open lines into the working windows (one per day, in order), around what is busy (the
  * team events the person is in). Calendar lines are the events themselves and are not planned.
  */
-export function planDays(items: AgendaItem[], busy: Busy[], windows: Busy[], now: Date, avg: number): DayPlan {
+export function planDays(items: AgendaItem[], busy: Busy[], windows: Busy[], now: Date, avg: number, perLine = 5): DayPlan {
   const open = items.filter((i) => !i.done_at && i.source_kind !== 'calendar');
   const blocks: PlanBlock[] = [];
   const taken: Busy[] = [...busy];
@@ -38,7 +40,7 @@ export function planDays(items: AgendaItem[], busy: Busy[], windows: Busy[], now
       blocks.push(b); taken.push(b);
     } else if (i.planned_at) {
       const start = new Date(i.planned_at);
-      const b = { item: i, start, end: new Date(start.getTime() + remainingMinutes(i, avg) * MIN), kind: 'pinned' as const };
+      const b = { item: i, start, end: new Date(start.getTime() + remainingMinutes(i, perLine) * MIN), kind: 'pinned' as const };
       blocks.push(b); taken.push(b);
     }
   }
@@ -64,7 +66,7 @@ export function planDays(items: AgendaItem[], busy: Busy[], windows: Busy[], now
   const unplaced: AgendaItem[] = [];
   let g = 0;
   for (const i of rest) {
-    let need = remainingMinutes(i, avg) * MIN;
+    let need = remainingMinutes(i, perLine) * MIN;
     const pieces: PlanBlock[] = [];
     while (need > 0 && g < free.length) {
       const gap = free[g];

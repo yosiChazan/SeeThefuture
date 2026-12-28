@@ -55,6 +55,17 @@ export function averageMinutes(items: AgendaItem[]): { minutes: number; basis: '
   return { minutes: DEFAULT_MINUTES, basis: 'default', count: 0 };
 }
 
+/** Lines measured before the day plan trusts the average (decision 315). */
+export const PLAN_MIN_MEASURED = 25;
+/** Minutes per line for the day plan (decision 315): 5, until at least 25 of the person's lines were
+ *  measured (started and checked off); then their own average, so the plan learns whether they work
+ *  faster or slower. */
+export function planMinutes(items: AgendaItem[]): { minutes: number; measured: number } {
+  const a = averageMinutes(items);
+  const measured = a.basis === 'history' ? a.count : 0;
+  return { minutes: measured >= PLAN_MIN_MEASURED ? a.minutes : 5, measured };
+}
+
 /** Minutes worked on a line so far: the stretches before (continued later) and the one running now. */
 export function workedMinutes(i: AgendaItem, now: Date): number {
   const running = i.started_at ? Math.max(0, (now.getTime() - Date.parse(i.started_at)) / MIN) : 0;

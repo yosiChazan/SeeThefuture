@@ -9,7 +9,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAgenda } from '../components/Agenda';
 import { useMe } from '../components/ManualTopics';
 import { useAccess } from '../lib/access';
-import { averageMinutes, type AgendaItem } from '../lib/agenda';
+import { averageMinutes, planMinutes, type AgendaItem } from '../lib/agenda';
 import { useCalendarToAgenda, useEvents, useStaff, useWorkHours } from '../lib/calendarData';
 import { notToday, planDays, type PlanBlock } from '../lib/dayPlan';
 import { commonWindow, dayOffNote, DEFAULT_WEEK, workWindow, windowText, type WorkDay, type WorkHour } from '../lib/workHours';
@@ -66,7 +66,7 @@ export function TeamCalendar() {
       const w = workWindow(me, d, week_, days_);
       if (w) windows.push(w);
     }
-    const p = planDays(agenda.data, busy, windows, now, averageMinutes(agenda.data).minutes);
+    const p = planDays(agenda.data, busy, windows, now, averageMinutes(agenda.data).minutes, planMinutes(agenda.data).minutes);
     return { ...p, notToday: notToday(p, agenda.data, now) };
   }, [planOn, agenda.data, allOccs, me, week, weekEnd.getTime(), week_, days_]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -186,11 +186,19 @@ export function TeamCalendar() {
                 const y = (t: number) => Math.min(HOUR_PX * (LAST_HOUR - FIRST_HOUR), Math.max(0, (t - dayStart) / 3600000 * HOUR_PX));
                 const w = focus ? workWindow(focus, d, week_, days_) : null;
                 const mine = (plan?.blocks ?? []).filter((b) => b.start.toDateString() === d.toDateString());
-                // The plan's blocks are laid out with the events, as pretend events.
-                const planOccs: Occurrence[] = mine.map((b) => ({ start: b.start, end: b.end, day: dayKey(d),
-                  event: { id: `plan:${b.item.id}:${b.start.getTime()}`, title: b.item.title, details: null, kind: 'other', location: null, starts_at: b.start.toISOString(), ends_at: b.end.toISOString(),
-                    all_day: false, repeat: 'none', repeat_until: null, created_by: me, people: [me], skips: [] } }));
-                const blockOf = new Map(mine.map((b, i) => [planOccs[i].event.id, b]));
+                // The plan's blocks are laid out with the events, as pretend events. Back-to-back short
+                // lines (5 minutes each, decision 315) share one box, one row per line.
+                const groups: PlanBlock[][] = [];
+                for (const b of mine) {
+                  const last = groups.at(-1);
+                  if (last && b.kind !== 'fixed' && last[0].kind !== 'fixed' && b.start.getTime() <= last.at(-1)!.end.getTime()
+                    && last.at(-1)!.end.getTime() - last[0].start.getTime() < 45 * 60000) last.push(b);
+                  else groups.push([b]);
+                }
+                const planOccs: Occurrence[] = groups.map((g) => ({ start: g[0].start, end: g.at(-1)!.end, day: dayKey(d),
+                  event: { id: `plan:${g[0].item.id}:${g[0].start.getTime()}`, title: g.length > 1 ? `${g.length} משימות` : g[0].item.title, details: null, kind: 'other', location: null,
+                    starts_at: g[0].start.toISOString(), ends_at: g.at(-1)!.end.toISOString(), all_day: false, repeat: 'none', repeat_until: null, created_by: me, people: [me], skips: [] } }));
+                const blockOf = new Map(groups.map((g, i) => [planOccs[i].event.id, g]));
                 return (
                   <Box key={dayKey(d)} pos="relative" h={HOUR_PX * (LAST_HOUR - FIRST_HOUR)}
                     style={{ borderInlineStart: '1px solid var(--mantine-color-gray-3)', background: dayKey(d) === today ? 'var(--mantine-color-blue-0)' : undefined,
@@ -215,18 +223,27 @@ export function TeamCalendar() {
                       const bottom = y(occ.end.getTime());
                       const box = { position: 'absolute' as const, top, height: Math.max(18, bottom - top - 2), insetInlineStart: `calc(${(col / cols) * 100}% + 2px)`, width: `calc(${100 / cols}% - 4px)`,
                         borderRadius: 4, padding: '1px 4px', overflow: 'hidden', cursor: 'pointer' };
-                      const b = blockOf.get(occ.event.id);
-                      if (b) return (
-                        <Tooltip key={occ.event.id} label={`מסדר היום שלך${b.kind === 'pinned' ? ' (נעוץ לשעה הזו)' : b.kind === 'fixed' ? ' (שעה קבועה)' : ''}. גרירה לשעה אחרת נועצת אותה שם.`} openDelay={400}>
-                          <Box draggable onClick={() => navigate('/agenda')}
-                            onDragStart={(ev) => ev.dataTransfer.setData('text/agenda', JSON.stringify({ id: b.item.id, kind: b.kind,
-                              offset: ev.clientY - (ev.currentTarget as HTMLElement).getBoundingClientRect().top }))}
-                            style={{ ...box, background: 'var(--mantine-color-violet-0)', border: '1px dashed var(--mantine-color-violet-4)', cursor: 'grab' }}>
-                            <Text size="xs" lh={1.25} c="violet.9" truncate>{b.kind === 'pinned' ? '📌 ' : ''}{occ.event.title}</Text>
-                            {bottom - top >= 36 && <Text size="xs" c="dimmed" lh={1.2} truncate>{timeRange(occ.start, occ.end)} · מסדר היום</Text>}
-                          </Box>
-                        </Tooltip>
-                      );
+                      const g = blockOf.get(occ.event.id);
+                      if (g) {
+                        // One row per line; each row is dragged on its own.
+                        const drag = (b: PlanBlock) => (ev: React.DragEvent) => ev.dataTransfer.setData('text/agenda', JSON.stringify({ id: b.item.id, kind: b.kind,
+                          offset: ev.clientY - (ev.currentTarget as HTMLElement).getBoundingClientRect().top }));
+                        const label = (b: PlanBlock) => `${hhmm(b.start)} ${b.kind === 'pinned' ? '📌 ' : ''}${b.item.title}`;
+                        return (
+                          <Tooltip key={occ.event.id} multiline maw={320} openDelay={400}
+                            label={<>{g.map((b) => <div key={b.item.id + b.start.getTime()}>{label(b)}</div>)}<div style={{ opacity: 0.7, marginTop: 4 }}>מסדר היום שלך. גרירה לשעה אחרת נועצת את המשימה שם.</div></>}>
+                            <Box onClick={() => navigate('/agenda')}
+                              style={{ ...box, height: Math.max(18, bottom - top - 2, Math.min(g.length, 4) * 15), zIndex: 1,
+                                background: 'var(--mantine-color-violet-0)', border: '1px dashed var(--mantine-color-violet-4)' }}>
+                              {g.map((b) => (
+                                <Text key={b.item.id + b.start.getTime()} draggable onDragStart={drag(b)} size="xs" lh="15px" c="violet.9" truncate style={{ cursor: 'grab' }}>
+                                  {g.length > 1 ? label(b) : `${b.kind === 'pinned' ? '📌 ' : ''}${b.item.title}`}</Text>
+                              ))}
+                              {g.length === 1 && bottom - top >= 36 && <Text size="xs" c="dimmed" lh={1.2} truncate>{timeRange(occ.start, occ.end)} · מסדר היום</Text>}
+                            </Box>
+                          </Tooltip>
+                        );
+                      }
                       const c = KIND_COLOR[occ.event.kind];
                       return (
                         <Box key={occ.event.id + occ.day} onClick={() => setViewing(occ)} title={occ.event.title}
