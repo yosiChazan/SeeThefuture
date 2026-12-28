@@ -57,7 +57,7 @@ export function averageMinutes(items: AgendaItem[]): { minutes: number; basis: '
 
 /** Lines measured before the day plan trusts the average (decision 315). */
 export const PLAN_MIN_MEASURED = 25;
-/** The person's own choices for the day plan (decision 318, in Settings). */
+/** The person's own choices for the day plan (decision 323, in Settings). */
 export interface PlanSettings {
   /** Minutes a line gets while there is no average to go by (or always, without use_average). */
   task_minutes: number;
