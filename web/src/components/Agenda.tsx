@@ -337,7 +337,7 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
             {/* The last "continue later" note, small, on every line (decision 300); all of them in the edit form. */}
             {splitPauses(r.item.details).last && <Text size="xs" c="orange.8" mt={2} style={{ overflowWrap: 'anywhere' }}>
               {splitPauses(r.item.details).last}
-              {/* "+N קודמות" opens the earlier notes, with a close button (decision 326). */}
+              {/* "+N קודמות" opens the earlier notes, with a close button (decision 327). */}
               {splitPauses(r.item.details).count > 1 && pastOpen !== r.item.id && <Text span size="xs" c="orange.7" ms={4}
                 style={{ cursor: 'pointer', textDecoration: 'underline dotted' }} onClick={() => setPastOpen(r.item.id)}>(+{splitPauses(r.item.details).count - 1} קודמות)</Text>}</Text>}
             {pastOpen === r.item.id && <Paper withBorder p={6} mt={4} bg="orange.0">

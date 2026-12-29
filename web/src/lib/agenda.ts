@@ -110,7 +110,7 @@ export function splitPauses(details: string | null | undefined): { text: string;
   const lines = (details ?? '').split('\n');
   const pauses = lines.filter((l) => l.startsWith('⏸'));
   return { text: lines.filter((l) => !l.startsWith('⏸')).join('\n').trim(), last: pauses.at(-1) ?? null, count: pauses.length,
-    earlier: pauses.slice(0, -1).reverse() };   // the earlier notes, latest first (decision 326)
+    earlier: pauses.slice(0, -1).reverse() };   // the earlier notes, latest first (decision 327)
 }
 
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
