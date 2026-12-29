@@ -927,6 +927,7 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
   };
   const [show, setShow] = useState<string>('USD');
   const [sort, setSort] = useState<{ key: string; desc: boolean }>({ key: 'name', desc: false });
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set());   // clients whose city rows are open (decision 326)
   const holders = [...(box.holder_party_id ? [box.holder_party_id] : []), ...box.linked_manager_ids];
   const q = useQuery({
     queryKey: ['final-balance', box.id, asOf, since], enabled: open && holders.length > 0,
@@ -997,14 +998,27 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const rows = (q.data ?? []).map((r) => {
     const uah = ['UAH', ...FB_CURRENCIES].reduce((a, c) => a + (r.b[c] ?? 0) * rateOf(c), 0);
-    return { key: r.key, id: r.id, name: `${names.get(r.id) ?? '—'}${r.part ? ` · ${r.part}` : ''}`, city: r.city, opening: r2(r.h.opening), inflow: r2(r.h.inflow), paid: r2(-r.h.paid), fees: r2(-r.h.fees), other: r2(-r.h.other), UAH: r2(r.b.UAH ?? 0), USD: r2(r.b.USD ?? 0), EUR: r2(r.b.EUR ?? 0), ILS: r2(r.b.ILS ?? 0), total: r2(uah), shown: show === 'UAH' ? r2(uah) : rateOf(show) ? r2(uah / rateOf(show)) : 0 };
+    return { key: r.key, id: r.id, part: r.part, name: `${names.get(r.id) ?? '—'}${r.part ? ` · ${r.part}` : ''}`, city: r.city, opening: r2(r.h.opening), inflow: r2(r.h.inflow), paid: r2(-r.h.paid), fees: r2(-r.h.fees), other: r2(-r.h.other), UAH: r2(r.b.UAH ?? 0), USD: r2(r.b.USD ?? 0), EUR: r2(r.b.EUR ?? 0), ILS: r2(r.b.ILS ?? 0), total: r2(uah), shown: show === 'UAH' ? r2(uah) : rateOf(show) ? r2(uah / rateOf(show)) : 0 };
   }).filter((r) => r.UAH || r.USD || r.EUR || r.ILS || r.inflow || r.paid || r.fees || r.other);
   type Row = (typeof rows)[number];
-  const sorted = [...rows].sort((a, b) => {
+  const byRow = (a: Row, b: Row) => {
     const x = a[sort.key as keyof Row], y = b[sort.key as keyof Row];
     const d = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'he');
     return (sort.desc ? -d : d) || a.name.localeCompare(b.name, 'he');   // same city: by name
-  });
+  };
+  // A client split into rows by city (the company, decision 221) is one row, the sum of its
+  // cities, which opens to them (decision 326).
+  const NUMS = ['opening', 'inflow', 'paid', 'fees', 'other', 'UAH', 'USD', 'EUR', 'ILS', 'total', 'shown'] as const;
+  const byClient = new Map<string, Row[]>();
+  for (const r of rows) (byClient.get(r.id) ?? byClient.set(r.id, []).get(r.id)!).push(r);
+  const lines = [...byClient.values()].map((rs) => {
+    if (rs.length === 1) return { row: rs[0], parts: [] as Row[] };
+    const row: Row = { ...rs[0], key: rs[0].id, name: names.get(rs[0].id) ?? '—', city: [...new Set(rs.map((r) => r.city).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'he')).join(', ') };
+    for (const k of NUMS) row[k] = r2(rs.reduce((a, r) => a + r[k], 0));
+    return { row, parts: [...rs].sort(byRow) };
+  }).sort((a, b) => byRow(a.row, b.row));
+  const sorted = lines.flatMap((l) => [l.row, ...(unfolded.has(l.row.id) ? l.parts : [])]);   // as on the screen
+  const fold = (id: string) => setUnfolded((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const sum = (k: keyof Row) => r2(rows.reduce((a, r) => a + Number(r[k]), 0));
   const th = (k: string, label: string) => (
     <Table.Th style={{ cursor: 'pointer', whiteSpace: 'nowrap' }} onClick={() => setSort(sort.key === k ? { ...sort, desc: !sort.desc } : { key: k, desc: k !== 'name' && k !== 'city' })}>
@@ -1049,17 +1063,30 @@ function FinalBalance({ box, names }: { box: Box; names: Map<string, string> }) 
                 <Table.Th colSpan={6} ta="center" fz="xs">יתרה סופית</Table.Th></Table.Tr>
                 <Table.Tr>{th('name', 'לקוח')}{th('city', 'עיר')}{PARTS.map((p) => th(p.key, p.label))}{th('UAH', 'גריבנה')}{th('USD', 'דולר')}{th('EUR', 'יורו')}{th('ILS', 'שקל')}{th('total', 'סה"כ בגריבנה')}{th('shown', `סה"כ ב-${show}`)}</Table.Tr></Table.Thead>
               <Table.Tbody>
-                {sorted.map((r) => (
-                  <Table.Tr key={r.key}>
-                    <Table.Td><Anchor component={Link} to={`/clients/${r.id}`} size="sm">{r.name}</Anchor></Table.Td>
-                    <Table.Td c={r.city ? undefined : 'dimmed'}><CityLink city={r.city} /></Table.Td>
-                    {PARTS.map((p) => <Table.Td key={p.key} bg="gray.0" c={r[p.key] ? undefined : 'dimmed'}>{r[p.key] ? money(r[p.key], 'UAH') : '—'}</Table.Td>)}
-                    {(['UAH', 'USD', 'EUR', 'ILS'] as const).map((c) => <Table.Td key={c} c={r[c] < 0 ? 'red.7' : r[c] ? undefined : 'dimmed'}>{r[c] ? money(r[c], c as Currency) : '—'}</Table.Td>)}
-                    <Table.Td>{money(r.total, 'UAH')}</Table.Td>
-                    <Table.Td fw={700} c={r.shown < 0 ? 'red.7' : undefined}>{missing.length ? '—' : money(r.shown, show as Currency)}</Table.Td>
-                  </Table.Tr>
-                ))}
-                <Table.Tr fw={700}><Table.Td>סה"כ ({rows.length})</Table.Td><Table.Td />
+                {lines.flatMap(({ row, parts }) => {
+                  const isOpen = unfolded.has(row.id);
+                  const line = (r: Row, sub: boolean) => (
+                    <Table.Tr key={r.key} bg={sub ? 'blue.0' : undefined}>
+                      <Table.Td>
+                        <Group gap={4} wrap="nowrap" ps={sub ? 'lg' : 0}>
+                          {!sub && parts.length > 0 && (
+                            <Tooltip label={isOpen ? 'איחוד לשורה אחת' : `פתיחה לפי עיר (${parts.length})`}>
+                              <ActionIcon size="xs" variant="subtle" onClick={() => fold(row.id)} aria-label={isOpen ? 'איחוד' : 'פתיחה'}>{isOpen ? '▾' : '▸'}</ActionIcon>
+                            </Tooltip>
+                          )}
+                          {sub ? <Text size="xs" c="dimmed">· {r.part}</Text> : <Anchor component={Link} to={`/clients/${r.id}`} size="sm">{r.name}</Anchor>}
+                        </Group>
+                      </Table.Td>
+                      <Table.Td c={r.city ? undefined : 'dimmed'}>{sub ? <Text size="xs">{r.part}</Text> : <CityLink city={r.city} />}</Table.Td>
+                      {PARTS.map((p) => <Table.Td key={p.key} bg={sub ? undefined : 'gray.0'} c={r[p.key] ? undefined : 'dimmed'}>{r[p.key] ? money(r[p.key], 'UAH') : '—'}</Table.Td>)}
+                      {(['UAH', 'USD', 'EUR', 'ILS'] as const).map((c) => <Table.Td key={c} c={r[c] < 0 ? 'red.7' : r[c] ? undefined : 'dimmed'}>{r[c] ? money(r[c], c as Currency) : '—'}</Table.Td>)}
+                      <Table.Td>{money(r.total, 'UAH')}</Table.Td>
+                      <Table.Td fw={sub ? 400 : 700} c={r.shown < 0 ? 'red.7' : undefined}>{missing.length ? '—' : money(r.shown, show as Currency)}</Table.Td>
+                    </Table.Tr>
+                  );
+                  return [line(row, false), ...(isOpen ? parts.map((p) => line(p, true)) : [])];
+                })}
+                <Table.Tr fw={700}><Table.Td>סה"כ ({lines.length})</Table.Td><Table.Td />
                   {PARTS.map((p) => <Table.Td key={p.key} bg="gray.0">{money(sum(p.key), 'UAH')}</Table.Td>)}
                   {(['UAH', 'USD', 'EUR', 'ILS'] as const).map((c) => <Table.Td key={c}>{money(sum(c), c as Currency)}</Table.Td>)}
                   <Table.Td>{money(sum('total'), 'UAH')}</Table.Td><Table.Td>{missing.length ? '—' : money(sum('shown'), show as Currency)}</Table.Td></Table.Tr>
