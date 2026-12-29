@@ -1,6 +1,6 @@
 import { ActionIcon, Alert, Badge, Box, Button, Checkbox, Group, Loader, Menu, Modal, NumberInput, Paper, Progress, SegmentedControl, Stack, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconArrowsMaximize, IconArrowsMinimize, IconCalendarCheck, IconCalendarEvent, IconCalendarPlus, IconCheck, IconDotsVertical, IconExternalLink, IconPencil, IconPinnedOff, IconPlus, IconPlayerPause, IconPlayerPlay, IconSparkles, IconTrash } from '@tabler/icons-react';
+import { IconArrowsMaximize, IconArrowsMinimize, IconCalendarCheck, IconCalendarEvent, IconCalendarPlus, IconCheck, IconDotsVertical, IconExternalLink, IconPencil, IconPinnedOff, IconPlus, IconSubtask, IconPlayerPause, IconPlayerPlay, IconSparkles, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -349,6 +349,8 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
                 ? <Menu.Item leftSection={<IconCalendarEvent size={14} />} onClick={() => open(`/calendar?task=${r.item.source_id}`)}>לקבוע ביומן הצוות</Menu.Item>
                 : r.item.source_kind !== 'calendar' && r.item.due_at && r.item.fixed_time
                   && <Menu.Item leftSection={<IconCalendarEvent size={14} />} onClick={() => open(`/calendar?line=${r.item.id}`)}>להוסיף ליומן הצוות</Menu.Item>}
+              {(r.item.source_kind === 'manual' || r.item.source_kind === 'chat' || r.item.source_kind === 'note')
+                && <Menu.Item leftSection={<IconSubtask size={14} />} onClick={() => open(`/tasks?from_line=${r.item.id}`)}>להפוך למשימה בכרטיס המשימות</Menu.Item>}
               {r.item.planned_at && <Menu.Item leftSection={<IconPinnedOff size={14} />} onClick={async () => { await patch(r.item.id, { planned_at: null }); await refresh(); }}>
                 ביטול הנעיצה ביומן</Menu.Item>}
               <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={() => remove(r.item)}>
