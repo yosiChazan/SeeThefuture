@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Checkbox, Collapse, Group, Modal, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Checkbox, Collapse, Group, Modal, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Title, Tooltip } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
@@ -555,6 +555,7 @@ export function CashBoxes() {
           {linked && box && !box.is_office && box.country_code === 'RO' && <HolderTransfers box={box} names={names} />}
           {box?.is_office && <OfficeLoans box={box} canWrite={canWrite} names={names} />}
           {box?.is_office && <OfficeAtManagers />}
+          {box?.is_office && <OfficeAutoRules names={names} />}
           {box?.is_office && <OfficeByCity />}
 
           <Paper withBorder p="md">
@@ -683,7 +684,8 @@ function OfficeAtManagers() {
     .filter((a) => Math.abs(a.balance) > 0.005);
   if (!totals.length) return null;
   const fees = rows.filter((r) => r.transaction.category === 'office_fee');
-  const paid = rows.filter((r) => r.transaction.category !== 'office_fee');   // sent to the office, conversions
+  const debts = rows.filter((r) => r.transaction.category === 'debt_repay');   // decision 324: a client's income towards a debt
+  const paid = rows.filter((r) => r.transaction.category !== 'office_fee' && r.transaction.category !== 'debt_repay');   // sent to the office, conversions
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const ownerOf = (p: NonNullable<CreditRow['property']>) => p.ownerships.filter((o) => !o.valid_to).map((o) => o.party.display_name).join(', ') || '—';
   const groups = [...fees.reduce((m, r) => {
@@ -710,7 +712,7 @@ function OfficeAtManagers() {
         <Stack gap="xs" mt="sm">
           <Group justify="space-between">
             <SegmentedControl size="xs" value={by} onChange={(v) => setBy(v as 'client' | 'month')} data={[{ value: 'client', label: 'לפי לקוח ודירה' }, { value: 'month', label: 'לפי חודש' }]} />
-            <Text size="xs" c="dimmed">דמי ניהול: {money(r2(fees.reduce((x, r) => x + Number(r.amount), 0)), 'UAH')}{sentTotal ? ` · הועבר למשרד: ${money(-sentTotal, 'UAH')}` : ''}</Text>
+            <Text size="xs" c="dimmed">דמי ניהול: {money(r2(fees.reduce((x, r) => x + Number(r.amount), 0)), 'UAH')}{debts.length ? ` · החזרי חוב: ${money(r2(debts.filter((r) => r.currency === 'UAH').reduce((x, r) => x + Number(r.amount), 0)), 'UAH')}` : ''}{sentTotal ? ` · הועבר למשרד: ${money(-sentTotal, 'UAH')}` : ''}</Text>
           </Group>
           {by === 'client' ? (
             <Table.ScrollContainer minWidth={520}>
@@ -1384,5 +1386,52 @@ function RepayLoan({ box, loan, name, onClose }: { box: Box; loan: LoanLine; nam
           <Button onClick={save} loading={busy} disabled={!from || !v.on || !v.amount || over}>רישום ההחזר</Button></Group>
       </Stack>
     </Modal>
+  );
+}
+
+// Automatic rules for money that belongs to the office (decision 324): a payment to the company's own
+// client is income in this box; a client who owes the office sends every new income on to it.
+interface AutoRule { id: string; party_id: string; rule: 'payout_to_office' | 'income_to_office'; label: string | null; currency: string | null; keep: number; active: boolean }
+function OfficeAutoRules({ names }: { names: Map<string, string> }) {
+  const access = useAccess();
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ['office-auto-rules'],
+    queryFn: async () => {
+      const rules = must(await supabase.from('office_auto_rules').select('id, party_id, rule, label, currency, keep, active').order('created_at')) as AutoRule[];
+      const sent = new Map<string, number>();
+      const debtors = rules.filter((r) => r.rule === 'income_to_office').map((r) => r.party_id);
+      if (debtors.length) {
+        const rows = must(await supabase.from('entries').select('amount, accounts!inner(kind, beneficiary_party_id), transactions!inner(category, status)')
+          .eq('transactions.category', 'debt_repay').eq('transactions.status', 'posted').eq('accounts.kind', 'manager_cash').in('accounts.beneficiary_party_id', debtors)) as unknown as { amount: number; accounts: { beneficiary_party_id: string } }[];
+        for (const r of rows) sent.set(r.accounts.beneficiary_party_id, (sent.get(r.accounts.beneficiary_party_id) ?? 0) - Number(r.amount));
+      }
+      return { rules, sent };
+    },
+  });
+  const rules = q.data?.rules ?? [];
+  if (!rules.length) return null;
+  const toggle = async (r: AutoRule) => {
+    const { error } = await supabase.from('office_auto_rules').update({ active: !r.active }).eq('id', r.id);
+    if (error) notifications.show({ color: 'red', message: error.message });
+    qc.invalidateQueries({ queryKey: ['office-auto-rules'] });
+  };
+  return (
+    <Paper withBorder p="md">
+      <Title order={4} mb="xs">כללים אוטומטיים</Title>
+      <Table fz="sm" verticalSpacing={4}>
+        <Table.Thead><Table.Tr><Table.Th>לקוח</Table.Th><Table.Th>מה קורה</Table.Th><Table.Th>עד עכשיו</Table.Th><Table.Th>פעיל</Table.Th></Table.Tr></Table.Thead>
+        <Table.Tbody>{rules.map((r) => (
+          <Table.Tr key={r.id}>
+            <Table.Td><PartyLink party={{ id: r.party_id, display_name: names.get(r.party_id) ?? 'לקוח' }} /></Table.Td>
+            <Table.Td>{r.rule === 'payout_to_office'
+              ? 'כל העברה ללקוח מקופה נרשמת גם כהכנסה בקופת המשרד'
+              : `כל הכנסה חדשה (נטו, אחרי דמי ניהול) עוברת לכסף של המשרד אצל אותו מנהל, בשם "${r.label || 'החזר חוב שיפוץ'}". נשאר ללקוח: ${money(Number(r.keep), (r.currency ?? 'UAH') as Currency)}`}</Table.Td>
+            <Table.Td>{r.rule === 'income_to_office' ? money(Math.round((q.data?.sent.get(r.party_id) ?? 0) * 100) / 100, (r.currency ?? 'UAH') as Currency) : ''}</Table.Td>
+            <Table.Td><Switch size="xs" checked={r.active} disabled={!access.isAdmin} onChange={() => toggle(r)} aria-label="פעיל" /></Table.Td>
+          </Table.Tr>
+        ))}</Table.Tbody>
+      </Table>
+    </Paper>
   );
 }
