@@ -1680,7 +1680,7 @@ delete from app.agenda_items;
 -- Income and expense categories in Settings (decision 301) ----------------
 
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
-select pg_temp.check((select count(*) from app.txn_categories where builtin) = 20, 'staff see the built-in categories');
+select pg_temp.check((select count(*) from app.txn_categories where builtin) = 21, 'staff see the built-in categories (20, and debt_repay of decision 324)');
 do $$ begin
   insert into app.txn_categories (label, expense) values ('ניקיון', true);
   raise exception 'FAILED: an editor added a category';
@@ -2144,5 +2144,81 @@ do $$ begin
 exception when insufficient_privilege then raise notice 'ok - an import goes only to apartments of the user''s countries';
 end $$;
 reset role;
+
+-- Automatic rules for money that belongs to the office (decision 324) ------------------------
+
+insert into app.parties (id, kind, display_name) values ('b4000000-0000-0000-0000-000000000001', 'person', 'לקוח חייב');
+insert into app.accounts (id, holder_party_id, beneficiary_party_id, country_code, currency, kind) values
+  ('b4000000-0000-0000-0000-000000000002', 'a0000000-0000-4000-8000-000000000001', 'b4000000-0000-0000-0000-000000000001', 'UA', 'UAH', 'manager_cash');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+insert into app.transactions (id, country_code, occurred_on, period, category, status)
+  values ('b4000000-0000-0000-0000-000000000003', 'UA', '2026-11-05', '2026-11-01', 'rent', 'draft');
+insert into app.entries (transaction_id, account_id, amount, currency)
+  values ('b4000000-0000-0000-0000-000000000003', 'b4000000-0000-0000-0000-000000000002', 5000, 'UAH');
+update app.transactions set status = 'posted' where id = 'b4000000-0000-0000-0000-000000000003';
+reset role;
+
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+do $$ begin
+  insert into app.office_auto_rules (party_id, rule, currency) values ('b4000000-0000-0000-0000-000000000001', 'income_to_office', 'UAH');
+  raise exception 'FAILED: finance of a country set an office rule';
+exception when insufficient_privilege then raise notice 'ok - only an admin sets the office''s rules';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+insert into app.office_auto_rules (party_id, rule, label, currency, keep) values
+  ('b4000000-0000-0000-0000-000000000001', 'income_to_office', 'החזר חוב שיפוץ', 'UAH', 5000),
+  ('10000000-0000-0000-0000-000000000002', 'payout_to_office', 'לקופת החברה', null, 0);
+reset role;
+
+-- A rent and the manager's fee off it, posted together: at commit, the net goes to the office.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+begin;
+insert into app.transactions (id, country_code, occurred_on, period, category, status)
+  values ('b4000000-0000-0000-0000-000000000004', 'UA', '2026-12-05', '2026-12-01', 'rent', 'draft'),
+         ('b4000000-0000-0000-0000-000000000005', 'UA', '2026-12-31', '2026-12-01', 'mgmt_fee', 'draft');
+insert into app.entries (transaction_id, account_id, amount, currency) values
+  ('b4000000-0000-0000-0000-000000000004', 'b4000000-0000-0000-0000-000000000002', 10000, 'UAH'),
+  ('b4000000-0000-0000-0000-000000000005', 'b4000000-0000-0000-0000-000000000002', -1000, 'UAH');
+update app.transactions set status = 'posted' where id in ('b4000000-0000-0000-0000-000000000004', 'b4000000-0000-0000-0000-000000000005');
+commit;
+reset role;
+select pg_temp.check(
+  (select count(*) from app.transactions where category = 'debt_repay' and status = 'posted') = 1
+  and (select -e.amount from app.entries e join app.transactions t on t.id = e.transaction_id and t.category = 'debt_repay'
+       where e.account_id = 'b4000000-0000-0000-0000-000000000002') = 9000
+  and (select b.balance from app.account_balances b where b.account_id = 'b4000000-0000-0000-0000-000000000002') = 5000
+  and (select b.balance from app.account_balances b where b.kind = 'manager_cash' and b.currency = 'UAH'
+       and b.beneficiary_party_id = 'f0000000-0000-0000-0000-000000000001' and b.holder_party_id = 'a0000000-0000-4000-8000-000000000001') = 9000
+  and (select repay_of from app.transactions where category = 'debt_repay') in ('b4000000-0000-0000-0000-000000000004', 'b4000000-0000-0000-0000-000000000005'),
+  'income of a client who owes the office: the net above what they kept goes to the office''s money at the same manager');
+
+-- Voiding the transfer by hand does not send it again by itself; voiding the rent voids its transfer.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+update app.transactions set status = 'void', void_reason = 'בדיקה' where id = (select repay_of from app.transactions where category = 'debt_repay')
+  and id = 'b4000000-0000-0000-0000-000000000004';
+reset role;
+select pg_temp.check(
+  (select count(*) from app.transactions where category = 'debt_repay' and status = 'posted') = 0
+  and (select b.balance from app.account_balances b where b.account_id = 'b4000000-0000-0000-0000-000000000002') = 4000,
+  'voiding the income voids the transfer that came out of it, and nothing moves again');
+
+-- A payment to the company's own client comes into the office's box too, and goes with it.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select app.cash_pay_client((select id from app.cash_boxes where country_code = 'UA'),
+  (select account_id from app.account_balances where kind = 'manager_cash' and currency = 'USD' and beneficiary_party_id = '10000000-0000-0000-0000-000000000002'),
+  500, '2026-12-21', 'לבדיקה');
+reset role;
+select pg_temp.check(
+  (select m.amount from app.cash_movements m join app.cash_boxes x on x.id = m.box_id
+   where x.is_office and m.kind = 'income' and m.party_id = '10000000-0000-0000-0000-000000000002' and m.mirror_of is not null) = 500,
+  'a payment to the company''s own client is income in the office''s box');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select app.cash_remove_movement((select id from app.cash_movements where kind = 'to_client' and occurred_on = '2026-12-21' and notes = 'לבדיקה'));
+reset role;
+select pg_temp.check(
+  not exists (select 1 from app.cash_movements m join app.cash_boxes x on x.id = m.box_id
+              where x.is_office and m.party_id = '10000000-0000-0000-0000-000000000002' and m.kind = 'income'),
+  'removing the payment removes its copy in the office''s box');
 
 \echo ALL TESTS PASSED
