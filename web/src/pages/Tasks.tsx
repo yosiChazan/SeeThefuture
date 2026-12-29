@@ -3,6 +3,7 @@ import { DateInput } from '@mantine/dates';
 import { modals } from '@mantine/modals';
 import { AiFollowUp } from '../components/AiFollowUp';
 import { AddToAgendaButton } from '../components/Agenda';
+import { splitPauses, type AgendaItem } from '../lib/agenda';
 import dayjs from 'dayjs';
 import { notifications } from '@mantine/notifications';
 import { IconCalendarEvent, IconCheck, IconSearch, IconFile, IconFileTypePdf, IconMail, IconPencil, IconPhoto, IconPlus, IconRepeat, IconTrash, IconX } from '@tabler/icons-react';
@@ -177,12 +178,16 @@ function useGuardedClose(state: unknown, onClose: () => void) {
 }
 
 // New task, or changing one (every change goes to the history).
-function TaskForm({ dir, task, question = task?.kind === 'question', onClose, onSaved }: { dir: Directory; task?: OfficeTask; question?: boolean; onClose: () => void; onSaved: (t: OfficeTask, added: Assignee[]) => void }) {
+function TaskForm({ dir, task, question = task?.kind === 'question', initial, onClose, onSaved }: {
+  dir: Directory; task?: OfficeTask; question?: boolean; onClose: () => void; onSaved: (t: OfficeTask, added: Assignee[]) => void;
+  /** A new task filled in from an agenda line (decision 325). */
+  initial?: { subject: string; body: string; priority: Priority; assignees: string[] };
+}) {
   const qc = useQueryClient();
   const [v, setV] = useState({
-    trigger: (task?.trigger_id ?? null) as string | null, subject: task?.subject ?? '', body: task?.body ?? '',
-    priority: (task?.priority ?? 'medium') as Priority, category: (task?.category_id ?? null) as string | null,
-    links: (task?.office_task_links ?? []).map(linkValue), assignees: (task?.office_task_assignees ?? []).map(assigneeKey),
+    trigger: (task?.trigger_id ?? null) as string | null, subject: task?.subject ?? initial?.subject ?? '', body: task?.body ?? initial?.body ?? '',
+    priority: (task?.priority ?? initial?.priority ?? 'medium') as Priority, category: (task?.category_id ?? null) as string | null,
+    links: (task?.office_task_links ?? []).map(linkValue), assignees: task ? task.office_task_assignees.map(assigneeKey) : initial?.assignees ?? [],
     kept: task?.files ?? [] as string[],
   });
   // Pictures and files on the task or question itself (decision 201).
@@ -674,6 +679,18 @@ export function Tasks() {
     && (o.occurrence_on ?? '') < (t.occurrence_on ?? '') && o.status !== 'done')).map((t) => t.id));
   const open = params.get('task');
   const current = all.find((t) => t.id === open) ?? null;
+  // "להפוך למשימה" on an agenda line (decision 325): /tasks?from_line=<id> opens a new task filled in
+  // from the line; once saved, the line is the task's line (not twice on the agenda).
+  const [fromLine, setFromLine] = useState<AgendaItem | null>(null);
+  useEffect(() => {
+    const id = params.get('from_line');
+    if (!id) return;
+    setParams({}, { replace: true });
+    supabase.from('agenda_items').select('*').eq('id', id).maybeSingle().then(({ data, error }) => {
+      if (error || !data) notifications.show({ color: 'red', message: error?.message ?? 'השורה לא נמצאה בסדר היום' });
+      else setFromLine(data as AgendaItem);
+    });
+  }, [params]);   // eslint-disable-line react-hooks/exhaustive-deps
   const counts = openByAssignee(all);
   const whoOptions = [
     { value: 'mine', label: 'אצלי' }, { value: 'sent', label: 'שפתחתי' },
@@ -768,6 +785,15 @@ export function Tasks() {
         ))}
       </Stack>
       </>}
+      {fromLine && <TaskForm dir={dir} initial={{ subject: fromLine.title.slice(0, 300), body: splitPauses(fromLine.details).text, priority: fromLine.priority, assignees: me ? [`u:${me}`] : [] }}
+        onClose={() => setFromLine(null)}
+        onSaved={async (t, to) => {
+          const line = fromLine;
+          setFromLine(null);
+          try { await linkLineToTask(line, t); } catch (e) { notifications.show({ color: 'red', message: `המשימה נוצרה, אבל השורה בסדר היום לא קושרה: ${(e as Error).message}` }); }
+          await qc.invalidateQueries({ queryKey: ['agenda'] });
+          setCreated({ task: t, to });
+        }} />}
       {adding && <TaskForm dir={dir} question={questions} onClose={() => setAdding(false)} onSaved={(t, to) => { setAdding(false); setCreated({ task: t, to }); }} />}
       {current && <TaskView key={current.id} task={current} dir={dir} onClose={() => setParams({})} />}
     </Stack>
@@ -1069,4 +1095,21 @@ function TaskSchedule({ taskId }: { taskId: string }) {
         {occs.length ? 'לקבוע עוד מועד' : 'לקבוע ביומן'}</Button>
     </Group>
   );
+}
+
+/** An agenda line made into a task (decision 325). When the task is mine, the database has already
+ *  pulled it into my agenda as a new line: what was mine on the old line (the hour, the length, the
+ *  minutes worked, the notes, a pin) moves to it and the old line goes. Otherwise the old line itself
+ *  becomes the task's line. */
+async function linkLineToTask(line: AgendaItem, t: OfficeTask) {
+  const mine = { due_at: line.due_at, fixed_time: line.fixed_time, estimate_minutes: line.estimate_minutes, worked_minutes: line.worked_minutes ?? 0,
+    planned_at: line.planned_at ?? null, started_at: line.started_at, details: line.details ?? null };
+  const pulled = must(await supabase.from('agenda_items').select('id').eq('source_kind', 'task').eq('source_id', t.id).neq('id', line.id)) as { id: string }[];
+  if (pulled.length) {
+    must(await supabase.from('agenda_items').update(mine).eq('id', pulled[0].id).select('id'));
+    must(await supabase.from('agenda_items').delete().eq('id', line.id).select('id'));
+  } else {
+    must(await supabase.from('agenda_items').update({ source_kind: 'task', source_id: t.id, source_label: t.subject.slice(0, 300), source_path: `/tasks?task=${t.id}` })
+      .eq('id', line.id).select('id'));
+  }
 }
