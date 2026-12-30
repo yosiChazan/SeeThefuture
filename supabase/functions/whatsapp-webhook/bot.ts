@@ -12,7 +12,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { FLOW_JSON, type Item, apartments, publicKeyPem, recent as recentItems, search } from './flow-logic.ts';
 import {
   type Apartment, type Client, type Outgoing, apartmentTitle, askPeriod, codeName, asText, chooseApartment, chooseCity, chooseCityClient, chooseClient,
-  firstMenu, history, HISTORY_MAX, matchApartments, idsOf, inConversation, continueOf, withHistory, isMenu, isRecent, notice, noticeTemplate, isCancel, isHistory, payload, pickLink, pinMenu,
+  firstMenu, foundPage, foundText, history, HISTORY_MAX, matchApartments, idsOf, inConversation, continueOf, withHistory, isMenu, isRecent, notice, noticeTemplate, isCancel, isHistory, payload, pickLink, pinMenu,
   privateAuthor, privateNotice, privateOf, type Recent, recentList, saved, searchOf, splitCode,
 } from './bot-logic.ts';
 
@@ -41,6 +41,28 @@ const PRIVATE_TO = () => (env('TEAM_PRIVATE_TO') || 'יוסי').split(',').map((
 let sender: { pid: string; key: string; at: number } | null = null;
 let namesCache: { at: number; map: Map<string, string> } | null = null;
 const apartmentsCache = new Map<string, { at: number; list: Apartment[] }>();
+
+// Speech to text through OpenAI (decision 336), only when OPENAI_API_KEY is set. A failure leaves
+// the recording as it was. Trailing dots and commas go, so "חיפוש נימני." reads as typed.
+async function transcribe(admin: SupabaseClient<any, any, any>, path: string): Promise<string | null> {
+  const key = env('OPENAI_API_KEY');
+  if (!key) return null;
+  try {
+    const { data: file } = await admin.storage.from('whatsapp').download(path);
+    if (!file) return null;
+    const form = new FormData();
+    form.append('file', file, path.split('/').pop() || 'voice.ogg');
+    form.append('model', env('TRANSCRIBE_MODEL') || 'gpt-4o-mini-transcribe');
+    form.append('language', 'he');
+    const res = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form });
+    if (!res.ok) { console.error('team-bot transcribe', res.status, (await res.text()).slice(0, 200)); return null; }
+    const t = String(((await res.json()) as { text?: string }).text ?? '').trim().replace(/[.,!?…]+$/u, '').trim();
+    return t || null;
+  } catch (e) {
+    console.error('team-bot transcribe', (e as Error).message);
+    return null;
+  }
+}
 
 export async function runBot(admin: SupabaseClient<any, any, any>, call: BotCall) {
   const phone = `+${String(call.phone ?? '').replace(/\D/g, '')}`;
@@ -229,7 +251,7 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     const more = byCode.length ? byCode : matchApartments(list, q, (a) => names.get(a.property_id) ?? '');
     const seen = new Map<string, Apartment>();
     for (const a of [...lists.flat(), ...more]) if (!seen.has(a.property_id)) seen.set(a.property_id, a);
-    return [...seen.values()];
+    return [...seen.values()].sort((x, y) => x.city.localeCompare(y.city, 'he') || x.label.localeCompare(y.label, 'he', { numeric: true }));
   };
   const showFound = async (q: string) => {
     const mode = st.options.mode;
@@ -241,17 +263,10 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     if (list.length === 1) return assign(list[0].party_id!, list[0], null, list[0].party_name ?? undefined);
     return listFound(list, `נמצאו ${list.length} דירות:`, q);
   };
-  // Found apartments: up to 10 as a list; more, by city, then (in one city) by building.
-  const buildingOf = (a: Apartment) => a.label.split(', דירה ')[0];
+  // Found apartments (decision 337): over 10, all of them in one text, then a list of 9 with "more".
   const listFound = async (list: Apartment[], heading: string, q: string) => {
-    const cities = [...new Set(list.map((a) => a.city))];
-    const blds = [...new Set(list.map(buildingOf))];
-    if (list.length > 10 && cities.length === 1 && blds.length > 1 && blds.length <= 10) {
-      const o: Outgoing = { kind: 'list', text: `${heading}\nבאיזה בניין?`.slice(0, 1024), button: 'בחירת בניין',
-        rows: blds.map((b, i) => ({ id: `b:${i}`, title: b.length > 24 ? b.slice(0, 23) + '…' : b, description: `${list.filter((a) => buildingOf(a) === b).length} דירות` })) };
-      return menu(o, 'pick_apartment', { q, blds, city: cities[0] });
-    }
-    return menu(chooseApartment(list, heading), 'pick_apartment', { q });
+    if (list.length > 10) await say({ kind: 'text', text: foundText(list) });
+    return menu(foundPage(list, heading), 'pick_apartment', { q });
   };
 
   const sendHistory = async (party: string, name: string, days: number) => {
@@ -299,6 +314,12 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     const [, party, prop] = replyId.split(':');
     return enterById(party, prop === 'g' ? null : prop);
   }
+  // An apartment row from an older list (two lists open at once) still counts: the apartment is
+  // one the member may see, so it is never "no longer valid".
+  if (replyId?.startsWith('p:') && !(st.options.ids ?? []).includes(replyId)) {
+    const a = await byId(replyId.slice(2));
+    if (a?.party_id) return assign(a.party_id, a, null, a.party_name ?? undefined);
+  }
   if (replyId) {
     if (!(st.options.ids ?? []).includes(replyId)) return say({ kind: 'text', text: 'הבחירה הזו כבר לא בתוקף. אפשר לכתוב שוב.' });
     if (replyId === 'cancel') { await save({ step: 'idle', options: {}, pending: [] }); return say({ kind: 'text', text: 'בוטל. ההודעה נשארת בהודעות הצוות, ממתינה לשיוך.' }); }
@@ -309,10 +330,9 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     }
     if (replyId === 'city') return menu(chooseCity(await all()), 'pick_city');
     if (replyId === 'search') { await save({ step: 'search', options: { mode: st.options.mode } }); return say({ kind: 'text', text: st.options.mode === 'history' ? 'הקלד חלק משם הלקוח' : 'הקלד חלק משם הלקוח, קוד דירה או כתובת' }); }
-    if (replyId.startsWith('b:') && st.options.q) {
-      const b = (st.options.blds ?? []).at(Number(replyId.slice(2)));
-      const list = (await findApartments(st.options.q)).filter((a) => buildingOf(a) === b && (!st.options.city || a.city === st.options.city));
-      return menu(chooseApartment(list, `${b}:`), 'pick_apartment', { q: st.options.q });
+    if (replyId.startsWith('more:') && st.options.q) {
+      const list = await findApartments(st.options.q);
+      return menu(foundPage(list, `נמצאו ${list.length} דירות:`, Number(replyId.slice(5))), 'pick_apartment', { q: st.options.q });
     }
     if (replyId.startsWith('city:')) {
       const city = replyId.slice(5);
@@ -352,17 +372,37 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
   }
 
   let text = String(msg.body ?? '').trim();
-  const isText = msg.kind === 'text';
+  // A voice message (decision 336): turned into text, then read like a typed line, by the same
+  // fixed rules ("חיפוש נימני", "ה הדוד נשבר"). The recording is kept with its text.
+  const heard = msg.kind === 'audio' && msg.media_path && !text ? await transcribe(admin, msg.media_path) : null;
+  if (heard) {
+    text = heard;
+    await admin.from('messages').update({ body: `🎤 ${heard}` }).eq('id', msg.id);
+  }
+  const isText = msg.kind === 'text' || !!heard;
 
   // A swipe-reply to a line the bot brought (decision 319): saved on the same client and apartment,
   // and sent to everyone, like a reply in the client's group.
   if (msg.reply_to) {
     const { data: n } = await admin.from('team_bot_notices').select('log_id').eq('wa_message_id', msg.reply_to).eq('phone', member.phone).maybeSingle();
-    const { data: orig } = n ? await admin.from('team_log').select('id, party_id, property_id, country_code').eq('id', n.log_id).maybeSingle() : { data: null };
+    let logId: string | null = n?.log_id ?? null;
+    // A "נשמר על" sent before its notice was kept (before v28): the member's line assigned in the
+    // seconds before that confirmation.
+    if (!logId) {
+      const { data: q } = await admin.from('messages').select('body, created_at').eq('wa_message_id', msg.reply_to).eq('direction', 'out').maybeSingle();
+      if (q?.body?.startsWith('נשמר על')) {
+        const t = new Date(q.created_at).getTime();
+        const { data: l } = await admin.from('team_log').select('id').eq('author_phone', member.phone).not('party_id', 'is', null)
+          .gte('assigned_at', new Date(t - 30_000).toISOString()).lte('assigned_at', new Date(t + 5_000).toISOString()).order('assigned_at', { ascending: false }).limit(1).maybeSingle();
+        logId = l?.id ?? null;
+        if (logId) await admin.from('team_bot_notices').insert({ wa_message_id: msg.reply_to, log_id: logId, phone: member.phone });
+      }
+    }
+    const { data: orig } = logId ? await admin.from('team_log').select('id, party_id, property_id, country_code').eq('id', logId).maybeSingle() : { data: null };
     if (orig?.party_id && (await all()).some((a) => a.party_id === orig.party_id)) {
       const { data: line, error } = await admin.from('team_log').insert({
         source: 'whatsapp', author_user_id: member.user_id, author_phone: member.phone, author_name: member.name,
-        body: text || (msg.media_path ? null : `[${msg.kind}]`), media_path: msg.media_path ?? null, media_kind: isText ? null : msg.kind, message_id: msg.id,
+        body: text || (msg.media_path ? null : `[${msg.kind}]`), media_path: msg.media_path ?? null, media_kind: msg.kind === 'text' ? null : msg.kind, message_id: msg.id,
         party_id: orig.party_id, property_id: orig.property_id, country_code: orig.country_code, assigned_at: new Date().toISOString(), reply_to: orig.id,
       }).select('id').single();
       if (error) throw error;
@@ -469,7 +509,7 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
   if (st.step === 'cont' && c?.party && st.last_at && Date.now() - Date.parse(st.last_at) < CONT_MS && !(isText && splitCode(text) && (await all()).some((a) => a.short_code === splitCode(text)!.code))) {
     const { data: line, error } = await admin.from('team_log').insert({
       source: 'whatsapp', author_user_id: member.user_id, author_phone: member.phone, author_name: member.name,
-      body: text || (msg.media_path ? null : `[${msg.kind}]`), media_path: msg.media_path ?? null, media_kind: isText ? null : msg.kind, message_id: msg.id,
+      body: text || (msg.media_path ? null : `[${msg.kind}]`), media_path: msg.media_path ?? null, media_kind: msg.kind === 'text' ? null : msg.kind, message_id: msg.id,
       party_id: c.party, property_id: c.property, country_code: c.country, assigned_at: new Date().toISOString(),
     }).select('id').single();
     if (error) throw error;
@@ -495,7 +535,7 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
   // Anything else is a new line, waiting for its apartment.
   const { data: line, error } = await admin.from('team_log').insert({
     source: 'whatsapp', author_user_id: member.user_id, author_phone: member.phone, author_name: member.name,
-    body: text || (msg.media_path ? null : `[${msg.kind}]`), media_path: msg.media_path ?? null, media_kind: isText ? null : msg.kind, message_id: msg.id,
+    body: text || (msg.media_path ? null : `[${msg.kind}]`), media_path: msg.media_path ?? null, media_kind: msg.kind === 'text' ? null : msg.kind, message_id: msg.id,
   }).select('id').single();
   if (error) throw error;
   const fresh = !!st.updated_at && Date.now() - Date.parse(st.updated_at) < OPEN_MS;

@@ -189,24 +189,83 @@ const PLACES: string[][] = [
   ['טובול', 'tobol'], ['לאקי לנד', 'lucky land'], ['אקדימוס', 'akadimos'], ['בודה', 'boda'],
 ];
 const COUNTRY_NAMES: Record<string, string> = { UA: 'אוקראינה ukraine', RO: 'רומניה romania', GE: 'גאורגיה georgia', GR: 'יוון greece' };
+// Typing mistakes are forgiven (decision 337): final letters, ו and י (רמניה = רומניה) are
+// ignored, and one wrong, missing or extra letter (two in a long word) still matches.
+const FINALS: Record<string, string> = { 'ם': 'מ', 'ן': 'נ', 'ץ': 'צ', 'ף': 'פ', 'ך': 'כ' };
+export const normWord = (w: string) => w.toLowerCase().replace(/[םןץףך]/g, (c) => FINALS[c]).replace(/[וי]/g, '');
+function lev(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur.push(Math.min(prev.at(j)! + 1, cur.at(j - 1)! + 1, prev.at(j - 1)! + (a[i - 1] === b[j - 1] ? 0 : 1)));
+    prev = cur;
+  }
+  return prev.at(b.length)!;
+}
+// Close = the same once final letters, ו and י are ignored, or one letter apart as typed (two in a
+// word of 7 letters or more). Not "after ignoring ו/י, one apart": that made קליימן = זלמן.
+export function close(a: string, b: string): boolean {
+  const x = normWord(a), y = normWord(b);
+  if (x === y) return x.length > 1;
+  const p = a.toLowerCase(), q = b.toLowerCase();
+  const n = Math.min(p.length, q.length);
+  if (n < 4) return false;
+  const d = lev(p, q);
+  return d <= 1 || (n >= 7 && d <= 2);
+}
+const words = (s: string) => s.toLowerCase().replace(/[,.:;!?"׳״'()\-–·]/g, ' ').split(/\s+/).filter(Boolean);
+// A query word (or two words, for "לייק סיטי") against a name of one or two words.
+const nameIn = (n: string, ws: string[]) => {
+  const parts = n.split(' ');
+  for (let i = 0; i + parts.length <= ws.length; i++) if (parts.every((p, k) => close(ws.at(i + k)!, p))) return i;
+  return -1;
+};
 // The apartments that match every word of the query (a place name counts as one word); if none
 // matches all, those that match the most words.
 export function matchApartments(list: Apartment[], q: string, extra: (a: Apartment) => string = () => ''): Apartment[] {
-  let rest = ` ${q.toLowerCase().replace(/[,.:;!?"׳״']/g, ' ')} `;
+  let rest = words(q);
   const groups: string[][] = [];
   for (const names of PLACES) {
-    const hit = names.find((n) => rest.includes(` ${n} `) || (n.length >= 4 && rest.includes(n)));
-    if (hit) { groups.push(names); rest = rest.replace(hit, ' '); }
+    for (const n of names) {
+      const i = nameIn(n, rest);
+      if (i >= 0) { groups.push(names); rest = [...rest.slice(0, i), ...rest.slice(i + n.split(' ').length)]; break; }
+    }
   }
-  for (const w of rest.split(/\s+/).filter((x) => x.length >= 2)) groups.push([w]);
+  for (const w of rest.filter((x) => x.length >= 2)) groups.push([w]);
   if (!groups.length) return [];
-  const text = (a: Apartment) => {
+  const textOf = (a: Apartment) => {
     const city = PLACES.find((g) => g.includes(a.city.toLowerCase()));
-    return `${a.label} ${a.city} ${city?.join(' ') ?? ''} ${COUNTRY_NAMES[a.country_code] ?? ''} ${a.party_name ?? ''} ${a.short_code ?? ''} ${extra(a)}`.toLowerCase();
+    const t = `${a.label} ${a.city} ${city?.join(' ') ?? ''} ${COUNTRY_NAMES[a.country_code] ?? ''} ${a.party_name ?? ''} ${a.short_code ?? ''} ${extra(a)}`.toLowerCase();
+    return { t, ws: words(t) };
   };
-  const scored = list.map((a) => { const t = text(a); return { a, n: groups.filter((g) => g.some((n) => t.includes(n))).length }; });
+  // An exact hit counts before a near one: with "קליינמן" typed, no apartment of a near name shows.
+  const hit = (x: { t: string; ws: string[] }, g: string[]) => (g.some((n) => x.t.includes(n)) ? 2 : g.some((n) => nameIn(n, x.ws) >= 0) ? 1 : 0);
+  const scored = list.map((a) => { const x = textOf(a); const h = groups.map((g) => hit(x, g)); return { a, n: h.filter(Boolean).length, e: h.filter((v) => v === 2).length }; });
   const best = Math.max(0, ...scored.map((x) => x.n));
-  return best ? scored.filter((x) => x.n === best).map((x) => x.a) : [];
+  if (!best) return [];
+  const top = scored.filter((x) => x.n === best);
+  const exact = Math.max(...top.map((x) => x.e));
+  return top.filter((x) => x.e === exact).map((x) => x.a);
+}
+
+// Found apartments (decision 337): a page of 9 in a list with "more", and every one of them in one
+// text message, each with its code, so a long result is read at a glance.
+export function foundPage(list: Apartment[], heading: string, from = 0): Outgoing {
+  const all = list.length <= 10 ? list : list.slice(from, from + 9);
+  const rows: Row[] = all.map((a) => ({ id: `p:${a.property_id}`, title: cut(a.short_code ? `${codeName(a.short_code)} · ${a.label}` : a.label, 24), description: cut(`${a.label}${a.party_name ? ' · ' + a.party_name : ''}`, 72) }));
+  if (list.length > 10 && from + 9 < list.length) rows.push({ id: `more:${from + 9}`, title: 'עוד תוצאות', description: `${from + 10}–${Math.min(from + 18, list.length)} מתוך ${list.length}` });
+  const text = list.length > 10 ? `${heading}\n${from + 1}–${Math.min(from + 9, list.length)} מתוך ${list.length}` : heading;
+  return { kind: 'list', text: cut(text, 1024), button: 'בחירת דירה', rows };
+}
+export function foundText(list: Apartment[]): string {
+  const lines = list.map((a) => `${a.short_code ? `*${codeName(a.short_code)}* · ` : ''}${a.label.split(' · ')[0]}${a.party_name ? ` · ${a.party_name}` : ''}`);
+  let out = `נמצאו ${list.length} דירות. לבחירה: הקוד ("ד 48") או מהרשימה.\n`;
+  for (const [i, l] of lines.entries()) {
+    if (out.length + l.length > 3900) { out += `\n… ועוד ${lines.length - i}. כדאי להוסיף מילה לחיפוש.`; break; }
+    out += `\n${l}`;
+  }
+  return out;
 }
 
 export function chooseClient(found: Client[], q: string): Outgoing {
