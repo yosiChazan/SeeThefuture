@@ -42,6 +42,28 @@ let sender: { pid: string; key: string; at: number } | null = null;
 let namesCache: { at: number; map: Map<string, string> } | null = null;
 const apartmentsCache = new Map<string, { at: number; list: Apartment[] }>();
 
+// Speech to text through OpenAI (decision 336), only when OPENAI_API_KEY is set. A failure leaves
+// the recording as it was. Trailing dots and commas go, so "חיפוש נימני." reads as typed.
+async function transcribe(admin: SupabaseClient<any, any, any>, path: string): Promise<string | null> {
+  const key = env('OPENAI_API_KEY');
+  if (!key) return null;
+  try {
+    const { data: file } = await admin.storage.from('whatsapp').download(path);
+    if (!file) return null;
+    const form = new FormData();
+    form.append('file', file, path.split('/').pop() || 'voice.ogg');
+    form.append('model', env('TRANSCRIBE_MODEL') || 'gpt-4o-mini-transcribe');
+    form.append('language', 'he');
+    const res = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form });
+    if (!res.ok) { console.error('team-bot transcribe', res.status, (await res.text()).slice(0, 200)); return null; }
+    const t = String(((await res.json()) as { text?: string }).text ?? '').trim().replace(/[.,!?…]+$/u, '').trim();
+    return t || null;
+  } catch (e) {
+    console.error('team-bot transcribe', (e as Error).message);
+    return null;
+  }
+}
+
 export async function runBot(admin: SupabaseClient<any, any, any>, call: BotCall) {
   const phone = `+${String(call.phone ?? '').replace(/\D/g, '')}`;
   const [{ data: member }, { data: msg }, { data: st0 }] = await Promise.all([
@@ -352,7 +374,14 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
   }
 
   let text = String(msg.body ?? '').trim();
-  const isText = msg.kind === 'text';
+  // A voice message (decision 336): turned into text, then read like a typed line, by the same
+  // fixed rules ("חיפוש נימני", "ה הדוד נשבר"). The recording is kept with its text.
+  const heard = msg.kind === 'audio' && msg.media_path && !text ? await transcribe(admin, msg.media_path) : null;
+  if (heard) {
+    text = heard;
+    await admin.from('messages').update({ body: `🎤 ${heard}` }).eq('id', msg.id);
+  }
+  const isText = msg.kind === 'text' || !!heard;
 
   // A swipe-reply to a line the bot brought (decision 319): saved on the same client and apartment,
   // and sent to everyone, like a reply in the client's group.
@@ -362,7 +391,7 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     if (orig?.party_id && (await all()).some((a) => a.party_id === orig.party_id)) {
       const { data: line, error } = await admin.from('team_log').insert({
         source: 'whatsapp', author_user_id: member.user_id, author_phone: member.phone, author_name: member.name,
-        body: text || (msg.media_path ? null : `[${msg.kind}]`), media_path: msg.media_path ?? null, media_kind: isText ? null : msg.kind, message_id: msg.id,
+        body: text || (msg.media_path ? null : `[${msg.kind}]`), media_path: msg.media_path ?? null, media_kind: msg.kind === 'text' ? null : msg.kind, message_id: msg.id,
         party_id: orig.party_id, property_id: orig.property_id, country_code: orig.country_code, assigned_at: new Date().toISOString(), reply_to: orig.id,
       }).select('id').single();
       if (error) throw error;
@@ -469,7 +498,7 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
   if (st.step === 'cont' && c?.party && st.last_at && Date.now() - Date.parse(st.last_at) < CONT_MS && !(isText && splitCode(text) && (await all()).some((a) => a.short_code === splitCode(text)!.code))) {
     const { data: line, error } = await admin.from('team_log').insert({
       source: 'whatsapp', author_user_id: member.user_id, author_phone: member.phone, author_name: member.name,
-      body: text || (msg.media_path ? null : `[${msg.kind}]`), media_path: msg.media_path ?? null, media_kind: isText ? null : msg.kind, message_id: msg.id,
+      body: text || (msg.media_path ? null : `[${msg.kind}]`), media_path: msg.media_path ?? null, media_kind: msg.kind === 'text' ? null : msg.kind, message_id: msg.id,
       party_id: c.party, property_id: c.property, country_code: c.country, assigned_at: new Date().toISOString(),
     }).select('id').single();
     if (error) throw error;
@@ -495,7 +524,7 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
   // Anything else is a new line, waiting for its apartment.
   const { data: line, error } = await admin.from('team_log').insert({
     source: 'whatsapp', author_user_id: member.user_id, author_phone: member.phone, author_name: member.name,
-    body: text || (msg.media_path ? null : `[${msg.kind}]`), media_path: msg.media_path ?? null, media_kind: isText ? null : msg.kind, message_id: msg.id,
+    body: text || (msg.media_path ? null : `[${msg.kind}]`), media_path: msg.media_path ?? null, media_kind: msg.kind === 'text' ? null : msg.kind, message_id: msg.id,
   }).select('id').single();
   if (error) throw error;
   const fresh = !!st.updated_at && Date.now() - Date.parse(st.updated_at) < OPEN_MS;
