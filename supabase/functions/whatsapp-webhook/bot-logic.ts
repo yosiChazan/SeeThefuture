@@ -80,13 +80,23 @@ export function recentList(items: Recent[]): Outgoing {
   return { kind: 'list', text: 'השיחות האחרונות, החדשה למעלה:', button: 'בחירת שיחה',
     rows: items.slice(0, 10).map((r) => ({ id: `r:${r.party_id}:${r.property_id ?? 'g'}`, title: cut(r.client, 24), description: cut(`${r.place} · ${when(r.at)}`, 72) })) };
 }
+// Hebrew and an address in Latin letters on one line come out jumbled in WhatsApp, so each part
+// gets its own line, and a Hebrew line starts with a right-to-left mark.
+const RLM = '\u200f';
 export function inConversation(client: string, place: string, saved = 0): Outgoing {
-  return { kind: 'text', text: `${saved ? `נשמר${saved > 1 ? ` (${saved} הודעות)` : ''}. ` : ''}עכשיו בשיחה: *${client}* · ${place}. מה שתכתוב מעכשיו נשמר שם, עד "ביטול" או בחירת שיחה אחרת.` };
+  const lines = [
+    ...(saved ? [`${RLM}✅ נשמר${saved > 1 ? ` (${saved} הודעות)` : ''}`] : []),
+    `${RLM}עכשיו בשיחה: *${client}*`,
+    ...place.split(' · ').map((x) => `${/^[\u0590-\u05FF]/.test(x) ? RLM : ''}📍 ${x}`),
+    '',
+    `${RLM}מה שתכתוב מעכשיו נשמר כאן, עד "ביטול" או בחירת שיחה אחרת.`,
+  ];
+  return { kind: 'text', text: lines.join('\n') };
 }
 // Entering a conversation comes with the client's history a tap away.
 export function withHistory(o: Outgoing): Outgoing {
   const text = o.kind === 'text' ? o.text : '';
-  return { kind: 'buttons', text: cut(`${text}\n\nהיסטוריה של הלקוח:`, 1024), buttons: [{ id: 'h:7', title: 'שבוע אחרון' }, { id: 'h:30', title: 'חודש אחרון' }] };
+  return { kind: 'buttons', text: cut(`${text}\n\n${RLM}היסטוריה של הלקוח:`, 1024), buttons: [{ id: 'h:1', title: 'יום אחרון' }, { id: 'h:7', title: 'שבוע אחרון' }, { id: 'h:30', title: 'חודש אחרון' }] };
 }
 // A private line (decision 329), and how its author is read back from it for a swipe-reply.
 export const PRIVATE_MARK = '🔒 ';
@@ -206,7 +216,7 @@ export function history(clientName: string, days: number, lines: HistoryLine[], 
   const sorted = [...lines].sort((a, b) => a.created_at.localeCompare(b.created_at));
   const shown = sorted.slice(-HISTORY_MAX);
   const count = lines.length === 1 ? 'הודעה אחת' : `${lines.length} הודעות`;
-  const head = `${clientName} · ${days === 7 ? 'שבוע אחרון' : 'חודש אחרון'} · ${count}`;
+  const head = `${clientName} · ${days === 1 ? 'יום אחרון' : days === 7 ? 'שבוע אחרון' : 'חודש אחרון'} · ${count}`;
   if (!lines.length) return [{ kind: 'text', text: `${head}\nלא נכתב כלום בתקופה הזו.` }];
   const more = shown.length < lines.length ? `\n${HISTORY_MAX} האחרונות למטה. הקודמות במערכת${link ? `: ${link}` : '.'}` : '';
   const out: Outgoing[] = [{ kind: 'text', text: head + more }];

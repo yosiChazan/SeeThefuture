@@ -284,7 +284,7 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
       return assign(party, a, null, st.options.client_name ?? a.party_name ?? undefined);
     }
     if (replyId.startsWith('g:')) return assign(replyId.slice(2), null, st.options.client_country ?? null);
-    if (replyId === 'h:7' || replyId === 'h:30') return sendHistory(st.options.client, st.options.client_name ?? 'הלקוח', replyId === 'h:7' ? 7 : 30);
+    if (replyId === 'h:1' || replyId === 'h:7' || replyId === 'h:30') return sendHistory(st.options.client, st.options.client_name ?? 'הלקוח', Number(replyId.slice(2)));
     if (replyId === 'hc') { await save({ step: 'search', options: { mode: 'history' } }); return say({ kind: 'text', text: 'על איזה לקוח? הקלד חלק מהשם' }); }
     return;
   }
