@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askPeriod, chooseApartment, chooseCity, chooseCityClient, firstMenu, chooseClient, history, idsOf, isHistory, payload, splitCode, type Apartment } from './bot-logic.ts';
+import { askPeriod, chooseApartment, chooseCity, chooseCityClient, firstMenu, chooseClient, history, idsOf, continueOf, isHistory, isMenu, isRecent, payload, pinMenu, privateAuthor, privateNotice, privateOf, recentList, searchOf, splitCode, type Apartment } from './bot-logic.ts';
 
 const apt = (i: number, city = 'בוקרשט', code: string | null = null): Apartment => ({
   property_id: `p${i}`, short_code: code, label: `Calea Victoriei ${i}, דירה ${i} · ${city}`, city, party_id: 'c1', party_name: 'אהרון לוי', country_code: 'RO',
@@ -113,4 +113,52 @@ test('a line goes to the others with who wrote, on whom and where; a picture as 
   const p = payload('972500000001', t) as any;
   assert.equal(p.type, 'template');
   assert.equal(p.template.components[0].parameters[2].text, 'שורה שנייה');
+});
+
+test('pinned menu: two buttons that send, and links that leave a draft (decision 329)', () => {
+  const o = pinMenu('972557750300', ['יוסי']);
+  assert.equal(o.kind, 'buttons');
+  if (o.kind !== 'buttons') return;
+  assert.deepEqual(o.buttons.map((b) => b.id), ['pin:cont', 'pin:recent']);
+  assert.ok(o.text.includes(`https://wa.me/972557750300?text=${encodeURIComponent('חיפוש ')}`));
+  assert.ok(o.text.includes(encodeURIComponent('פרטי יוסי ')));
+  assert.ok(o.text.length <= 1024);
+});
+
+test('search, private and menu words', () => {
+  assert.equal(searchOf('חיפוש נימני'), 'נימני');
+  assert.equal(searchOf('חיפוש'), '');
+  assert.equal(searchOf('חיפושית'), null);
+  assert.deepEqual(privateOf('פרטי יוסי מה קורה?', ['יוסי']), { to: 'יוסי', rest: 'מה קורה?' });
+  assert.deepEqual(privateOf('פ יוסי מה קורה?', ['יוסי']), { to: 'יוסי', rest: 'מה קורה?' });
+  assert.deepEqual(privateOf('פ מה קורה?', ['יוסי']), { to: 'יוסי', rest: 'מה קורה?' });
+  assert.equal(privateOf('פ מה קורה?', ['יוסי', 'דנה']), null);
+  assert.equal(privateOf('פגישה מחר', ['יוסי']), null);
+  assert.equal(privateOf('פרטים על הדירה', ['יוסי']), null);
+  assert.ok(isMenu(' תפריט '));
+  assert.equal(privateAuthor(privateNotice('דנה', 'שלום')), 'דנה');
+  assert.equal(privateAuthor('*דנה* על *לקוח* · כללי'), null);
+});
+
+test('recent conversations: a list of up to 10, each opens its conversation', () => {
+  const items = Array.from({ length: 12 }, (_, i) => ({ party_id: `p${i}`, property_id: i % 2 ? `a${i}` : null, client: `לקוח ${i}`, place: i % 2 ? 'B17' : 'כללי', at: '2026-12-30T10:00:00Z' }));
+  const o = recentList(items);
+  assert.equal(o.kind, 'list');
+  if (o.kind !== 'list') return;
+  assert.equal(o.rows.length, 10);
+  assert.equal(o.rows[0].id, 'r:p0:g');
+  assert.equal(o.rows[1].id, 'r:p1:a1');
+  assert.deepEqual(payload('972', { kind: 'reaction', message_id: 'wamid.x', emoji: '✅' }), { messaging_product: 'whatsapp', recipient_type: 'individual', to: '972', type: 'reaction', reaction: { message_id: 'wamid.x', emoji: '✅' } });
+});
+
+test('short words: ח searches, ה continues, א lists the recent ones', () => {
+  assert.equal(searchOf('ח נימני'), 'נימני');
+  assert.equal(searchOf('ח'), '');
+  assert.equal(searchOf('חשבון חשמל'), null);
+  assert.equal(continueOf('ה הדוד תוקן'), 'הדוד תוקן');
+  assert.equal(continueOf('המשך'), '');
+  assert.equal(continueOf('הדוד תוקן'), null);
+  assert.ok(isRecent('א') && isRecent('אחרונות ') && !isRecent('אני בדירה'));
+  const o = pinMenu('972557750300', ['יוסי']);
+  assert.ok(o.kind === 'buttons' && o.text.length <= 1024 && o.text.includes('קיצורים'));
 });
