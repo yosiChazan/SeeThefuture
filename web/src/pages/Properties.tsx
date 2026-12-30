@@ -80,7 +80,7 @@ export function Properties() {
       .filter((p) => !city || p.building.city.name_he === city)
       .filter((p) => !project || (project === '-' ? !projectOf(p) : projectOf(p) === project))
       .filter((p) => !manager || (manager === '-' ? !currentManager(p) : currentManager(p)?.id === manager))
-      .filter((p) => !s || [p.building.name, p.building.address, p.unit_no, owners(p), p.building.project?.name].some((x) => x?.toLowerCase().includes(s)))
+      .filter((p) => !s || [p.building.name, p.building.name_he, p.building.address, p.unit_no, owners(p), p.building.project?.name, p.building.project?.name_he].some((x) => x?.toLowerCase().includes(s)))
       .sort(compare(sort, desc, then, thenDesc));
   }, [q.data, country, status, city, project, manager, search, sort, desc, then, thenDesc]);
   const inCountry = (q.data ?? []).filter((p) => (country === 'all' || p.country_code === country) && (!city || p.building.city.name_he === city));

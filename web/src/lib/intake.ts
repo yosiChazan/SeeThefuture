@@ -88,7 +88,7 @@ export function useBatch(id: string) {
 
 async function propertiesForMatch(country: Country): Promise<PropertyForMatch[]> {
   const rows = must(await supabase.from('properties')
-    .select('id, unit_no, country_code, building:buildings(name, project:projects(name)), ownerships(valid_to, party:parties(display_name, legal_name))')
+    .select('id, unit_no, country_code, building:buildings(name, name_he, project:projects(name, name_he)), ownerships(valid_to, party:parties(display_name, legal_name))')
     .eq('country_code', country)) as unknown as {
       id: string; unit_no: string; country_code: string;
       building: { name: string; project: { name: string } | null };

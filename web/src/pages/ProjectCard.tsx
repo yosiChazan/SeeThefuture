@@ -35,7 +35,7 @@ function useProject(id: string) {
   return useQuery({
     queryKey: ['project', id],
     queryFn: async () => must(await supabase.from('projects')
-      .select('id, name, notes, city_id, city:cities(name_he, country_code), buildings(id, name, address)').eq('id', id).single()) as unknown as ProjectDetail,
+      .select('id, name, notes, city_id, city:cities(name_he, country_code), buildings(id, name, name_he, address)').eq('id', id).single()) as unknown as ProjectDetail,
   });
 }
 

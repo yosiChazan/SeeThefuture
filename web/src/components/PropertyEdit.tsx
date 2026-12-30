@@ -16,7 +16,7 @@ const NEW = '__new__';
 
 interface Editable {
   id: string; unit_no: string; floor: string | null; sqm: number | null; rooms?: string | null; year_built?: number | null; renovated?: boolean | null; renovation_notes?: string | null; red_dot?: boolean | null; country_code?: string; status: PropertyStatus; notes: string | null;
-  building: { id: string; name: string; address: string | null; city: { id?: string; name_he: string } };
+  building: { id: string; name: string; name_he?: string | null; address: string | null; city: { id?: string; name_he: string } };
 }
 
 // Edits a property (SPEC decision 95): its details, and the building it is in. Changing
@@ -28,22 +28,22 @@ export function PropertyEdit({ p, onClose }: { p: Editable; onClose: () => void 
   const [age, setAge] = useState(ageFrom(p));
   const [redDot, setRedDot] = useState<boolean | null>(p.red_dot ?? null);
   const [buildingId, setBuildingId] = useState(p.building.id);
-  const [b, setB] = useState({ name: p.building.name, address: p.building.address ?? '' });
+  const [b, setB] = useState({ name: p.building.name, name_he: p.building.name_he ?? '', address: p.building.address ?? '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const geo = useQuery({
     queryKey: ['edit-geo', p.building.id],
     queryFn: async () => {
       const own = must(await supabase.from('buildings').select('city_id').eq('id', p.building.id).single()) as { city_id: string };
-      const list = must(await supabase.from('buildings').select('id, name, address, properties(count)').eq('city_id', own.city_id).order('name')) as unknown as
-        { id: string; name: string; address: string | null; properties: { count: number }[] }[];
+      const list = must(await supabase.from('buildings').select('id, name, name_he, address, properties(count)').eq('city_id', own.city_id).order('name')) as unknown as
+        { id: string; name: string; name_he: string | null; address: string | null; properties: { count: number }[] }[];
       return { cityId: own.city_id, list };
     },
   });
   const isNew = buildingId === NEW;
   const current = geo.data?.list.find((x) => x.id === buildingId);
   const others = Math.max(0, (current?.properties[0]?.count ?? 1) - (buildingId === p.building.id ? 1 : 0));
-  const buildingChanged = !isNew && current && (b.name.trim() !== current.name || (b.address.trim() || null) !== (current.address ?? null));
+  const buildingChanged = !isNew && current && (b.name.trim() !== current.name || (b.name_he.trim() || null) !== (current.name_he ?? null) || (b.address.trim() || null) !== (current.address ?? null));
 
   async function save() {
     setBusy(true); setError(null);
@@ -51,9 +51,9 @@ export function PropertyEdit({ p, onClose }: { p: Editable; onClose: () => void 
       let target = buildingId;
       if (isNew) {
         target = crypto.randomUUID();
-        must(await supabase.from('buildings').insert({ id: target, city_id: geo.data!.cityId, name: b.name.trim(), address: b.address.trim() || null }));
+        must(await supabase.from('buildings').insert({ id: target, city_id: geo.data!.cityId, name: b.name.trim(), name_he: b.name_he.trim() || null, address: b.address.trim() || null }));
       } else if (buildingChanged) {
-        must(await supabase.from('buildings').update({ name: b.name.trim(), address: b.address.trim() || null }).eq('id', target));
+        must(await supabase.from('buildings').update({ name: b.name.trim(), name_he: b.name_he.trim() || null, address: b.address.trim() || null }).eq('id', target));
       }
       const up = await supabase.from('properties').update({
         building_id: target, unit_no: v.unit_no.trim(), floor: v.floor.trim() || null, sqm: v.sqm === '' ? null : v.sqm, rooms: p.country_code === 'GE' ? v.rooms : null, status: v.status, notes: v.notes.trim() || null, ...ageRow(age),
@@ -71,15 +71,16 @@ export function PropertyEdit({ p, onClose }: { p: Editable; onClose: () => void 
     <Modal opened onClose={onClose} title="עריכת נכס" size="lg">
       <Stack>
         <Select label={`בניין (${p.building.city.name_he})`} value={buildingId} searchable allowDeselect={false}
-          data={[...(geo.data?.list ?? []).map((x) => ({ value: x.id, label: x.name })), { value: NEW, label: '+ בניין חדש' }]}
+          data={[...(geo.data?.list ?? []).map((x) => ({ value: x.id, label: x.name_he || x.name })), { value: NEW, label: '+ בניין חדש' }]}
           onChange={(x) => {
             if (!x) return;
             setBuildingId(x);
             const nb = geo.data?.list.find((y) => y.id === x);
-            setB(nb ? { name: nb.name, address: nb.address ?? '' } : { name: '', address: '' });
+            setB(nb ? { name: nb.name, name_he: nb.name_he ?? '', address: nb.address ?? '' } : { name: '', name_he: '', address: '' });
           }} />
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <TextInput label={isNew ? 'שם הבניין החדש' : 'שם הבניין'} required value={b.name} onChange={(e) => setB({ ...b, name: plainText(e.currentTarget.value) })} />
+          <TextInput label="שם בעברית (מוצג במערכת ובבוט)" value={b.name_he} onChange={(e) => setB({ ...b, name_he: plainText(e.currentTarget.value) })} />
           <TextInput label="כתובת הבניין" value={b.address} onChange={(e) => setB({ ...b, address: e.currentTarget.value })} />
         </SimpleGrid>
         {buildingChanged && others > 0 && (

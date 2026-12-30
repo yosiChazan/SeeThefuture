@@ -76,14 +76,16 @@ export const plainText = (s: string) => s.replace(/[\u200e\u200f\u202a-\u202e\u2
 // The property's manager and project (decision 211).
 export const currentManager = (p: { management_agreements?: { valid_to: string | null; manager: { id: string; display_name: string } | null }[] }) =>
   p.management_agreements?.find((m) => !m.valid_to)?.manager ?? null;
-export const projectOf = (p: { building: { project?: { name: string } | null } }) => p.building.project?.name ?? null;
+export const projectOf = (p: { building: { project?: { name: string; name_he?: string | null } | null } }) => p.building.project ? (p.building.project.name_he || p.building.project.name) : null;
 
-export function buildingLabel(b: { name: string; project?: { name: string } | null }): string {
-  if (!/^[\d.]+$/.test(b.name)) return iso(b.name);
-  return b.project ? `${iso(b.project.name)} · בניין ${iso(b.name)}` : `בניין ${iso(b.name)}`;
+// The Hebrew name when there is one (decision 335); the original stays for search and documents.
+type Named = { name: string; name_he?: string | null };
+export function buildingLabel(b: Named & { project?: Named | null }): string {
+  if (!/^[\d.]+$/.test(b.name)) return iso(b.name_he || b.name);
+  return b.project ? `${iso(b.project.name_he || b.project.name)} · בניין ${iso(b.name)}` : `בניין ${iso(b.name)}`;
 }
 
-export function propertyTitle(p: { unit_no: string; building: { name: string; project?: { name: string } | null } }): string {
+export function propertyTitle(p: { unit_no: string; building: Named & { project?: Named | null } }): string {
   return `דירה ${iso(p.unit_no)} · ${buildingLabel(p.building)}`;
 }
 

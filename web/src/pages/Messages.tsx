@@ -114,7 +114,7 @@ function Inbox() {
   const partyFacets = useQuery({
     queryKey: ['party-facets'], staleTime: 10 * 60_000,
     queryFn: async () => {
-      const rows = must(await supabase.from('ownerships').select('party_id, valid_to, property:properties(building:buildings(city:cities(name_he), project:projects(name)), management_agreements(valid_to, manager:parties!management_agreements_manager_party_id_fkey(display_name)))').is('valid_to', null)) as unknown as
+      const rows = must(await supabase.from('ownerships').select('party_id, valid_to, property:properties(building:buildings(city:cities(name_he), project:projects(name, name_he)), management_agreements(valid_to, manager:parties!management_agreements_manager_party_id_fkey(display_name)))').is('valid_to', null)) as unknown as
         { party_id: string; property: { building: { city: { name_he: string } | null; project: { name: string } | null } | null; management_agreements: { valid_to: string | null; manager: { display_name: string } | null }[] } | null }[];
       const m = new Map<string, Record<Facet, Set<string>>>();
       for (const r of rows) {

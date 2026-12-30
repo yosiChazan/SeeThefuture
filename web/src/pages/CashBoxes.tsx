@@ -670,7 +670,7 @@ function OfficeAtManagers() {
       const accs = must(await supabase.from('accounts').select('id, currency, holder:parties!accounts_holder_party_id_fkey(display_name)').eq('kind', 'manager_cash').eq('beneficiary_party_id', office)) as unknown as { id: string; currency: string; holder: { display_name: string } }[];
       const rows: CreditRow[] = [];
       if (accs.length) for (let at = 0; ; at += 1000) {
-        const page = must(await supabase.from('entries').select('amount, currency, account_id, property:properties(id, unit_no, building:buildings(name, project:projects(name)), ownerships(valid_to, party:parties(display_name))), transaction:transactions!inner(period, category, status)')
+        const page = must(await supabase.from('entries').select('amount, currency, account_id, property:properties(id, unit_no, building:buildings(name, name_he, project:projects(name, name_he)), ownerships(valid_to, party:parties(display_name))), transaction:transactions!inner(period, category, status)')
           .in('account_id', accs.map((x) => x.id)).eq('transaction.status', 'posted').order('id').range(at, at + 999)) as unknown as CreditRow[];
         rows.push(...page);
         if (page.length < 1000) break;

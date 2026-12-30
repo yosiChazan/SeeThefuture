@@ -2074,7 +2074,13 @@ end $$;
 set role service_role;
 select pg_temp.check((select count(*) from app.team_bot_clients('00000000-0000-0000-0000-00000000000c', 'client')) = 2, 'the bot finds clients by letters of their name');
 select pg_temp.check((select array_agg(name) from app.team_bot_clients('00000000-0000-0000-0000-00000000000b', 'client')) = '{"Client One"}', 'the bot finds only clients in the employee''s countries');
-select pg_temp.check((select label from app.team_bot_properties('00000000-0000-0000-0000-00000000000c', null, null, 'k12')) = '2, דירה 12 · קייב', 'an apartment by its code, with its label');
+select pg_temp.check((select label from app.team_bot_properties('00000000-0000-0000-0000-00000000000c', null, null, 'k12')) = 'Lake City 2, דירה 12 · קייב', 'an apartment by its code, with its label: a numbered building with its project (decision 335)');
+reset role;
+update app.projects set name_he = 'לייק סיטי' where id = '21000000-0000-0000-0000-000000000001';
+update app.buildings set name_he = 'בלדימן 1' where id = '22000000-0000-0000-0000-000000000002';
+set role service_role;
+select pg_temp.check((select label from app.team_bot_properties('00000000-0000-0000-0000-00000000000c', null, null, 'k12')) = 'לייק סיטי 2, דירה 12 · קייב', 'the bot shows a project''s Hebrew name (decision 335)');
+select pg_temp.check((select label from app.team_bot_properties('00000000-0000-0000-0000-00000000000c', null, null, null) where label like 'בלדימן%' limit 1) like 'בלדימן 1, דירה %', 'the bot shows a building''s Hebrew name (decision 335)');
 select pg_temp.check((select count(*) >= 1 from app.team_bot_properties('00000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000002', null, null)), 'a client''s apartments, with the client');
 insert into app.team_log (id, source, author_name, author_phone, body, party_id, property_id, country_code, assigned_at) values
   ('7e000000-0000-0000-0000-000000000001', 'whatsapp', 'UA finance', '+972500000002', 'נשבר הדוד', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'UA', now()),
