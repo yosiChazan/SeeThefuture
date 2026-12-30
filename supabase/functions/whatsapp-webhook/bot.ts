@@ -379,7 +379,20 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
   // and sent to everyone, like a reply in the client's group.
   if (msg.reply_to) {
     const { data: n } = await admin.from('team_bot_notices').select('log_id').eq('wa_message_id', msg.reply_to).eq('phone', member.phone).maybeSingle();
-    const { data: orig } = n ? await admin.from('team_log').select('id, party_id, property_id, country_code').eq('id', n.log_id).maybeSingle() : { data: null };
+    let logId: string | null = n?.log_id ?? null;
+    // A "נשמר על" sent before its notice was kept (before v28): the member's line assigned in the
+    // seconds before that confirmation.
+    if (!logId) {
+      const { data: q } = await admin.from('messages').select('body, created_at').eq('wa_message_id', msg.reply_to).eq('direction', 'out').maybeSingle();
+      if (q?.body?.startsWith('נשמר על')) {
+        const t = new Date(q.created_at).getTime();
+        const { data: l } = await admin.from('team_log').select('id').eq('author_phone', member.phone).not('party_id', 'is', null)
+          .gte('assigned_at', new Date(t - 30_000).toISOString()).lte('assigned_at', new Date(t + 5_000).toISOString()).order('assigned_at', { ascending: false }).limit(1).maybeSingle();
+        logId = l?.id ?? null;
+        if (logId) await admin.from('team_bot_notices').insert({ wa_message_id: msg.reply_to, log_id: logId, phone: member.phone });
+      }
+    }
+    const { data: orig } = logId ? await admin.from('team_log').select('id, party_id, property_id, country_code').eq('id', logId).maybeSingle() : { data: null };
     if (orig?.party_id && (await all()).some((a) => a.party_id === orig.party_id)) {
       const { data: line, error } = await admin.from('team_log').insert({
         source: 'whatsapp', author_user_id: member.user_id, author_phone: member.phone, author_name: member.name,
