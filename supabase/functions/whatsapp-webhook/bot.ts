@@ -314,6 +314,12 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     const [, party, prop] = replyId.split(':');
     return enterById(party, prop === 'g' ? null : prop);
   }
+  // An apartment row from an older list (two lists open at once) still counts: the apartment is
+  // one the member may see, so it is never "no longer valid".
+  if (replyId?.startsWith('p:') && !(st.options.ids ?? []).includes(replyId)) {
+    const a = await byId(replyId.slice(2));
+    if (a?.party_id) return assign(a.party_id, a, null, a.party_name ?? undefined);
+  }
   if (replyId) {
     if (!(st.options.ids ?? []).includes(replyId)) return say({ kind: 'text', text: 'הבחירה הזו כבר לא בתוקף. אפשר לכתוב שוב.' });
     if (replyId === 'cancel') { await save({ step: 'idle', options: {}, pending: [] }); return say({ kind: 'text', text: 'בוטל. ההודעה נשארת בהודעות הצוות, ממתינה לשיוך.' }); }
