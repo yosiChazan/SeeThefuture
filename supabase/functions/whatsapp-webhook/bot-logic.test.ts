@@ -130,7 +130,10 @@ test('search, private and menu words', () => {
   assert.equal(searchOf('חיפוש'), '');
   assert.equal(searchOf('חיפושית'), null);
   assert.deepEqual(privateOf('פרטי יוסי מה קורה?', ['יוסי']), { to: 'יוסי', rest: 'מה קורה?' });
-  assert.equal(privateOf('פרטי יוסיפוב', ['יוסי']), null);
+  assert.deepEqual(privateOf('פ יוסי מה קורה?', ['יוסי']), { to: 'יוסי', rest: 'מה קורה?' });
+  assert.deepEqual(privateOf('פ מה קורה?', ['יוסי']), { to: 'יוסי', rest: 'מה קורה?' });
+  assert.equal(privateOf('פ מה קורה?', ['יוסי', 'דנה']), null);
+  assert.equal(privateOf('פגישה מחר', ['יוסי']), null);
   assert.equal(privateOf('פרטים על הדירה', ['יוסי']), null);
   assert.ok(isMenu(' תפריט '));
   assert.equal(privateAuthor(privateNotice('דנה', 'שלום')), 'דנה');

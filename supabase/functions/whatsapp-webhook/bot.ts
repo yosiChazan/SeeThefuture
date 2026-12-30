@@ -307,7 +307,7 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
 
   // A private line (decision 329): "פרטי יוסי …" goes only to that member, not on any client, and is
   // not kept in the team log. A swipe-reply to a private line goes back to its author the same way.
-  const priv = isText ? privateOf(text, PRIVATE_TO()) : null;
+  const priv = isText || msg.media_path ? privateOf(text, PRIVATE_TO()) : null;
   let privTo: string | null = priv?.to ?? null;
   let privBody = priv?.rest ?? '';
   if (!privTo && msg.reply_to) {

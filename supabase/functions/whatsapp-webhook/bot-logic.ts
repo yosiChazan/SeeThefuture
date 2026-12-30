@@ -47,13 +47,15 @@ export function continueOf(text: string): string | null {
   return m ? (m[1] ?? '').trim() : null;
 }
 export const isRecent = (text: string) => /^\s*(אחרונות|א)\s*$/.test(text ?? '');
-// "פרטי יוסי מה שלומך" → to the member named יוסי. The longest matching name wins.
+// "פרטי יוסי מה שלומך" or "פ יוסי …" → to the member named יוסי (the longest matching name wins).
+// With one name only, the name can be left out: "פ מה שלומך".
 export function privateOf(text: string, names: string[]): { to: string; rest: string } | null {
-  const m = /^\s*פרטי[\s:,]+([\s\S]*)$/.exec(text ?? '');
+  const m = lead('פרטי|פ').exec(text ?? '');
   if (!m) return null;
-  const after = m[1];
+  const after = (m[1] ?? '').trim();
   const to = [...names].sort((a, b) => b.length - a.length).find((n) => n && (after === n || after.startsWith(n + ' ') || after.startsWith(n + '\n') || after.startsWith(n + ',') || after.startsWith(n + ':')));
-  return to ? { to, rest: after.slice(to.length).replace(/^[\s,:]+/, '').trim() } : null;
+  if (to) return { to, rest: after.slice(to.length).replace(/^[\s,:]+/, '').trim() };
+  return names.length === 1 ? { to: names[0], rest: after } : null;
 }
 const draft = (number: string, text: string) => `https://wa.me/${number.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
 export function pinMenu(number: string, privateTo: string[]): Outgoing {
@@ -66,7 +68,7 @@ export function pinMenu(number: string, privateTo: string[]): Outgoing {
     '*המשך שיחה* – מה שתכתוב נשמר על השיחה האחרונה.',
     '*שיחות אחרונות* – 10 השיחות האחרונות, לבחירה.',
     '',
-    'קיצורים בהקלדה: *ח* נימני (חיפוש) · *ה* והטקסט (המשך) · *א* (אחרונות)',
+    'קיצורים בהקלדה: *ח* נימני (חיפוש) · *ה* והטקסט (המשך) · *א* (אחרונות) · *פ* והטקסט (פרטי)',
   ];
   return { kind: 'buttons', text: cut(lines.join('\n'), 1024), buttons: [{ id: 'pin:cont', title: 'המשך שיחה' }, { id: 'pin:recent', title: 'שיחות אחרונות' }] };
 }
