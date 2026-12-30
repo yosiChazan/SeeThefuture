@@ -194,11 +194,16 @@ test('typing mistakes still find (decision 337)', () => {
   assert.equal(close('אוקרינה', 'אוקראינה'), true);
   assert.equal(close('בוקרשת', 'בוקרשט'), true);
   assert.equal(close('כהן', 'לוי'), false);
+  assert.equal(close('קליימן', 'זלמן'), false);
+  assert.equal(close('קליימן', 'קליינמן'), true);
   const ro = { ...apt(2), party_name: 'דוד לוי' };
   const ua = { ...apt(1, 'קייב'), country_code: 'UA', party_name: 'משה כהן' };
   assert.deepEqual(matchApartments([ua, ro], 'רמניה').map((a) => a.property_id), ['p2']);
   assert.deepEqual(matchApartments([ua, ro], 'לייק סיתי', (a) => (a === ua ? 'Lake city' : '')).map((a) => a.property_id), ['p1']);
   assert.deepEqual(matchApartments([ua, ro], 'כהנ').map((a) => a.property_id), ['p1']);
+  const k = { ...apt(3), party_name: 'מנחם קליינמן' }, z = { ...apt(4), party_name: 'שלמה זלמן שיינברגר' }, k2 = { ...apt(5), party_name: 'קליינמנס' };
+  assert.deepEqual(matchApartments([k, z], 'קליימן').map((a) => a.property_id), ['p3']);
+  assert.deepEqual(matchApartments([k, z, k2], 'קליינמן').map((a) => a.property_id), ['p3']);
 });
 
 test('more than 10 found: pages of 9 with "more", and all in one text (decision 337)', () => {

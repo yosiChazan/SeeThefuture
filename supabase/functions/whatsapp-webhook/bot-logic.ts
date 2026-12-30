@@ -203,13 +203,16 @@ function lev(a: string, b: string): number {
   }
   return prev.at(b.length)!;
 }
+// Close = the same once final letters, ו and י are ignored, or one letter apart as typed (two in a
+// word of 7 letters or more). Not "after ignoring ו/י, one apart": that made קליימן = זלמן.
 export function close(a: string, b: string): boolean {
   const x = normWord(a), y = normWord(b);
-  if (x === y) return x.length > 0;
-  const n = Math.min(x.length, y.length);
-  if (n >= 3) { const d = lev(x, y); if (d <= 1 || (n >= 6 && d <= 2)) return true; }
-  const r = Math.min(a.length, b.length);
-  return r >= 4 && lev(a.toLowerCase(), b.toLowerCase()) <= 1;
+  if (x === y) return x.length > 1;
+  const p = a.toLowerCase(), q = b.toLowerCase();
+  const n = Math.min(p.length, q.length);
+  if (n < 4) return false;
+  const d = lev(p, q);
+  return d <= 1 || (n >= 7 && d <= 2);
 }
 const words = (s: string) => s.toLowerCase().replace(/[,.:;!?"׳״'()\-–·]/g, ' ').split(/\s+/).filter(Boolean);
 // A query word (or two words, for "לייק סיטי") against a name of one or two words.
@@ -236,10 +239,14 @@ export function matchApartments(list: Apartment[], q: string, extra: (a: Apartme
     const t = `${a.label} ${a.city} ${city?.join(' ') ?? ''} ${COUNTRY_NAMES[a.country_code] ?? ''} ${a.party_name ?? ''} ${a.short_code ?? ''} ${extra(a)}`.toLowerCase();
     return { t, ws: words(t) };
   };
-  const hit = (x: { t: string; ws: string[] }, n: string) => x.t.includes(n) || nameIn(n, x.ws) >= 0;
-  const scored = list.map((a) => { const x = textOf(a); return { a, n: groups.filter((g) => g.some((n) => hit(x, n))).length }; });
+  // An exact hit counts before a near one: with "קליינמן" typed, no apartment of a near name shows.
+  const hit = (x: { t: string; ws: string[] }, g: string[]) => (g.some((n) => x.t.includes(n)) ? 2 : g.some((n) => nameIn(n, x.ws) >= 0) ? 1 : 0);
+  const scored = list.map((a) => { const x = textOf(a); const h = groups.map((g) => hit(x, g)); return { a, n: h.filter(Boolean).length, e: h.filter((v) => v === 2).length }; });
   const best = Math.max(0, ...scored.map((x) => x.n));
-  return best ? scored.filter((x) => x.n === best).map((x) => x.a) : [];
+  if (!best) return [];
+  const top = scored.filter((x) => x.n === best);
+  const exact = Math.max(...top.map((x) => x.e));
+  return top.filter((x) => x.e === exact).map((x) => x.a);
 }
 
 // Found apartments (decision 337): a page of 9 in a list with "more", and every one of them in one
