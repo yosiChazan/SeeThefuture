@@ -12,7 +12,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { FLOW_JSON, type Item, apartments, publicKeyPem, recent as recentItems, search } from './flow-logic.ts';
 import {
   type Apartment, type Client, type Outgoing, apartmentTitle, askPeriod, codeName, asText, chooseApartment, chooseCity, chooseCityClient, chooseClient,
-  firstMenu, history, HISTORY_MAX, idsOf, inConversation, continueOf, withHistory, isMenu, isRecent, notice, noticeTemplate, isCancel, isHistory, payload, pickLink, pinMenu,
+  firstMenu, history, HISTORY_MAX, matchApartments, idsOf, inConversation, continueOf, withHistory, isMenu, isRecent, notice, noticeTemplate, isCancel, isHistory, payload, pickLink, pinMenu,
   privateAuthor, privateNotice, privateOf, type Recent, recentList, saved, searchOf, splitCode,
 } from './bot-logic.ts';
 
@@ -39,6 +39,7 @@ const PRIVATE_TO = () => (env('TEAM_PRIVATE_TO') || 'יוסי').split(',').map((
 
 // Kept while the function is awake.
 let sender: { pid: string; key: string; at: number } | null = null;
+let namesCache: { at: number; map: Map<string, string> } | null = null;
 const apartmentsCache = new Map<string, { at: number; list: Apartment[] }>();
 
 export async function runBot(admin: SupabaseClient<any, any, any>, call: BotCall) {
@@ -112,6 +113,15 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     const { data, error } = await admin.rpc('team_bot_properties', { p_user: member.user_id, p_party: f.party ?? null, p_manager: f.manager ?? null, p_code: null });
     if (error) throw error;
     return (data ?? []) as Apartment[];
+  };
+  // Building and project names of every apartment, for the search words (decision 334).
+  const placeNames = async (): Promise<Map<string, string>> => {
+    if (namesCache && Date.now() - namesCache.at < KEEP_MS) return namesCache.map;
+    const map = new Map<string, string>();
+    const { data } = await admin.from('properties').select('id, buildings(name, address, projects(name))').limit(5000);
+    for (const p of (data ?? []) as any[]) map.set(p.id, `${p.buildings?.name ?? ''} ${p.buildings?.address ?? ''} ${p.buildings?.projects?.name ?? ''}`);
+    namesCache = { at: Date.now(), map };
+    return map;
   };
   const byId = async (id: string | null) => (id ? (await all()).find((a) => a.property_id === id) ?? null : null);
 
@@ -212,8 +222,11 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     const { data: found } = await admin.rpc('team_bot_clients', { p_user: member.user_id, p_q: q });
     const clients = ((found ?? []) as Client[]).slice(0, 10);
     const lists = await Promise.all(clients.map((c) => some({ party: c.party_id }).then((l) => l.map((a) => ({ ...a, party_id: c.party_id, party_name: c.name })))));
-    const n = q.trim().toLowerCase().replace(/^ד\s+/, '');
-    const more = n.length >= 2 ? (await all()).filter((a) => (a.short_code ?? '').toLowerCase() === n || a.label.toLowerCase().includes(n) || a.city.toLowerCase().includes(n)) : [];
+    const n = q.trim().toUpperCase().replace(/^ד\s*/, '');
+    const list = await all();
+    const byCode = list.filter((a) => a.short_code && a.short_code === n);
+    const names = await placeNames();
+    const more = byCode.length ? byCode : matchApartments(list, q, (a) => names.get(a.property_id) ?? '');
     const seen = new Map<string, Apartment>();
     for (const a of [...lists.flat(), ...more]) if (!seen.has(a.property_id)) seen.set(a.property_id, a);
     return [...seen.values()];
@@ -226,7 +239,19 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
       return say({ kind: 'text', text: `לא נמצאה דירה עם "${q.slice(0, 40)}". אפשר להקליד שוב שם לקוח, קוד דירה או כתובת, או "ביטול".` });
     }
     if (list.length === 1) return assign(list[0].party_id!, list[0], null, list[0].party_name ?? undefined);
-    return menu(chooseApartment(list, `נמצאו ${list.length} דירות:`), 'pick_apartment', { q });
+    return listFound(list, `נמצאו ${list.length} דירות:`, q);
+  };
+  // Found apartments: up to 10 as a list; more, by city, then (in one city) by building.
+  const buildingOf = (a: Apartment) => a.label.split(', דירה ')[0];
+  const listFound = async (list: Apartment[], heading: string, q: string) => {
+    const cities = [...new Set(list.map((a) => a.city))];
+    const blds = [...new Set(list.map(buildingOf))];
+    if (list.length > 10 && cities.length === 1 && blds.length > 1 && blds.length <= 10) {
+      const o: Outgoing = { kind: 'list', text: `${heading}\nבאיזה בניין?`.slice(0, 1024), button: 'בחירת בניין',
+        rows: blds.map((b, i) => ({ id: `b:${i}`, title: b.length > 24 ? b.slice(0, 23) + '…' : b, description: `${list.filter((a) => buildingOf(a) === b).length} דירות` })) };
+      return menu(o, 'pick_apartment', { q, blds, city: cities[0] });
+    }
+    return menu(chooseApartment(list, heading), 'pick_apartment', { q });
   };
 
   const sendHistory = async (party: string, name: string, days: number) => {
@@ -284,8 +309,14 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     }
     if (replyId === 'city') return menu(chooseCity(await all()), 'pick_city');
     if (replyId === 'search') { await save({ step: 'search', options: { mode: st.options.mode } }); return say({ kind: 'text', text: st.options.mode === 'history' ? 'הקלד חלק משם הלקוח' : 'הקלד חלק משם הלקוח, קוד דירה או כתובת' }); }
+    if (replyId.startsWith('b:') && st.options.q) {
+      const b = (st.options.blds ?? []).at(Number(replyId.slice(2)));
+      const list = (await findApartments(st.options.q)).filter((a) => buildingOf(a) === b && (!st.options.city || a.city === st.options.city));
+      return menu(chooseApartment(list, `${b}:`), 'pick_apartment', { q: st.options.q });
+    }
     if (replyId.startsWith('city:')) {
       const city = replyId.slice(5);
+      if (st.options.q) return listFound((await findApartments(st.options.q)).filter((a) => a.city === city), `${city}:`, st.options.q);
       if (st.options.mine || st.options.client) {
         const list = (await some(st.options.client ? { party: st.options.client } : { manager: member.party_id })).filter((a) => a.city === city);
         return menu(chooseApartment(list, `${city}:`), 'pick_apartment');

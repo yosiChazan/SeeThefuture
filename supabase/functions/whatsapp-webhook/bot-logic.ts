@@ -178,6 +178,37 @@ export function chooseApartment(list: Apartment[], heading: string, general?: { 
   return { kind: 'list', text: cut(heading, 1024), button: 'בחירת דירה', rows };
 }
 
+// Search words (decision 334): a country, a city or a project, in Hebrew or in English, finds
+// all its apartments. Each group lists names that mean the same place.
+const PLACES: string[][] = [
+  ['אוקראינה', 'ukraine'], ['רומניה', 'romania'], ['גאורגיה', 'גרוזיה', 'georgia'], ['יוון', 'greece'],
+  ['קייב', 'קיוב', 'kyiv', 'kiev'], ['אודסה', 'odessa', 'odesa'], ['בטומי', 'batumi'], ['טביליסי', 'tbilisi'],
+  ['בוקרשט', 'bucharest'], ['אתונה', 'athens'],
+  ['לייק סיטי', 'lake city'], ['אליאנס', 'alliance'], ['מריוט', 'marriott'], ['קורטיארד', 'courtyard'], ['ארקדיה', 'arcadia'],
+  ['פנורמה', 'panorama'], ['מרינה', 'marina'], ['מטרופוליס', 'metropolis'], ['הולידיי אין', 'holiday inn'],
+  ['טובול', 'tobol'], ['לאקי לנד', 'lucky land'], ['אקדימוס', 'akadimos'], ['בודה', 'boda'],
+];
+const COUNTRY_NAMES: Record<string, string> = { UA: 'אוקראינה ukraine', RO: 'רומניה romania', GE: 'גאורגיה georgia', GR: 'יוון greece' };
+// The apartments that match every word of the query (a place name counts as one word); if none
+// matches all, those that match the most words.
+export function matchApartments(list: Apartment[], q: string, extra: (a: Apartment) => string = () => ''): Apartment[] {
+  let rest = ` ${q.toLowerCase().replace(/[,.:;!?"׳״']/g, ' ')} `;
+  const groups: string[][] = [];
+  for (const names of PLACES) {
+    const hit = names.find((n) => rest.includes(` ${n} `) || (n.length >= 4 && rest.includes(n)));
+    if (hit) { groups.push(names); rest = rest.replace(hit, ' '); }
+  }
+  for (const w of rest.split(/\s+/).filter((x) => x.length >= 2)) groups.push([w]);
+  if (!groups.length) return [];
+  const text = (a: Apartment) => {
+    const city = PLACES.find((g) => g.includes(a.city.toLowerCase()));
+    return `${a.label} ${a.city} ${city?.join(' ') ?? ''} ${COUNTRY_NAMES[a.country_code] ?? ''} ${a.party_name ?? ''} ${a.short_code ?? ''} ${extra(a)}`.toLowerCase();
+  };
+  const scored = list.map((a) => { const t = text(a); return { a, n: groups.filter((g) => g.some((n) => t.includes(n))).length }; });
+  const best = Math.max(0, ...scored.map((x) => x.n));
+  return best ? scored.filter((x) => x.n === best).map((x) => x.a) : [];
+}
+
 export function chooseClient(found: Client[], q: string): Outgoing {
   if (!found.length) return { kind: 'text', text: `לא נמצא לקוח עם "${cut(q, 40)}". אפשר להקליד שוב חלק מהשם, או "ביטול".` };
   if (found.length > 10) return { kind: 'text', text: `יש יותר מ-10 לקוחות עם "${cut(q, 40)}". כדאי להקליד עוד אותיות.` };
