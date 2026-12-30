@@ -34,11 +34,19 @@ export const isCancel = (text: string) => /^\s*(ביטול|cancel)\s*$/i.test(te
 // at once ("המשך שיחה", "שיחות אחרונות"); search and a private line are links that only leave a draft
 // in the typing box ("חיפוש ", "פרטי יוסי "), since a WhatsApp button always sends.
 export const isMenu = (text: string) => /^\s*(תפריט|menu)\s*$/i.test(text ?? '');
-// "חיפוש נימני" → 'נימני'; "חיפוש" alone → ''; anything else → null.
+// Short words for the menu (decision 329): "חיפוש נימני" or "ח נימני" → 'נימני'; the word alone → '';
+// anything else → null. Likewise "המשך …" or "ה …" (the rest goes on the last conversation), and
+// "אחרונות" or "א" alone.
+const lead = (words: string) => new RegExp(`^\\s*(?:${words})(?:$|[\\s:,]+([\\s\\S]*))$`);
 export function searchOf(text: string): string | null {
-  const m = /^\s*חיפוש(?:$|[\s:,]+([\s\S]*))$/.exec(text ?? '');
+  const m = lead('חיפוש|ח').exec(text ?? '');
   return m ? (m[1] ?? '').trim() : null;
 }
+export function continueOf(text: string): string | null {
+  const m = lead('המשך|ה').exec(text ?? '');
+  return m ? (m[1] ?? '').trim() : null;
+}
+export const isRecent = (text: string) => /^\s*(אחרונות|א)\s*$/.test(text ?? '');
 // "פרטי יוסי מה שלומך" → to the member named יוסי. The longest matching name wins.
 export function privateOf(text: string, names: string[]): { to: string; rest: string } | null {
   const m = /^\s*פרטי[\s:,]+([\s\S]*)$/.exec(text ?? '');
@@ -57,6 +65,8 @@ export function pinMenu(number: string, privateTo: string[]): Outgoing {
     '',
     '*המשך שיחה* – מה שתכתוב נשמר על השיחה האחרונה.',
     '*שיחות אחרונות* – 10 השיחות האחרונות, לבחירה.',
+    '',
+    'קיצורים בהקלדה: *ח* נימני (חיפוש) · *ה* והטקסט (המשך) · *א* (אחרונות)',
   ];
   return { kind: 'buttons', text: cut(lines.join('\n'), 1024), buttons: [{ id: 'pin:cont', title: 'המשך שיחה' }, { id: 'pin:recent', title: 'שיחות אחרונות' }] };
 }

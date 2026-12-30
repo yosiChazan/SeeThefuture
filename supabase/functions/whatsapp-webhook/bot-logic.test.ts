@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askPeriod, chooseApartment, chooseCity, chooseCityClient, firstMenu, chooseClient, history, idsOf, isHistory, isMenu, payload, pinMenu, privateAuthor, privateNotice, privateOf, recentList, searchOf, splitCode, type Apartment } from './bot-logic.ts';
+import { askPeriod, chooseApartment, chooseCity, chooseCityClient, firstMenu, chooseClient, history, idsOf, continueOf, isHistory, isMenu, isRecent, payload, pinMenu, privateAuthor, privateNotice, privateOf, recentList, searchOf, splitCode, type Apartment } from './bot-logic.ts';
 
 const apt = (i: number, city = 'בוקרשט', code: string | null = null): Apartment => ({
   property_id: `p${i}`, short_code: code, label: `Calea Victoriei ${i}, דירה ${i} · ${city}`, city, party_id: 'c1', party_name: 'אהרון לוי', country_code: 'RO',
@@ -146,4 +146,16 @@ test('recent conversations: a list of up to 10, each opens its conversation', ()
   assert.equal(o.rows[0].id, 'r:p0:g');
   assert.equal(o.rows[1].id, 'r:p1:a1');
   assert.deepEqual(payload('972', { kind: 'reaction', message_id: 'wamid.x', emoji: '✅' }), { messaging_product: 'whatsapp', recipient_type: 'individual', to: '972', type: 'reaction', reaction: { message_id: 'wamid.x', emoji: '✅' } });
+});
+
+test('short words: ח searches, ה continues, א lists the recent ones', () => {
+  assert.equal(searchOf('ח נימני'), 'נימני');
+  assert.equal(searchOf('ח'), '');
+  assert.equal(searchOf('חשבון חשמל'), null);
+  assert.equal(continueOf('ה הדוד תוקן'), 'הדוד תוקן');
+  assert.equal(continueOf('המשך'), '');
+  assert.equal(continueOf('הדוד תוקן'), null);
+  assert.ok(isRecent('א') && isRecent('אחרונות ') && !isRecent('אני בדירה'));
+  const o = pinMenu('972557750300', ['יוסי']);
+  assert.ok(o.kind === 'buttons' && o.text.length <= 1024 && o.text.includes('קיצורים'));
 });

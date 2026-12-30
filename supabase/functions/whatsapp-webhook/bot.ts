@@ -12,7 +12,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { FLOW_JSON, type Item, apartments, publicKeyPem, recent as recentItems, search } from './flow-logic.ts';
 import {
   type Apartment, type Client, type Outgoing, apartmentTitle, askPeriod, asText, chooseApartment, chooseCity, chooseCityClient, chooseClient,
-  firstMenu, history, HISTORY_MAX, idsOf, inConversation, isMenu, notice, noticeTemplate, isCancel, isHistory, payload, pickLink, pinMenu,
+  firstMenu, history, HISTORY_MAX, idsOf, inConversation, continueOf, isMenu, isRecent, notice, noticeTemplate, isCancel, isHistory, payload, pickLink, pinMenu,
   privateAuthor, privateNotice, privateOf, type Recent, recentList, saved, searchOf, splitCode,
 } from './bot-logic.ts';
 
@@ -285,7 +285,7 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     return;
   }
 
-  const text = String(msg.body ?? '').trim();
+  let text = String(msg.body ?? '').trim();
   const isText = msg.kind === 'text';
 
   // A swipe-reply to a line the bot brought (decision 319): saved on the same client and apartment,
@@ -345,7 +345,32 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
   // The pinned menu, on request.
   if (isText && isMenu(text)) return say(pinMenu(env('TEAM_BOT_NUMBER') || (await admin.from('whatsapp_account').select('display_phone').eq('id', 1).maybeSingle()).data?.display_phone || '972557750300', PRIVATE_TO()));
 
-  // "חיפוש נימני", from the menu's search link: the conversation to go into.
+  // "א" or "אחרונות": the recent conversations.
+  if (isText && isRecent(text)) return menu(recentList(await recentConversations()), 'recent');
+
+  // "ה …" or "המשך …": on the last conversation, at once; the word alone goes into it.
+  const more = continueOf(text);
+  if (more !== null) {
+    const c0 = st.options.cont?.party ? st.options.cont
+      : st.last_party_id ? await (async () => {
+        const p = st.last_property_id ? (await byId(st.last_property_id)) ?? (await some({ party: st.last_party_id! })).find((x) => x.property_id === st.last_property_id) ?? null : null;
+        const mine = p ? [p] : await some({ party: st.last_party_id! });
+        if (!mine.length) return null;
+        return { party: st.last_party_id, property: p?.property_id ?? null, country: mine[0].country_code, name: mine[0].party_name ?? 'הלקוח', place: p ? apartmentTitle(p) : 'כללי ללקוח' };
+      })() : null;
+    if (!more && !msg.media_path) {
+      if (!c0) return say({ kind: 'text', text: 'אין עדיין שיחה אחרונה. אפשר "א" לשיחות האחרונות או "ח" ושם לחיפוש.' });
+      await save({ step: 'cont', pending: [], options: { cont: c0 }, last_at: new Date().toISOString() });
+      return say(inConversation(c0.name, c0.place));
+    }
+    text = more;
+    if (c0) {
+      st.step = 'cont'; st.options = { cont: c0 }; st.last_at = new Date().toISOString();
+      if (st.last_party_id !== c0.party) st.last_party_id = c0.party;
+    }
+  }
+
+  // "חיפוש נימני" or "ח נימני", from the menu's search link: the conversation to go into.
   const q = isText ? searchOf(text) : null;
   if (q !== null) {
     if (!q) { await save({ step: 'search', options: { mode: 'go' } }); return say({ kind: 'text', text: 'הקלד חלק משם הלקוח' }); }
