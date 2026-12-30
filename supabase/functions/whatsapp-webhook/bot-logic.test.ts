@@ -168,5 +168,7 @@ test('short words: ח searches, ה continues, א lists the recent ones', () => {
 test('entering a conversation offers the client history', () => {
   const o = withHistory(inConversation('רפאל נימני', 'כללי ללקוח'));
   assert.equal(o.kind, 'buttons');
-  assert.deepEqual(idsOf(o), ['h:7', 'h:30']);
+  assert.deepEqual(idsOf(o), ['h:1', 'h:7', 'h:30']);
+  const t = inConversation('מנחם', 'ד 2113 · Courtyard by Marriott Batumi', 1);
+  assert.ok(t.kind === 'text' && t.text.split('\n').some((l) => l === '📍 Courtyard by Marriott Batumi') && t.text.includes('\u200f📍 ד 2113'));
 });
