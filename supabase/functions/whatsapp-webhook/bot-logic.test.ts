@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askPeriod, chooseApartment, chooseCity, chooseCityClient, firstMenu, chooseClient, history, idsOf, inConversation, matchApartments, continueOf, withHistory, isHistory, isMenu, isRecent, payload, pinMenu, privateAuthor, privateNotice, privateOf, recentList, searchOf, splitCode, type Apartment } from './bot-logic.ts';
+import { askPeriod, chooseApartment, chooseCity, chooseCityClient, firstMenu, chooseClient, history, idsOf, inConversation, matchApartments, close, foundPage, foundText, continueOf, withHistory, isHistory, isMenu, isRecent, payload, pinMenu, privateAuthor, privateNotice, privateOf, recentList, searchOf, splitCode, type Apartment } from './bot-logic.ts';
 
 const apt = (i: number, city = 'בוקרשט', code: string | null = null): Apartment => ({
   property_id: `p${i}`, short_code: code, label: `Calea Victoriei ${i}, דירה ${i} · ${city}`, city, party_id: 'c1', party_name: 'אהרון לוי', country_code: 'RO',
@@ -187,4 +187,32 @@ test('search words: a country, a city or a project, in Hebrew or English (decisi
   assert.deepEqual(ids('כהן גאורגיה'), ['p3']);
   assert.deepEqual(ids('כהן'), ['p1', 'p3']);
   assert.deepEqual(ids('שום דבר'), []);
+});
+
+test('typing mistakes still find (decision 337)', () => {
+  assert.equal(close('רמניה', 'רומניה'), true);
+  assert.equal(close('אוקרינה', 'אוקראינה'), true);
+  assert.equal(close('בוקרשת', 'בוקרשט'), true);
+  assert.equal(close('כהן', 'לוי'), false);
+  const ro = { ...apt(2), party_name: 'דוד לוי' };
+  const ua = { ...apt(1, 'קייב'), country_code: 'UA', party_name: 'משה כהן' };
+  assert.deepEqual(matchApartments([ua, ro], 'רמניה').map((a) => a.property_id), ['p2']);
+  assert.deepEqual(matchApartments([ua, ro], 'לייק סיתי', (a) => (a === ua ? 'Lake city' : '')).map((a) => a.property_id), ['p1']);
+  assert.deepEqual(matchApartments([ua, ro], 'כהנ').map((a) => a.property_id), ['p1']);
+});
+
+test('more than 10 found: pages of 9 with "more", and all in one text (decision 337)', () => {
+  const list = Array.from({ length: 23 }, (_, i) => apt(i + 1, 'בוקרשט', String(i + 1)));
+  const p1 = foundPage(list, 'נמצאו 23 דירות:');
+  assert.equal(p1.kind, 'list');
+  if (p1.kind !== 'list') return;
+  assert.equal(p1.rows.length, 10);
+  assert.equal(p1.rows.at(-1)!.id, 'more:9');
+  const p3 = foundPage(list, 'x', 18);
+  if (p3.kind !== 'list') return;
+  assert.equal(p3.rows.length, 5);
+  assert.ok(!p3.rows.some((r) => r.id.startsWith('more:')));
+  const t = foundText(list);
+  assert.ok(t.includes('*ד 23*'));
+  assert.equal(foundPage(list.slice(0, 10), 'x').kind === 'list' && (foundPage(list.slice(0, 10), 'x') as any).rows.length, 10);
 });
