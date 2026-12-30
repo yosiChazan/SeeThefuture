@@ -24,6 +24,7 @@ import { LeaseTable } from '../components/LeaseTable';
 import { COUNTRY_HE, date, isCurrentOwnership, propertyTitle, roomsLabel } from '../lib/format';
 import { usePropertyEntries, useProperty } from '../lib/queries';
 import { EditableLedger, PropertyEntries } from '../components/PropertyEntries';
+import { PropertyItemSearch } from '../components/PropertyItemSearch';
 import { CityLink } from '../components/EntityLinks';
 
 
@@ -177,11 +178,12 @@ export function PropertyCard() {
             <Tabs.Panel value="purchase">
               <PropertyDeals propertyId={p.id} country={p.country_code} canEdit={access.canEdit(p.country_code)} ownerId={ownerships.find((o) => !o.valid_to)?.party.id ?? null} />
             </Tabs.Panel>
-            <Tabs.Panel value="entries">
+            <Tabs.Panel value="entries"><Stack>
+              <PropertyItemSearch propertyId={p.id} />
               <PropertyEntries propertyId={p.id} country={p.country_code} accounts={ledger.data?.accounts ?? []}>
                 <QueryState q={ledger}>{(m) => <EditableLedger accounts={m.accounts} entries={m.entries} property title={`תנועות ${propertyTitle(p)}`} clientIds={p.ownerships.map((o) => o.party.id)} />}</QueryState>
               </PropertyEntries>
-            </Tabs.Panel>
+            </Stack></Tabs.Panel>
             <Tabs.Panel value="documents">
               <PropertyFiles propertyId={p.id} country={p.country_code} />
             </Tabs.Panel>

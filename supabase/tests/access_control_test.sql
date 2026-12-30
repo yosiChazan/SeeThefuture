@@ -2221,4 +2221,23 @@ select pg_temp.check(
               where x.is_office and m.party_id = '10000000-0000-0000-0000-000000000002' and m.kind = 'income'),
   'removing the payment removes its copy in the office''s box');
 
+-- An item bought again (decision 328): the warning is seen with the report's rows, and only the
+-- function (service key) writes it.
+insert into app.repeat_warnings (row_id, transaction_id, item)
+select r.id, (select id from app.transactions where country_code = 'UA' and status = 'posted' limit 1), 'מזרן'
+from app.import_rows r where r.batch_id = '50000000-0000-0000-0000-000000000005' and r.row_ref = '001';
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from app.repeat_warnings where item = 'מזרן') = 1, 'UA finance sees the warning on a UA report row');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from app.repeat_warnings) = 0, 'RO editor does not see a UA report''s warnings');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+do $$ begin
+  insert into app.repeat_warnings (row_id, transaction_id, item) select row_id, transaction_id, 'x' from app.repeat_warnings limit 1;
+  raise exception 'staff could write a repeat warning';
+exception when insufficient_privilege then null;
+end $$;
+reset role;
+
 \echo ALL TESTS PASSED

@@ -17,6 +17,7 @@ import dayjs from 'dayjs';
 import { DateInput } from '@mantine/dates';
 import { batchStatus, monthLabel } from './Intake';
 import { PropertyAnchor } from '../components/PropertyAnchor';
+import { RepeatWarnings, useRepeatItems } from '../components/RepeatItems';
 
 const ROW_STATUS: Record<RowStatus, { label: string; color: string }> = {
   matched: { label: 'יירשם', color: 'teal' },
@@ -116,6 +117,9 @@ export function IntakeBatch() {
       return m;
     },
   });
+  // Items asked for again for the same apartment (decision 328): checked by itself once per open report.
+  const qb = q.data?.batch;
+  const repeats = useRepeatItems(id!, !!qb && (qb.status === 'in_review' || qb.status === 'parsed') && access.canEdit(qb.country_code));
   const wasIgnored = (r: ImportRow) => (r.fingerprint ? before.data?.get(r.fingerprint) ?? null : null);
 
   const groups = useMemo(() => {
@@ -323,6 +327,8 @@ export function IntakeBatch() {
             </Paper>
           )}
 
+          {repeats.status}
+
           {again.length > 0 && (
             <Alert color="orange" title={`${again.length} שורות נדחו בקליטה קודמת של הדוח`}>
               <Group justify="space-between">
@@ -394,6 +400,7 @@ export function IntakeBatch() {
                                 options={options()} onChange={(v) => setRowProperty([r.id], v)} />
                             )}
                             {!editable && !!r.raw.own_property && r.property_id && byProperty.get(r.property_id) && <Badge size="xs" color="grape" variant="light" mt={2}>{propertyTitle(byProperty.get(r.property_id)!)}</Badge>}
+                            <RepeatWarnings list={repeats.byRow.get(r.id)} propertyId={r.property_id} />
                             {wasIgnored(r) && <Badge size="xs" color="orange" variant="light" mt={2}>נדחתה בקליטה קודמת ({date(wasIgnored(r)!)})</Badge>}
                             {r.issues?.map((i) => <Text key={i} size="xs" c="dimmed">{i}</Text>)}
                             {r.raw.errors?.map((e) => (
