@@ -12,6 +12,7 @@ import { useAccess } from '../lib/access';
 import { COUNTRY_HE, date } from '../lib/format';
 import { useClients } from '../lib/queries';
 import { UserActivity } from '../components/UserActivity';
+import { toE164 } from '../lib/phone';
 import { must, supabase } from '../lib/supabase';
 import type { Country } from '../lib/types';
 
@@ -177,6 +178,13 @@ function EditUser({ user, me, onClose }: { user: UserRow; me: string; onClose: (
   const [busy, setBusy] = useState<string | null>(null), [err, setErr] = useState<string | null>(null);
   const [sentPw, setSentPw] = useState<string | null>(null);
   const firstLogin = !user.last_sign_in_at;
+  // The employee's WhatsApp number for the team bot (decision 332): the bot knows them by it.
+  const [phone, setPhone] = useState('');
+  const botNumber = useQuery({
+    queryKey: ['bot-member', user.user_id],
+    queryFn: async () => (must(await supabase.from('team_bot_members').select('phone').eq('user_id', user.user_id).eq('active', true).limit(1)) as { phone: string }[])[0]?.phone ?? '',
+  });
+  useEffect(() => { if (botNumber.data !== undefined) setPhone(botNumber.data); }, [botNumber.data]);
   const clientOptions = useMemo(() => (clients.data ?? []).map((c) => ({ value: c.id, label: c.display_name })).sort((a, b) => a.label.localeCompare(b.label, 'he')), [clients.data]);
   const self = user.user_id === me;
   const done = (msg: string) => { notifications.show({ color: 'teal', message: msg }); qc.invalidateQueries({ queryKey: ['admin-users'] }); };
@@ -194,6 +202,16 @@ function EditUser({ user, me, onClose }: { user: UserRow; me: string; onClose: (
       const keep = kind === 'staff' || kind === 'management' ? Object.values(roles).filter((r): r is Role => !!r) : [];
       must(await supabase.from('user_country_roles').delete().eq('user_id', user.user_id));
       if (keep.length) must(await supabase.from('user_country_roles').insert(keep.map((r) => ({ ...r, user_id: user.user_id }))));
+      // The bot number: one per employee; a cleared field takes it away.
+      const e164 = kind !== 'client' && phone.trim() ? toE164(phone) : null;
+      if (phone.trim() && kind !== 'client' && !e164) throw new Error('מספר הוואטסאפ לא תקין');
+      if (e164) {
+        const other = must(await supabase.from('team_bot_members').select('user_id, name').eq('phone', e164).maybeSingle()) as { user_id: string | null; name: string } | null;
+        if (other?.user_id && other.user_id !== user.user_id) throw new Error(`המספר כבר שייך ל${other.name}`);
+      }
+      must(await supabase.from('team_bot_members').delete().eq('user_id', user.user_id).neq('phone', e164 ?? ''));
+      if (e164) must(await supabase.from('team_bot_members').upsert({ phone: e164, name: name.trim(), user_id: user.user_id, active: true }));
+      qc.invalidateQueries({ queryKey: ['bot-member', user.user_id] });
     }
     done('ההרשאות נשמרו'); onClose();
   });
@@ -231,6 +249,10 @@ function EditUser({ user, me, onClose }: { user: UserRow; me: string; onClose: (
           </Table>
         )}
         {kind === 'staff' && !Object.values(roles).some(Boolean) && <Text size="xs" c="orange">עובד/ת בלי אף מדינה לא רואה כלום.</Text>}
+        {(kind === 'staff' || kind === 'management' || kind === 'admin') && (
+          <TextInput label="מספר וואטסאפ לבוט הצוות" description="הבוט מזהה את העובד לפי המספר הזה. הודעות מגיעות אליו רק משיחות שהוא צורף אליהן בכרטיס הנכס."
+            placeholder="למשל 052-1234567" dir="ltr" value={phone} onChange={(e) => setPhone(e.currentTarget.value)} />
+        )}
         {err && <Alert color="red">{err}</Alert>}
         <Group justify="flex-end"><Button variant="default" onClick={onClose}>ביטול</Button><Button onClick={save} loading={busy === 'save'}>שמירה</Button></Group>
 

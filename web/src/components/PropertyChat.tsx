@@ -1,4 +1,4 @@
-import { Alert, Badge, Box, Button, Center, FileInput, Group, Loader, Modal, Paper, Stack, Table, Text, Textarea } from '@mantine/core';
+import { Alert, Badge, Box, Button, Center, CloseButton, FileInput, Group, Loader, Modal, Paper, Select, Stack, Table, Text, Textarea, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconFileZip, IconSend } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,6 +10,7 @@ import type { Country } from '../lib/types';
 import { must, supabase } from '../lib/supabase';
 import { importKeys, parseWaExport, senders, type WaExportMessage } from '../lib/waExport';
 import { Thumb } from '../pages/TeamLog';
+import { useStaff } from './ManualTopics';
 
 // The apartment's conversation (SPEC decision 322): every team-log line on this apartment (from the
 // team bot in WhatsApp, from the system, and imported) as one chat, oldest first. A line written
@@ -47,10 +48,18 @@ export function PropertyChat({ propertyId, country, ownerId }: { propertyId: str
       .order('created_at', { ascending: false }).limit(LIMIT)) as unknown as Line[]).reverse(),
   });
   useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [lines.data?.length]);
-  // Who is in the conversation (decision 331): the team-bot members who get its lines in WhatsApp.
+  // The people of the conversation (decisions 331, 332), added by hand: only they get its lines from
+  // the team bot, those with a WhatsApp number in the users screen.
   const members = useQuery({
     queryKey: ['property-chat-members', propertyId],
-    queryFn: async () => must(await supabase.rpc('property_chat_members', { p_property: propertyId })) as { name: string; user_id: string }[],
+    queryFn: async () => must(await supabase.rpc('property_chat_members', { p_property: propertyId })) as { user_id: string; name: string; on_whatsapp: boolean }[],
+  });
+  const staff = useStaff();
+  const membersChange = useMutation({
+    mutationFn: async ({ user, add }: { user: string; add: boolean }) => must(add
+      ? await supabase.from('chat_members').insert({ property_id: propertyId, user_id: user })
+      : await supabase.from('chat_members').delete().eq('property_id', propertyId).eq('user_id', user)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['property-chat-members', propertyId] }),
   });
 
   const write = useMutation({
@@ -73,12 +82,24 @@ export function PropertyChat({ propertyId, country, ownerId }: { propertyId: str
       </Group>
       {members.data && (
         <Group gap={6}>
-          <Text size="sm" fw={600}>בשיחה בוואטסאפ:</Text>
-          {members.data.length
-            ? members.data.map((m) => <Badge key={m.user_id} variant="light" color={colorOf(m.name)} radius="sm">{m.name}</Badge>)
-            : <Text size="sm" c="dimmed">אף חבר בבוט הצוות עוד לא מקבל את ההודעות על הדירה הזו</Text>}
+          <Text size="sm" fw={600}>בשיחה:</Text>
+          {members.data.map((m) => (
+            <Tooltip key={m.user_id} label={m.on_whatsapp ? 'מקבל את ההודעות בוואטסאפ' : 'אין לו מספר וואטסאפ במסך המשתמשים, ולכן הוא רואה רק כאן'}>
+              <Badge variant="light" color={m.on_whatsapp ? colorOf(m.name) : 'gray'} radius="sm"
+                rightSection={canEdit ? <CloseButton size="xs" aria-label={`הסרת ${m.name}`} onClick={() => membersChange.mutate({ user: m.user_id, add: false })} /> : undefined}>
+                {m.name}{m.on_whatsapp ? '' : ' (בלי וואטסאפ)'}
+              </Badge>
+            </Tooltip>
+          ))}
+          {!members.data.length && <Text size="sm" c="dimmed">עוד אף אחד. רק מי שבשיחה מקבל את ההודעות על הדירה מהבוט.</Text>}
+          {canEdit && (
+            <Select size="xs" w={170} placeholder="+ הוספה לשיחה" searchable value={null} nothingFoundMessage="לא נמצא"
+              data={(staff.data ?? []).filter((x) => !members.data.some((m) => m.user_id === x.user_id)).map((x) => ({ value: x.user_id, label: x.display_name }))}
+              onChange={(v) => v && membersChange.mutate({ user: v, add: true })} />
+          )}
         </Group>
       )}
+      {membersChange.error && <Text size="xs" c="red">{(membersChange.error as Error).message}</Text>}
       <Paper withBorder radius="md" p="sm" bg="var(--mantine-color-gray-0)" style={{ height: 'calc(100vh - 340px)', minHeight: 320, overflowY: 'auto' }}>
         {lines.isLoading ? <Center h="100%"><Loader size="sm" /></Center>
           : !data.length ? <Center h="100%"><Text c="dimmed" size="sm">אין עדיין הודעות על הדירה</Text></Center>

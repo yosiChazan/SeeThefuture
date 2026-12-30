@@ -2115,6 +2115,13 @@ reset role;
 -- Team bot as a group per client (decision 319)
 insert into app.team_bot_members (phone, name, user_id) values ('+972500000002', 'UA finance', '00000000-0000-0000-0000-00000000000c');
 set role service_role;
+select pg_temp.check(not exists (select 1 from app.team_bot_audience('10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001')),
+  'a line goes to no one who was not added to the conversation (decision 332)');
+reset role;
+insert into app.chat_members (property_id, user_id) values ('30000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000c');
+set role service_role;
+select pg_temp.check((select array_agg(phone) from app.team_bot_audience('10000000-0000-0000-0000-000000000001', null)) = array['+972500000002'],
+  'a general line on the client goes to the members of its apartments');
 select pg_temp.check((select array_agg(phone) from app.team_bot_audience('10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001')) = array['+972500000002'],
   'a line on a client goes to the members who may see that client, not to other countries');
 reset role;
@@ -2251,11 +2258,19 @@ end $$;
 
 -- Who is in an apartment's conversation (decision 331)
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
-select pg_temp.check((select array_agg(name) from app.property_chat_members('30000000-0000-0000-0000-000000000001')) = array['UA finance'],
-  'staff see who gets the apartment''s conversation');
+select pg_temp.check((select array_agg(name || ':' || on_whatsapp) from app.property_chat_members('30000000-0000-0000-0000-000000000001')) = array['UA finance:true'],
+  'staff see who is in the apartment''s conversation, and that WhatsApp reaches them');
+delete from app.chat_members where property_id = '30000000-0000-0000-0000-000000000001' and user_id = '00000000-0000-0000-0000-00000000000c';
+select pg_temp.check(not exists (select 1 from app.property_chat_members('30000000-0000-0000-0000-000000000001')), 'an editor removes someone from the conversation');
+insert into app.chat_members (property_id, user_id) values ('30000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000c');
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
 select pg_temp.check(not exists (select 1 from app.property_chat_members('30000000-0000-0000-0000-000000000001')), 'not for an apartment in another country');
+do $$ begin
+  insert into app.chat_members (property_id, user_id) values ('30000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000b');
+  raise exception 'FAILED: added someone to a conversation in another country';
+exception when insufficient_privilege then raise notice 'ok - people are added only to conversations of one''s countries';
+end $$;
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
 select pg_temp.check(not exists (select 1 from app.property_chat_members('30000000-0000-0000-0000-000000000001')), 'a client sees no members');
