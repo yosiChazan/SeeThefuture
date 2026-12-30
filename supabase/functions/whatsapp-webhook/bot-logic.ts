@@ -11,6 +11,7 @@ export type Outgoing =
   | { kind: 'link'; text: string; button: string; url: string }
   | { kind: 'template'; name: string; lang: string; params: string[]; text: string }
   | { kind: 'media'; media: 'image' | 'video' | 'audio' | 'document'; url: string; caption: string }
+  | { kind: 'reaction'; message_id: string; emoji: string }
   | { kind: 'flow'; text: string; button: string; flow_id: string; token: string; mode: 'draft' | 'published'; data: Record<string, string> };
 
 export type Apartment = { property_id: string; short_code: string | null; label: string; city: string; party_id: string | null; party_name: string | null; country_code: string };
@@ -28,6 +29,55 @@ export function splitCode(text: string): { code: string; rest: string } | null {
 
 export const isHistory = (text: string) => /^\s*(היסטוריה|history)\s*[?.!]*\s*$/i.test(text ?? '');
 export const isCancel = (text: string) => /^\s*(ביטול|cancel)\s*$/i.test(text ?? '');
+
+// The pinned menu (decision 329): one message that each member pins in the chat. Two buttons send
+// at once ("המשך שיחה", "שיחות אחרונות"); search and a private line are links that only leave a draft
+// in the typing box ("חיפוש ", "פרטי יוסי "), since a WhatsApp button always sends.
+export const isMenu = (text: string) => /^\s*(תפריט|menu)\s*$/i.test(text ?? '');
+// "חיפוש נימני" → 'נימני'; "חיפוש" alone → ''; anything else → null.
+export function searchOf(text: string): string | null {
+  const m = /^\s*חיפוש(?:$|[\s:,]+([\s\S]*))$/.exec(text ?? '');
+  return m ? (m[1] ?? '').trim() : null;
+}
+// "פרטי יוסי מה שלומך" → to the member named יוסי. The longest matching name wins.
+export function privateOf(text: string, names: string[]): { to: string; rest: string } | null {
+  const m = /^\s*פרטי[\s:,]+([\s\S]*)$/.exec(text ?? '');
+  if (!m) return null;
+  const after = m[1];
+  const to = [...names].sort((a, b) => b.length - a.length).find((n) => n && (after === n || after.startsWith(n + ' ') || after.startsWith(n + '\n') || after.startsWith(n + ',') || after.startsWith(n + ':')));
+  return to ? { to, rest: after.slice(to.length).replace(/^[\s,:]+/, '').trim() } : null;
+}
+const draft = (number: string, text: string) => `https://wa.me/${number.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
+export function pinMenu(number: string, privateTo: string[]): Outgoing {
+  const lines = [
+    '📌 *תפריט* (כדאי להצמיד: לחיצה ארוכה על ההודעה ← הצמדה)',
+    '',
+    `🔍 *חיפוש* – משאיר "חיפוש" בתיבה, מוסיפים שם ושולחים:\n${draft(number, 'חיפוש ')}`,
+    ...privateTo.map((n) => `🔒 *פרטי ל${n}* – רק אליו, לא על לקוח:\n${draft(number, `פרטי ${n} `)}`),
+    '',
+    '*המשך שיחה* – מה שתכתוב נשמר על השיחה האחרונה.',
+    '*שיחות אחרונות* – 10 השיחות האחרונות, לבחירה.',
+  ];
+  return { kind: 'buttons', text: cut(lines.join('\n'), 1024), buttons: [{ id: 'pin:cont', title: 'המשך שיחה' }, { id: 'pin:recent', title: 'שיחות אחרונות' }] };
+}
+export type Recent = { party_id: string; property_id: string | null; client: string; place: string; at: string };
+export function recentList(items: Recent[]): Outgoing {
+  if (!items.length) return { kind: 'text', text: 'אין עדיין שיחות. אפשר לחפש לקוח בקישור "חיפוש" שבתפריט.' };
+  return { kind: 'list', text: 'השיחות האחרונות, החדשה למעלה:', button: 'בחירת שיחה',
+    rows: items.slice(0, 10).map((r) => ({ id: `r:${r.party_id}:${r.property_id ?? 'g'}`, title: cut(r.client, 24), description: cut(`${r.place} · ${when(r.at)}`, 72) })) };
+}
+export function inConversation(client: string, place: string, saved = 0): Outgoing {
+  return { kind: 'text', text: `${saved ? `נשמר${saved > 1 ? ` (${saved} הודעות)` : ''}. ` : ''}עכשיו בשיחה: *${client}* · ${place}. מה שתכתוב מעכשיו נשמר שם, עד "ביטול" או בחירת שיחה אחרת.` };
+}
+// A private line (decision 329), and how its author is read back from it for a swipe-reply.
+export const PRIVATE_MARK = '🔒 ';
+export function privateNotice(author: string, body: string): string {
+  return cut(`${PRIVATE_MARK}*${author}* (פרטי):\n${body}`, 4096);
+}
+export function privateAuthor(sent: string | null): string | null {
+  const m = new RegExp(`^${PRIVATE_MARK}\\*([^*]+)\\* \\(פרטי\\)`).exec(sent ?? '');
+  return m ? m[1] : null;
+}
 
 export function apartmentTitle(a: Apartment): string {
   return a.short_code ? `${a.short_code} · ${a.label}` : a.label;
@@ -118,11 +168,11 @@ export function saved(clientName: string, where: string, count: number): Outgoin
   return { kind: 'text', text: `נשמר על ${clientName}, ${where}${count > 1 ? ` (${count} הודעות)` : ''}.` };
 }
 
-const when = (iso: string) => {
+function when(iso: string) {
   const p = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(iso));
   const v = (t: string) => p.find((x) => x.type === t)?.value ?? '';
   return `${v('day')}.${v('month')} ${v('hour')}:${v('minute')}`;
-};
+}
 const MEDIA_HE: Record<string, string> = { image: 'תמונה', video: 'סרטון', audio: 'הקלטה', document: 'קובץ', sticker: 'מדבקה' };
 export const mediaName = (kind: string | null) => MEDIA_HE[kind ?? ''] ?? 'קובץ';
 export const placeOf = (l: LogLine) => (l.property_id ? (l.short_code ?? l.label ?? 'דירה') : 'כללי');
@@ -179,6 +229,7 @@ export function noticeTemplate(name: string, lang: string, author: string, clien
 export function payload(to: string, o: Outgoing): Record<string, unknown> {
   const base = { messaging_product: 'whatsapp', recipient_type: 'individual', to };
   if (o.kind === 'text') return { ...base, type: 'text', text: { body: o.text, preview_url: false } };
+  if (o.kind === 'reaction') return { ...base, type: 'reaction', reaction: { message_id: o.message_id, emoji: o.emoji } };
   if (o.kind === 'template') return { ...base, type: 'template', template: { name: o.name, language: { code: o.lang }, components: [{ type: 'body', parameters: o.params.map((t) => ({ type: 'text', text: t })) }] } };
   if (o.kind === 'media') return { ...base, type: o.media, [o.media]: o.media === 'audio' ? { link: o.url } : { link: o.url, caption: o.caption } };
   if (o.kind === 'flow') return { ...base, type: 'interactive', interactive: { type: 'flow', body: { text: o.text }, action: { name: 'flow', parameters: {
@@ -197,6 +248,7 @@ export function asText(o: Outgoing): string {
   if (o.kind === 'flow') return `${o.text}\n📋 ${o.button}`;
   if (o.kind === 'media') return `[${mediaName(o.media)}] ${o.caption}`;
   if (o.kind === 'template') return o.text;
+  if (o.kind === 'reaction') return o.emoji;
   const opts = o.kind === 'buttons' ? o.buttons.map((b) => b.title) : o.rows.map((r) => r.title);
   return `${o.text}\n${opts.map((t) => `▫️ ${t}`).join('\n')}`;
 }

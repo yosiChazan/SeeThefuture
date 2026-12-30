@@ -12,7 +12,8 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { FLOW_JSON, type Item, apartments, publicKeyPem, recent as recentItems, search } from './flow-logic.ts';
 import {
   type Apartment, type Client, type Outgoing, apartmentTitle, askPeriod, asText, chooseApartment, chooseCity, chooseCityClient, chooseClient,
-  firstMenu, history, HISTORY_MAX, idsOf, notice, noticeTemplate, isCancel, isHistory, payload, pickLink, saved, splitCode,
+  firstMenu, history, HISTORY_MAX, idsOf, inConversation, isMenu, notice, noticeTemplate, isCancel, isHistory, payload, pickLink, pinMenu,
+  privateAuthor, privateNotice, privateOf, type Recent, recentList, saved, searchOf, splitCode,
 } from './bot-logic.ts';
 
 export type BotCall = { message_id: string; phone: string; reply_id: string | null; received_at: string; sent_at: string };
@@ -30,6 +31,11 @@ const KEEP_MS = 3 * 60 * 1000;
 const PICK_MS = 30 * 60 * 1000;
 // A menu left open longer than this is forgotten: the next message opens a fresh one.
 const OPEN_MS = 10 * 60 * 1000;
+// "המשך שיחה" (decision 329): what is written goes on the chosen conversation while the member keeps
+// writing; after this long without a word, the next message asks again.
+const CONT_MS = 2 * 3600 * 1000;
+// The members a private line can go to, by name ("פרטי יוסי …"); the pinned menu has a link for each.
+const PRIVATE_TO = () => (env('TEAM_PRIVATE_TO') || 'יוסי').split(',').map((x) => x.trim()).filter(Boolean);
 
 // Kept while the function is awake.
 let sender: { pid: string; key: string; at: number } | null = null;
@@ -39,7 +45,7 @@ export async function runBot(admin: SupabaseClient<any, any, any>, call: BotCall
   const phone = `+${String(call.phone ?? '').replace(/\D/g, '')}`;
   const [{ data: member }, { data: msg }, { data: st0 }] = await Promise.all([
     admin.from('team_bot_members').select('phone, name, user_id, party_id').eq('phone', phone).eq('active', true).maybeSingle(),
-    admin.from('messages').select('id, conversation_id, body, kind, media_path, created_at, reply_to').eq('id', call.message_id).maybeSingle(),
+    admin.from('messages').select('id, conversation_id, body, kind, media_path, created_at, reply_to, wa_message_id').eq('id', call.message_id).maybeSingle(),
     admin.from('team_bot_state').select('*').eq('phone', phone).maybeSingle(),
   ]);
   if (!member || !msg) return;
@@ -71,6 +77,7 @@ async function send(admin: SupabaseClient<any, any, any>, member: Member, conver
   timing.sent = new Date().toISOString();
   if (!r.ok) throw new Error(`send: ${j.error?.code ?? r.status} ${j.error?.message ?? ''}`);
   const now = timing.sent;
+  if (o.kind === 'reaction') return null;
   await Promise.all([
     admin.from('messages').insert({
       conversation_id: conversation, direction: 'out', body: asText(o), kind: o.kind === 'text' ? 'text' : 'interactive', origin: 'bot',
@@ -134,6 +141,8 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
   const assign = async (party: string, property: Apartment | null, generalCountry: string | null, partyName?: string) => {
     const ids = st.pending;
     const name = partyName ?? property?.party_name ?? st.options.client_name ?? 'הלקוח';
+    // A conversation chosen from the pinned menu (search or recent, decision 329), or with nothing waiting: the member is now in it.
+    if (st.options.mode === 'go' || !ids.length) return enter(party, property, property?.country_code ?? generalCountry, name);
     await Promise.all([
       ids.length ? admin.from('team_log').update({
         party_id: party, property_id: property?.property_id ?? null, country_code: property?.country_code ?? generalCountry, assigned_at: new Date().toISOString(),
@@ -144,10 +153,52 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     if (ids.length) await notify(admin, ids);
   };
 
+  // Into a conversation: what waits is saved there, and what comes next goes there too.
+  const enter = async (party: string, property: Apartment | null, country: string | null, name: string) => {
+    const ids = st.pending;
+    const place = property ? apartmentTitle(property) : 'כללי ללקוח';
+    if (ids.length) await admin.from('team_log').update({ party_id: party, property_id: property?.property_id ?? null, country_code: country, assigned_at: new Date().toISOString() }).in('id', ids);
+    await say(inConversation(name, place, ids.length));
+    await save({ step: 'cont', pending: [], options: { cont: { party, property: property?.property_id ?? null, country, name, place } },
+      last_party_id: party, last_property_id: property?.property_id ?? null, last_at: new Date().toISOString() });
+    if (ids.length) await notify(admin, ids);
+  };
+  const enterById = async (party: string, propertyId: string | null) => {
+    const list = await all();
+    if (propertyId) {
+      const a = list.find((x) => x.property_id === propertyId) ?? (await some({ party })).find((x) => x.property_id === propertyId);
+      if (!a) return say({ kind: 'text', text: 'השיחה הזו לא נמצאה, או שאין לך הרשאה אליה.' });
+      return enter(party, a, a.country_code, a.party_id === party ? (a.party_name ?? 'הלקוח') : ((await some({ party }))[0]?.party_name ?? 'הלקוח'));
+    }
+    const mine = (await some({ party }));
+    if (!mine.length) return say({ kind: 'text', text: 'השיחה הזו לא נמצאה, או שאין לך הרשאה אליה.' });
+    return enter(party, null, mine[0].country_code, mine[0].party_name ?? 'הלקוח');
+  };
+  // The 10 conversations with the latest lines, among those the member may see.
+  const recentConversations = async (): Promise<Recent[]> => {
+    const [list, { data }] = await Promise.all([
+      all(),
+      admin.from('team_log').select('party_id, property_id, created_at').not('party_id', 'is', null).not('assigned_at', 'is', null).order('created_at', { ascending: false }).limit(500),
+    ]);
+    const parties = new Map(list.filter((a) => a.party_id).map((a) => [a.party_id!, a.party_name ?? 'הלקוח']));
+    const seen = new Set<string>();
+    const out: Recent[] = [];
+    for (const l of (data ?? []) as any[]) {
+      const k = `${l.party_id}:${l.property_id ?? 'g'}`;
+      if (seen.has(k)) continue;
+      const a = l.property_id ? list.find((x) => x.property_id === l.property_id) : null;
+      if (l.property_id ? !a : !parties.has(l.party_id)) continue;
+      seen.add(k);
+      out.push({ party_id: l.party_id, property_id: l.property_id, client: parties.get(l.party_id) ?? a?.party_name ?? 'הלקוח', place: a ? apartmentTitle(a) : 'כללי', at: l.created_at });
+      if (out.length === 10) break;
+    }
+    return out;
+  };
+
   const showClient = async (party: string, name: string) => {
     if (st.options.mode === 'history') return menu(askPeriod(name), 'history_period', { client: party, client_name: name });
     const list = await some({ party });
-    if (list.length === 1) return assign(party, list[0], null, name);
+    if (list.length === 1 && st.options.mode !== 'go') return assign(party, list[0], null, name);
     return menu(chooseApartment(list, `איזו דירה של ${name}?`, { party_id: party }), 'pick_apartment', { client: party, client_name: name, client_country: list[0]?.country_code ?? null });
   };
 
@@ -180,6 +231,17 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
   };
 
   // A tapped choice.
+  if (replyId === 'pin:recent') return menu(recentList(await recentConversations()), 'recent');
+  if (replyId === 'pin:cont') {
+    const c = st.options.cont;
+    if (c?.party) return enter(c.party, c.property ? await byId(c.property) ?? (await some({ party: c.party })).find((x) => x.property_id === c.property) ?? null : null, c.country, c.name);
+    if (st.last_party_id) return enterById(st.last_party_id, st.last_property_id);
+    return say({ kind: 'text', text: 'אין עדיין שיחה אחרונה. אפשר לבחור ב"שיחות אחרונות" או לחפש לקוח.' });
+  }
+  if (replyId?.startsWith('r:')) {
+    const [, party, prop] = replyId.split(':');
+    return enterById(party, prop === 'g' ? null : prop);
+  }
   if (replyId) {
     if (!(st.options.ids ?? []).includes(replyId)) return say({ kind: 'text', text: 'הבחירה הזו כבר לא בתוקף. אפשר לכתוב שוב.' });
     if (replyId === 'cancel') { await save({ step: 'idle', options: {}, pending: [] }); return say({ kind: 'text', text: 'בוטל. ההודעה נשארת בהודעות הצוות, ממתינה לשיוך.' }); }
@@ -243,7 +305,58 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     }
   }
 
-  if (isText && isCancel(text)) { await save({ step: 'idle', options: {}, pending: [] }); return say({ kind: 'text', text: 'בוטל. מה שנכתב נשאר בהודעות הצוות, ממתין לשיוך.' }); }
+  // A private line (decision 329): "פרטי יוסי …" goes only to that member, not on any client, and is
+  // not kept in the team log. A swipe-reply to a private line goes back to its author the same way.
+  const priv = isText ? privateOf(text, PRIVATE_TO()) : null;
+  let privTo: string | null = priv?.to ?? null;
+  let privBody = priv?.rest ?? '';
+  if (!privTo && msg.reply_to) {
+    const { data: orig } = await admin.from('messages').select('body').eq('wa_message_id', msg.reply_to).eq('conversation_id', conv).maybeSingle();
+    const back = privateAuthor(orig?.body ?? null);
+    if (back) { privTo = back; privBody = text; }
+  }
+  if (privTo) {
+    const { data: to } = await admin.from('team_bot_members').select('phone, name, user_id, party_id').eq('name', privTo).eq('active', true).limit(1).maybeSingle();
+    if (!to) return say({ kind: 'text', text: `לא נמצא חבר בוט בשם ${privTo}.` });
+    if (!privBody && !msg.media_path) return say({ kind: 'text', text: `מה לכתוב ל${privTo}? כותבים אחרי "פרטי ${privTo}".` });
+    const { data: toConv } = await admin.from('conversations').select('id').eq('wa_phone', to.phone).maybeSingle();
+    if (!toConv) return say({ kind: 'text', text: `ל${privTo} אין עדיין שיחה עם הבוט.` });
+    const head = privateNotice(member.name, privBody);
+    try {
+      if (msg.media_path) {
+        const { data: signed } = await admin.storage.from('whatsapp').createSignedUrl(msg.media_path, 6 * 3600);
+        const media = (['image', 'video', 'audio'].includes(msg.kind) ? msg.kind : 'document') as 'image' | 'video' | 'audio' | 'document';
+        if (signed?.signedUrl) await send(admin, to as Member, toConv.id, { kind: 'media', media, url: signed.signedUrl, caption: head.slice(0, 1024) }, {});
+        if (media === 'audio' || !signed?.signedUrl) await send(admin, to as Member, toConv.id, { kind: 'text', text: head }, {});
+      } else await send(admin, to as Member, toConv.id, { kind: 'text', text: head }, {});
+    } catch {
+      return say({ kind: 'text', text: `לא נשלח ל${privTo}: וואטסאפ שולחת רק למי שכתב לבוט ב-24 השעות האחרונות.` });
+    }
+    if (msg.wa_message_id) await say({ kind: 'reaction', message_id: msg.wa_message_id, emoji: '🔒' }).catch(() => null);
+    return;
+  }
+
+  if (isText && isCancel(text)) {
+    const wasIn = st.step === 'cont';
+    await save({ step: 'idle', options: {}, pending: [] });
+    return say({ kind: 'text', text: wasIn ? 'יצאת מהשיחה. מה שתכתוב עכשיו ישאל שוב על איזו דירה.' : 'בוטל. מה שנכתב נשאר בהודעות הצוות, ממתין לשיוך.' });
+  }
+
+  // The pinned menu, on request.
+  if (isText && isMenu(text)) return say(pinMenu(env('TEAM_BOT_NUMBER') || (await admin.from('whatsapp_account').select('display_phone').eq('id', 1).maybeSingle()).data?.display_phone || '972557750300', PRIVATE_TO()));
+
+  // "חיפוש נימני", from the menu's search link: the conversation to go into.
+  const q = isText ? searchOf(text) : null;
+  if (q !== null) {
+    if (!q) { await save({ step: 'search', options: { mode: 'go' } }); return say({ kind: 'text', text: 'הקלד חלק משם הלקוח' }); }
+    st.options = { mode: 'go' };
+    const { data: found } = await admin.rpc('team_bot_clients', { p_user: member.user_id, p_q: q });
+    const list = (found ?? []) as Client[];
+    if (list.length === 1) return showClient(list[0].party_id, list[0].name);
+    const o = chooseClient(list, q);
+    if (o.kind === 'text') { await save({ step: 'search', options: { mode: 'go' } }); return say(o); }
+    return menu(o, 'pick_client', { q });
+  }
 
   // Typed letters of a client's name.
   if (isText && st.step === 'search') {
@@ -261,6 +374,21 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     if (st.last_party_id) return menu(askPeriod(last ?? 'הלקוח'), 'history_period', { mode: 'history', client: st.last_party_id, client_name: last ?? 'הלקוח' });
     await save({ step: 'search', options: { mode: 'history' } });
     return say({ kind: 'text', text: 'על איזה לקוח? הקלד חלק מהשם' });
+  }
+
+  // In a conversation (decision 329): saved there at once, sent to the others, and marked ✓.
+  const c = st.options.cont;
+  if (st.step === 'cont' && c?.party && st.last_at && Date.now() - Date.parse(st.last_at) < CONT_MS && !(isText && splitCode(text) && (await all()).some((a) => a.short_code === splitCode(text)!.code))) {
+    const { data: line, error } = await admin.from('team_log').insert({
+      source: 'whatsapp', author_user_id: member.user_id, author_phone: member.phone, author_name: member.name,
+      body: text || (msg.media_path ? null : `[${msg.kind}]`), media_path: msg.media_path ?? null, media_kind: isText ? null : msg.kind, message_id: msg.id,
+      party_id: c.party, property_id: c.property, country_code: c.country, assigned_at: new Date().toISOString(),
+    }).select('id').single();
+    if (error) throw error;
+    await save({ last_at: new Date().toISOString() });
+    if (msg.wa_message_id) await say({ kind: 'reaction', message_id: msg.wa_message_id, emoji: '✅' }).catch(() => null);
+    await notify(admin, [line.id]);
+    return;
   }
 
   // An apartment code first: saved at once (with anything that was waiting).
