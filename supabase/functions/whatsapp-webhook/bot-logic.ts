@@ -20,12 +20,14 @@ export type LogLine = { created_at: string; author_name: string; body: string | 
 
 const cut = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1) + '…');
 
-// "B17 the boiler broke" → { code: 'B17', rest: 'the boiler broke' }. Only letters then digits,
-// as the first word.
+// "ד 48 the boiler broke" → { code: '48', rest: 'the boiler broke' } (decision 330): ד, then the
+// apartment's code, its number with a letter when the number repeats ("ד 48A"), or the old form
+// ("ד B17"). Without the ד a message that starts with a number is just a message.
 export function splitCode(text: string): { code: string; rest: string } | null {
-  const m = /^\s*([A-Za-z]{1,3}[0-9]{1,4})(?=$|[\s,.:;\-–])[\s,.:;\-–]*([\s\S]*)$/.exec(text ?? '');
+  const m = /^\s*ד\s*([0-9]{1,4}[A-Za-z]?|[A-Za-z]{1,3}[0-9]{1,4})(?=$|[\s,.:;\-–])[\s,.:;\-–]*([\s\S]*)$/.exec(text ?? '');
   return m ? { code: m[1].toUpperCase(), rest: m[2].trim() } : null;
 }
+export const codeName = (code: string) => `ד ${code}`;
 
 export const isHistory = (text: string) => /^\s*(היסטוריה|history)\s*[?.!]*\s*$/i.test(text ?? '');
 export const isCancel = (text: string) => /^\s*(ביטול|cancel)\s*$/i.test(text ?? '');
@@ -68,7 +70,7 @@ export function pinMenu(number: string, privateTo: string[]): Outgoing {
     '*המשך שיחה* – מה שתכתוב נשמר על השיחה האחרונה.',
     '*שיחות אחרונות* – 10 השיחות האחרונות, לבחירה.',
     '',
-    'קיצורים בהקלדה: *ח* נימני (חיפוש) · *ה* והטקסט (המשך) · *א* (אחרונות) · *פ* והטקסט (פרטי)',
+    'קיצורים בהקלדה: *ח* נימני (חיפוש) · *ה* והטקסט (המשך) · *א* (אחרונות) · *פ* והטקסט (פרטי) · *ד* 48 והטקסט (דירה לפי הקוד)',
   ];
   return { kind: 'buttons', text: cut(lines.join('\n'), 1024), buttons: [{ id: 'pin:cont', title: 'המשך שיחה' }, { id: 'pin:recent', title: 'שיחות אחרונות' }] };
 }
@@ -81,6 +83,11 @@ export function recentList(items: Recent[]): Outgoing {
 export function inConversation(client: string, place: string, saved = 0): Outgoing {
   return { kind: 'text', text: `${saved ? `נשמר${saved > 1 ? ` (${saved} הודעות)` : ''}. ` : ''}עכשיו בשיחה: *${client}* · ${place}. מה שתכתוב מעכשיו נשמר שם, עד "ביטול" או בחירת שיחה אחרת.` };
 }
+// Entering a conversation comes with the client's history a tap away.
+export function withHistory(o: Outgoing): Outgoing {
+  const text = o.kind === 'text' ? o.text : '';
+  return { kind: 'buttons', text: cut(`${text}\n\nהיסטוריה של הלקוח:`, 1024), buttons: [{ id: 'h:7', title: 'שבוע אחרון' }, { id: 'h:30', title: 'חודש אחרון' }] };
+}
 // A private line (decision 329), and how its author is read back from it for a swipe-reply.
 export const PRIVATE_MARK = '🔒 ';
 export function privateNotice(author: string, body: string): string {
@@ -92,12 +99,12 @@ export function privateAuthor(sent: string | null): string | null {
 }
 
 export function apartmentTitle(a: Apartment): string {
-  return a.short_code ? `${a.short_code} · ${a.label}` : a.label;
+  return a.short_code ? `${codeName(a.short_code)} · ${a.label}` : a.label;
 }
 
 // The search window (decision 312): a button that opens the page, first of all.
 export function pickLink(url: string): Outgoing {
-  return { kind: 'link', text: 'על איזו דירה לשמור? לחץ על "חיפוש לקוח", הקלד שם ובחר דירה.\n\nבלי לחכות בכלל: קוד דירה ואחריו הטקסט, למשל B17 נשבר הדוד', button: 'חיפוש לקוח', url };
+  return { kind: 'link', text: 'על איזו דירה לשמור? לחץ על "חיפוש לקוח", הקלד שם ובחר דירה.\n\nבלי לחכות בכלל: ד, קוד הדירה והטקסט, למשל ד 48 נשבר הדוד', button: 'חיפוש לקוח', url };
 }
 
 // The first question, a ready list: the apartments this person wrote about lately (one tap and
@@ -109,7 +116,7 @@ export function firstMenu(recent: Apartment[], isManager: boolean): Outgoing {
     { id: 'search', title: 'חיפוש בהקלדה כאן', description: 'הקלדת חלק משם הלקוח בצ\'אט' },
     { id: 'cancel', title: 'ביטול' },
   ];
-  const rows: Row[] = recent.slice(0, 10 - fixed.length).map((a) => ({ id: `p:${a.property_id}`, title: cut(a.short_code ? `${a.short_code} · ${a.party_name ?? ''}` : (a.party_name ?? a.label), 24), description: cut(a.label, 72) }));
+  const rows: Row[] = recent.slice(0, 10 - fixed.length).map((a) => ({ id: `p:${a.property_id}`, title: cut(a.short_code ? `${codeName(a.short_code)} · ${a.party_name ?? ''}` : (a.party_name ?? a.label), 24), description: cut(a.label, 72) }));
   const text = rows.length ? 'או מהרשימה: הדירות שכתבת עליהן לאחרונה, לפי עיר, או ביטול.' : 'או: לפי עיר, או ביטול.';
   return { kind: 'list', text: cut(text, 1024), button: 'בחירת דירה', rows: [...rows, ...fixed] };
 }
@@ -147,7 +154,7 @@ export function chooseCityClient(city: string, all: Apartment[], group?: number)
 export function chooseApartment(list: Apartment[], heading: string, general?: { party_id: string }): Outgoing {
   const extra = general ? 1 : 0;
   if (list.length + extra <= 10) {
-    const rows: Row[] = list.map((a) => ({ id: `p:${a.property_id}`, title: cut(a.short_code ?? a.label, 24), description: cut(`${a.label}${a.party_name ? ' · ' + a.party_name : ''}`, 72) }));
+    const rows: Row[] = list.map((a) => ({ id: `p:${a.property_id}`, title: cut(a.short_code ? `${codeName(a.short_code)} · ${a.label}` : a.label, 24), description: cut(`${a.label}${a.party_name ? ' · ' + a.party_name : ''}`, 72) }));
     if (general) rows.push({ id: `g:${general.party_id}`, title: 'כללי ללקוח', description: 'נוגע ללקוח ולא לדירה אחת' });
     return { kind: 'list', text: cut(heading, 1024), button: 'בחירת דירה', rows };
   }
@@ -155,7 +162,7 @@ export function chooseApartment(list: Apartment[], heading: string, general?: { 
   if (cities.length > 1 && cities.length <= 10) {
     return { kind: 'list', text: cut(`${heading}\nבאיזו עיר?`, 1024), button: 'בחירת עיר', rows: cities.map((c) => ({ id: `city:${c}`, title: cut(c, 24), description: `${list.filter((a) => a.city === c).length} דירות` })) };
   }
-  const rows: Row[] = list.slice(0, 9 - extra).map((a) => ({ id: `p:${a.property_id}`, title: cut(a.short_code ?? a.label, 24), description: cut(`${a.label}${a.party_name ? ' · ' + a.party_name : ''}`, 72) }));
+  const rows: Row[] = list.slice(0, 9 - extra).map((a) => ({ id: `p:${a.property_id}`, title: cut(a.short_code ? `${codeName(a.short_code)} · ${a.label}` : a.label, 24), description: cut(`${a.label}${a.party_name ? ' · ' + a.party_name : ''}`, 72) }));
   if (general) rows.push({ id: `g:${general.party_id}`, title: 'כללי ללקוח', description: 'נוגע ללקוח ולא לדירה אחת' });
   rows.push({ id: 'search', title: 'חיפוש לקוח', description: `יש ${list.length} דירות; חיפוש לפי שם הלקוח` });
   return { kind: 'list', text: cut(heading, 1024), button: 'בחירת דירה', rows };
@@ -187,7 +194,7 @@ function when(iso: string) {
 }
 const MEDIA_HE: Record<string, string> = { image: 'תמונה', video: 'סרטון', audio: 'הקלטה', document: 'קובץ', sticker: 'מדבקה' };
 export const mediaName = (kind: string | null) => MEDIA_HE[kind ?? ''] ?? 'קובץ';
-export const placeOf = (l: LogLine) => (l.property_id ? (l.short_code ?? l.label ?? 'דירה') : 'כללי');
+export const placeOf = (l: LogLine) => (l.property_id ? (l.short_code ? codeName(l.short_code) : (l.label ?? 'דירה')) : 'כללי');
 
 // The lines themselves, in the order they were written (decision 316), one WhatsApp message each;
 // never a summary. A heading first; then each line: date and time, who wrote, where (apartment code

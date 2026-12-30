@@ -11,8 +11,8 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { FLOW_JSON, type Item, apartments, publicKeyPem, recent as recentItems, search } from './flow-logic.ts';
 import {
-  type Apartment, type Client, type Outgoing, apartmentTitle, askPeriod, asText, chooseApartment, chooseCity, chooseCityClient, chooseClient,
-  firstMenu, history, HISTORY_MAX, idsOf, inConversation, continueOf, isMenu, isRecent, notice, noticeTemplate, isCancel, isHistory, payload, pickLink, pinMenu,
+  type Apartment, type Client, type Outgoing, apartmentTitle, askPeriod, codeName, asText, chooseApartment, chooseCity, chooseCityClient, chooseClient,
+  firstMenu, history, HISTORY_MAX, idsOf, inConversation, continueOf, withHistory, isMenu, isRecent, notice, noticeTemplate, isCancel, isHistory, payload, pickLink, pinMenu,
   privateAuthor, privateNotice, privateOf, type Recent, recentList, saved, searchOf, splitCode,
 } from './bot-logic.ts';
 
@@ -158,8 +158,10 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     const ids = st.pending;
     const place = property ? apartmentTitle(property) : 'כללי ללקוח';
     if (ids.length) await admin.from('team_log').update({ party_id: party, property_id: property?.property_id ?? null, country_code: country, assigned_at: new Date().toISOString() }).in('id', ids);
-    await say(inConversation(name, place, ids.length));
-    await save({ step: 'cont', pending: [], options: { cont: { party, property: property?.property_id ?? null, country, name, place } },
+    // With the history of the client a tap away (decision 329).
+    const o = withHistory(inConversation(name, place, ids.length));
+    await say(o);
+    await save({ step: 'cont', pending: [], options: { cont: { party, property: property?.property_id ?? null, country, name, place }, client: party, client_name: name, ids: idsOf(o) },
       last_party_id: party, last_property_id: property?.property_id ?? null, last_at: new Date().toISOString() });
     if (ids.length) await notify(admin, ids);
   };
@@ -227,7 +229,9 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
       const l: any = j >= 0 ? shown[j] : null;
       if (wamid && l?.id) await admin.from('team_bot_notices').insert({ wa_message_id: wamid, log_id: l.id, phone: member.phone });
     }
-    await save({ step: 'idle', options: {}, last_party_id: party, last_at: new Date().toISOString() });
+    // Inside a conversation, it goes on after the history.
+    const c = st.options.cont;
+    await save(c?.party ? { step: 'cont', options: { cont: c }, last_at: new Date().toISOString() } : { step: 'idle', options: {}, last_party_id: party, last_at: new Date().toISOString() });
   };
 
   // A tapped choice.
@@ -360,8 +364,9 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
       })() : null;
     if (!more && !msg.media_path) {
       if (!c0) return say({ kind: 'text', text: 'אין עדיין שיחה אחרונה. אפשר "א" לשיחות האחרונות או "ח" ושם לחיפוש.' });
-      await save({ step: 'cont', pending: [], options: { cont: c0 }, last_at: new Date().toISOString() });
-      return say(inConversation(c0.name, c0.place));
+      const o = withHistory(inConversation(c0.name, c0.place));
+      await save({ step: 'cont', pending: [], options: { cont: c0, client: c0.party, client_name: c0.name, ids: idsOf(o) }, last_at: new Date().toISOString() });
+      return say(o);
     }
     text = more;
     if (c0) {
@@ -486,7 +491,7 @@ export async function pickPost(admin: SupabaseClient<any, any, any>, token: stri
   const now = new Date().toISOString();
   await admin.from('team_log').update({ party_id: choice.party_id, property_id: apt?.property_id ?? null, country_code: apt?.country_code ?? mine[0].country_code, assigned_at: now }).in('id', ids).is('assigned_at', null);
   await admin.from('team_bot_state').update({ step: 'idle', pending: [], options: {}, last_party_id: choice.party_id, last_property_id: apt?.property_id ?? null, last_at: now, pick_token: null, pick_expires: null, updated_at: now }).eq('phone', member.phone);
-  const where = apt ? (apt.short_code ? `${apt.short_code} · ${apt.label}` : apt.label) : 'כללי ללקוח';
+  const where = apt ? apartmentTitle(apt) : 'כללי ללקוח';
   const confirm = (async () => {
     const { data: conv } = await admin.from('conversations').select('id').eq('wa_phone', member.phone).maybeSingle();
     if (conv) await send(admin, member, conv.id, saved(mine[0].party_name, where, ids.length), {});
@@ -629,7 +634,7 @@ export async function notify(admin: SupabaseClient<any, any, any>, ids: string[]
       l.media_path ? admin.storage.from('whatsapp').createSignedUrl(l.media_path, 6 * 3600) : Promise.resolve({ data: null }),
     ]);
     let place = 'כללי';
-    if (l.property_id) place = (prop as any)?.short_code ?? ((await admin.rpc('team_bot_label', { p_property: l.property_id })).data as string | null) ?? 'דירה';
+    if (l.property_id) place = (prop as any)?.short_code ? codeName((prop as any).short_code) : ((await admin.rpc('team_bot_label', { p_property: l.property_id })).data as string | null) ?? 'דירה';
     const client = (party as any)?.display_name ?? 'הלקוח';
     for (const m of ((who ?? []) as Member[]).filter((x) => x.phone !== l.author_phone)) {
       try {

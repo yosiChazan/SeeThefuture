@@ -289,7 +289,7 @@ function ApartmentCodes() {
         <Select label="דירה" searchable w={320} value={prop} onChange={(v) => { setProp(v); setCode(props.data?.find((p) => p.id === v)?.short_code ?? ''); }}
           data={(props.data ?? []).map((p) => ({ value: p.id, label: aptName({ ...p, building: p.building }) }))} />
         <TextInput label="קוד" value={code} onChange={(e) => setCode(e.currentTarget.value)} w={100} dir="ltr" />
-        <Button disabled={!prop || !!(code.trim() && !/^[A-Za-z]{1,3}[0-9]{1,4}$/.test(code.trim()))} loading={set.isPending} onClick={() => set.mutate()}>שמירה</Button>
+        <Button disabled={!prop || !!(code.trim() && !/^([A-Za-z]{1,3}[0-9]{1,4}|[0-9]{1,4}[A-Za-z]?)$/.test(code.trim()))} loading={set.isPending} onClick={() => set.mutate()}>שמירה</Button>
       </Group>
       {set.error && <Text size="xs" c="red">{/duplicate|unique/i.test((set.error as Error).message) ? 'הקוד כבר שייך לדירה אחרת' : (set.error as Error).message}</Text>}
       {!!withCode.length && <Text size="xs">{withCode.map((p) => `${p.short_code} = ${p.building.address || p.building.name} ${p.unit_no}`).join(' · ')}</Text>}

@@ -2240,4 +2240,13 @@ exception when insufficient_privilege then null;
 end $$;
 reset role;
 
+-- Apartment codes are the apartment's number, with a letter when it repeats (decision 330)
+update app.properties set short_code = '48A' where id = '30000000-0000-0000-0000-000000000003';
+select pg_temp.check((select short_code from app.properties where id = '30000000-0000-0000-0000-000000000003') = '48A', 'an apartment code can be its number and a letter');
+do $$ begin
+  update app.properties set short_code = '48AB' where id = '30000000-0000-0000-0000-000000000003';
+  raise exception 'FAILED: a code with two letters after the number';
+exception when check_violation then raise notice 'ok - one letter at most after the number';
+end $$;
+
 \echo ALL TESTS PASSED

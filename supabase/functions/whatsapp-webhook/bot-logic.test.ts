@@ -1,17 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askPeriod, chooseApartment, chooseCity, chooseCityClient, firstMenu, chooseClient, history, idsOf, continueOf, isHistory, isMenu, isRecent, payload, pinMenu, privateAuthor, privateNotice, privateOf, recentList, searchOf, splitCode, type Apartment } from './bot-logic.ts';
+import { askPeriod, chooseApartment, chooseCity, chooseCityClient, firstMenu, chooseClient, history, idsOf, inConversation, continueOf, withHistory, isHistory, isMenu, isRecent, payload, pinMenu, privateAuthor, privateNotice, privateOf, recentList, searchOf, splitCode, type Apartment } from './bot-logic.ts';
 
 const apt = (i: number, city = 'בוקרשט', code: string | null = null): Apartment => ({
   property_id: `p${i}`, short_code: code, label: `Calea Victoriei ${i}, דירה ${i} · ${city}`, city, party_id: 'c1', party_name: 'אהרון לוי', country_code: 'RO',
 });
 
 test('an apartment code is the first word: letters, then digits', () => {
-  assert.deepEqual(splitCode('B17 נשבר הדוד'), { code: 'B17', rest: 'נשבר הדוד' });
-  assert.deepEqual(splitCode('b17: נשבר'), { code: 'B17', rest: 'נשבר' });
-  assert.deepEqual(splitCode('B17'), { code: 'B17', rest: '' });
-  assert.equal(splitCode('B17X נשבר'), null);
-  assert.equal(splitCode('נשבר הדוד ב-B17'), null);
+  assert.deepEqual(splitCode('ד 48 נשבר הדוד'), { code: '48', rest: 'נשבר הדוד' });
+  assert.deepEqual(splitCode('ד48a: נשבר'), { code: '48A', rest: 'נשבר' });
+  assert.deepEqual(splitCode('ד B17'), { code: 'B17', rest: '' });
+  assert.equal(splitCode('48 נשבר'), null);
+  assert.equal(splitCode('B17 נשבר'), null);
+  assert.equal(splitCode('דירה 48 נשבר'), null);
+  assert.equal(splitCode('ד 48AB נשבר'), null);
   assert.equal(splitCode('2024 היה טוב'), null);
 });
 
@@ -77,9 +79,9 @@ test('history sends each line as its own message, in the order written, with tim
   ], 'https://x/team-log');
   assert.equal(out.length, 4);
   assert.deepEqual(out[0], { kind: 'text', text: 'אהרון לוי · חודש אחרון · 3 הודעות' });
-  assert.deepEqual(out[1], { kind: 'text', text: '3.12 18:47 · רון · B17\nהשוכר רוצה להאריך' });
+  assert.deepEqual(out[1], { kind: 'text', text: '3.12 18:47 · רון · ד B17\nהשוכר רוצה להאריך' });
   assert.deepEqual(out[2], { kind: 'media', media: 'image', url: 'https://x/a.jpg', caption: '20.12 16:30 · דנה · כללי\nהחשבונית' });
-  assert.equal((out[3] as any).text, '27.12 09:12 · מיכאל · B17\nנשבר הדוד');
+  assert.equal((out[3] as any).text, '27.12 09:12 · מיכאל · ד B17\nנשבר הדוד');
 });
 
 test('a long history sends the latest lines and points to the rest', () => {
@@ -161,4 +163,10 @@ test('short words: ח searches, ה continues, א lists the recent ones', () => {
   assert.ok(isRecent('א') && isRecent('אחרונות ') && !isRecent('אני בדירה'));
   const o = pinMenu('972557750300', ['יוסי']);
   assert.ok(o.kind === 'buttons' && o.text.length <= 1024 && o.text.includes('קיצורים'));
+});
+
+test('entering a conversation offers the client history', () => {
+  const o = withHistory(inConversation('רפאל נימני', 'כללי ללקוח'));
+  assert.equal(o.kind, 'buttons');
+  assert.deepEqual(idsOf(o), ['h:7', 'h:30']);
 });
