@@ -38,6 +38,8 @@ export function PropertyChat({ propertyId, country, ownerId }: { propertyId: str
   const [importing, setImporting] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   const canEdit = access.canEdit(country);
+  // Mine: what I wrote, from here or from my phone through the team bot (the bot member is linked to my user).
+  const me = useQuery({ queryKey: ['me'], staleTime: Infinity, queryFn: async () => (await supabase.auth.getUser()).data.user?.id ?? null });
 
   const lines = useQuery({
     queryKey: ['property-chat', propertyId],
@@ -85,7 +87,7 @@ export function PropertyChat({ propertyId, country, ownerId }: { propertyId: str
             {data.map((l, i) => {
               const day = dayjs(l.created_at).format('DD.MM.YYYY');
               const newDay = i === 0 || dayjs(data[i - 1].created_at).format('DD.MM.YYYY') !== day;
-              const mine = l.source === 'system';
+              const mine = !!me.data && l.author_user_id === me.data;
               const sameAuthor = !newDay && i > 0 && data[i - 1].author_name === l.author_name;
               return (
                 <Fragment key={l.id}>
@@ -98,6 +100,7 @@ export function PropertyChat({ propertyId, country, ownerId }: { propertyId: str
                       <Group gap={6} justify="flex-end">
                         {l.source === 'import' && <Text size="10px" c="dimmed">מהקבוצה</Text>}
                         {l.source === 'whatsapp' && <Text size="10px" c="dimmed">בוואטסאפ</Text>}
+                        {l.source === 'system' && <Text size="10px" c="dimmed">מהמערכת</Text>}
                         <Text size="10px" c="dimmed">{dayjs(l.created_at).format('HH:mm')}</Text>
                       </Group>
                     </Paper>
