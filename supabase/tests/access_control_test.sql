@@ -2249,4 +2249,16 @@ do $$ begin
 exception when check_violation then raise notice 'ok - one letter at most after the number';
 end $$;
 
+-- Who is in an apartment's conversation (decision 331)
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select array_agg(name) from app.property_chat_members('30000000-0000-0000-0000-000000000001')) = array['UA finance'],
+  'staff see who gets the apartment''s conversation');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check(not exists (select 1 from app.property_chat_members('30000000-0000-0000-0000-000000000001')), 'not for an apartment in another country');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select pg_temp.check(not exists (select 1 from app.property_chat_members('30000000-0000-0000-0000-000000000001')), 'a client sees no members');
+reset role;
+
 \echo ALL TESTS PASSED
