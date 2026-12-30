@@ -12,7 +12,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { FLOW_JSON, type Item, apartments, publicKeyPem, recent as recentItems, search } from './flow-logic.ts';
 import {
   type Apartment, type Client, type Outgoing, apartmentTitle, askPeriod, asText, chooseApartment, chooseCity, chooseCityClient, chooseClient,
-  firstMenu, history, HISTORY_MAX, idsOf, inConversation, continueOf, isMenu, isRecent, notice, noticeTemplate, isCancel, isHistory, payload, pickLink, pinMenu,
+  firstMenu, history, HISTORY_MAX, idsOf, inConversation, continueOf, withHistory, isMenu, isRecent, notice, noticeTemplate, isCancel, isHistory, payload, pickLink, pinMenu,
   privateAuthor, privateNotice, privateOf, type Recent, recentList, saved, searchOf, splitCode,
 } from './bot-logic.ts';
 
@@ -158,8 +158,10 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     const ids = st.pending;
     const place = property ? apartmentTitle(property) : 'כללי ללקוח';
     if (ids.length) await admin.from('team_log').update({ party_id: party, property_id: property?.property_id ?? null, country_code: country, assigned_at: new Date().toISOString() }).in('id', ids);
-    await say(inConversation(name, place, ids.length));
-    await save({ step: 'cont', pending: [], options: { cont: { party, property: property?.property_id ?? null, country, name, place } },
+    // With the history of the client a tap away (decision 329).
+    const o = withHistory(inConversation(name, place, ids.length));
+    await say(o);
+    await save({ step: 'cont', pending: [], options: { cont: { party, property: property?.property_id ?? null, country, name, place }, client: party, client_name: name, ids: idsOf(o) },
       last_party_id: party, last_property_id: property?.property_id ?? null, last_at: new Date().toISOString() });
     if (ids.length) await notify(admin, ids);
   };
@@ -227,7 +229,9 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
       const l: any = j >= 0 ? shown[j] : null;
       if (wamid && l?.id) await admin.from('team_bot_notices').insert({ wa_message_id: wamid, log_id: l.id, phone: member.phone });
     }
-    await save({ step: 'idle', options: {}, last_party_id: party, last_at: new Date().toISOString() });
+    // Inside a conversation, it goes on after the history.
+    const c = st.options.cont;
+    await save(c?.party ? { step: 'cont', options: { cont: c }, last_at: new Date().toISOString() } : { step: 'idle', options: {}, last_party_id: party, last_at: new Date().toISOString() });
   };
 
   // A tapped choice.
@@ -360,8 +364,9 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
       })() : null;
     if (!more && !msg.media_path) {
       if (!c0) return say({ kind: 'text', text: 'אין עדיין שיחה אחרונה. אפשר "א" לשיחות האחרונות או "ח" ושם לחיפוש.' });
-      await save({ step: 'cont', pending: [], options: { cont: c0 }, last_at: new Date().toISOString() });
-      return say(inConversation(c0.name, c0.place));
+      const o = withHistory(inConversation(c0.name, c0.place));
+      await save({ step: 'cont', pending: [], options: { cont: c0, client: c0.party, client_name: c0.name, ids: idsOf(o) }, last_at: new Date().toISOString() });
+      return say(o);
     }
     text = more;
     if (c0) {

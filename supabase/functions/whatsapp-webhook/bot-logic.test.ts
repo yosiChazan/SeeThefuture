@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askPeriod, chooseApartment, chooseCity, chooseCityClient, firstMenu, chooseClient, history, idsOf, continueOf, isHistory, isMenu, isRecent, payload, pinMenu, privateAuthor, privateNotice, privateOf, recentList, searchOf, splitCode, type Apartment } from './bot-logic.ts';
+import { askPeriod, chooseApartment, chooseCity, chooseCityClient, firstMenu, chooseClient, history, idsOf, inConversation, continueOf, withHistory, isHistory, isMenu, isRecent, payload, pinMenu, privateAuthor, privateNotice, privateOf, recentList, searchOf, splitCode, type Apartment } from './bot-logic.ts';
 
 const apt = (i: number, city = 'בוקרשט', code: string | null = null): Apartment => ({
   property_id: `p${i}`, short_code: code, label: `Calea Victoriei ${i}, דירה ${i} · ${city}`, city, party_id: 'c1', party_name: 'אהרון לוי', country_code: 'RO',
@@ -161,4 +161,10 @@ test('short words: ח searches, ה continues, א lists the recent ones', () => {
   assert.ok(isRecent('א') && isRecent('אחרונות ') && !isRecent('אני בדירה'));
   const o = pinMenu('972557750300', ['יוסי']);
   assert.ok(o.kind === 'buttons' && o.text.length <= 1024 && o.text.includes('קיצורים'));
+});
+
+test('entering a conversation offers the client history', () => {
+  const o = withHistory(inConversation('רפאל נימני', 'כללי ללקוח'));
+  assert.equal(o.kind, 'buttons');
+  assert.deepEqual(idsOf(o), ['h:7', 'h:30']);
 });

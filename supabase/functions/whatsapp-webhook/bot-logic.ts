@@ -81,6 +81,11 @@ export function recentList(items: Recent[]): Outgoing {
 export function inConversation(client: string, place: string, saved = 0): Outgoing {
   return { kind: 'text', text: `${saved ? `נשמר${saved > 1 ? ` (${saved} הודעות)` : ''}. ` : ''}עכשיו בשיחה: *${client}* · ${place}. מה שתכתוב מעכשיו נשמר שם, עד "ביטול" או בחירת שיחה אחרת.` };
 }
+// Entering a conversation comes with the client's history a tap away.
+export function withHistory(o: Outgoing): Outgoing {
+  const text = o.kind === 'text' ? o.text : '';
+  return { kind: 'buttons', text: cut(`${text}\n\nהיסטוריה של הלקוח:`, 1024), buttons: [{ id: 'h:7', title: 'שבוע אחרון' }, { id: 'h:30', title: 'חודש אחרון' }] };
+}
 // A private line (decision 329), and how its author is read back from it for a swipe-reply.
 export const PRIVATE_MARK = '🔒 ';
 export function privateNotice(author: string, body: string): string {
