@@ -9,7 +9,7 @@ const LEASE_COLS = `id, property_id, start_date, end_date, rent_amount, rent_cur
   brokerage_fee, brokerage_currency, collect_day, withholding_tax_pct, notes, tenant:parties(id, display_name)`;
 
 const PROPERTY_COLS = `id, unit_no, floor, sqm, rooms, year_built, renovated, renovation_notes, red_dot, status, country_code, notes,
-  building:buildings(id, name, address, city:cities(name_he, name_en), project:projects(id, name)),
+  building:buildings(id, name, name_he, address, city:cities(name_he, name_en), project:projects(id, name, name_he)),
   ownerships(id, share_pct, valid_from, valid_to, notes, party:parties(id, display_name)),
   management_agreements(id, valid_to, manager:parties!management_agreements_manager_party_id_fkey(id, display_name)),
   leases(${LEASE_COLS})`;
@@ -38,7 +38,7 @@ export function useLeases() {
   return useQuery({
     queryKey: ['leases'],
     queryFn: async () => must(await supabase.from('leases').select(
-      `${LEASE_COLS}, property:properties(id, unit_no, country_code, status, building:buildings(name, city:cities(name_he), project:projects(name)))`,
+      `${LEASE_COLS}, property:properties(id, unit_no, country_code, status, building:buildings(name, name_he, city:cities(name_he), project:projects(name, name_he)))`,
     )) as unknown as LeaseRow[],
   });
 }
@@ -140,7 +140,7 @@ export function useAccountEntries(accountIds: string[]) {
       const out: EntryRow[] = [];
       for (let from = 0; ; from += 1000) {
         const page = must(await supabase.from('entries')
-          .select('id, amount, currency, memo, account_id, property:properties(id, unit_no, building:buildings(name, project:projects(name), city:cities(name_en))), transaction:transactions!inner(id, occurred_on, period, category, description, status, import_batch_id, created_by, country_code)')
+          .select('id, amount, currency, memo, account_id, property:properties(id, unit_no, building:buildings(name, name_he, project:projects(name, name_he), city:cities(name_en))), transaction:transactions!inner(id, occurred_on, period, category, description, status, import_batch_id, created_by, country_code)')
           .in('account_id', accountIds).eq('transaction.status', 'posted').order('id').range(from, from + 999)) as unknown as EntryRow[];
         out.push(...page);
         if (page.length < 1000) break;
@@ -158,7 +158,7 @@ export function usePropertyEntries(propertyId: string) {
       const out: (EntryRow & { account: Account })[] = [];
       for (let from = 0; ; from += 1000) {
         const page = must(await supabase.from('entries')
-          .select(`id, amount, currency, memo, account_id, property:properties(id, unit_no, building:buildings(name, project:projects(name), city:cities(name_en))), transaction:transactions!inner(id, occurred_on, period, category, description, status, import_batch_id, created_by, country_code), account:accounts!inner(${ACCOUNT_COLS})`)
+          .select(`id, amount, currency, memo, account_id, property:properties(id, unit_no, building:buildings(name, name_he, project:projects(name, name_he), city:cities(name_en))), transaction:transactions!inner(id, occurred_on, period, category, description, status, import_batch_id, created_by, country_code), account:accounts!inner(${ACCOUNT_COLS})`)
           .eq('property_id', propertyId).eq('transaction.status', 'posted').order('id').range(from, from + 999)) as unknown as (EntryRow & { account: Account })[];
         out.push(...page);
         if (page.length < 1000) break;
@@ -220,7 +220,7 @@ export function useLease(id: string) {
     queryKey: ['lease', id],
     queryFn: async () => must(await supabase.from('leases').select(
       `${LEASE_COLS}, payment_currency, property:properties(id, unit_no, country_code, status,
-        building:buildings(name, address, city:cities(name_he), project:projects(name)),
+        building:buildings(name, name_he, address, city:cities(name_he), project:projects(name, name_he)),
         ownerships(share_pct, valid_from, valid_to, party:parties(id, display_name)))`,
     ).eq('id', id).single()) as unknown as LeaseCardRow,
   });

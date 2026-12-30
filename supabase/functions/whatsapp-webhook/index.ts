@@ -20,7 +20,7 @@
 // Dualhook: WA_API_BASE, WA_API_KEY; optional WA_GRAPH_VERSION.
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import { type BotCall, flowAnswer, flowSetup, pickGet, pickPost, runBot } from './bot.ts';
+import { type BotCall, flowAnswer, flowSetup, notify, pickGet, pickPost, runBot } from './bot.ts';
 import { decryptRequest, encryptResponse, importPrivateKey } from './flow-logic.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false }, db: { schema: 'app' } });
@@ -237,6 +237,28 @@ Deno.serve(async (req) => {
     } catch (e) {
       console.error('team-bot pick', (e as Error).message);
       return new Response(JSON.stringify({ error: 'failed' }), { status: 500, headers: cors });
+    }
+  }
+  // A line written in the system's conversation tab (decision 333): sent on WhatsApp to the
+  // apartment's conversation members, like a line from the bot. Only its author, signed in, may ask.
+  const notifyId = url.searchParams.get('notify');
+  if (notifyId !== null) {
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Content-Type': 'application/json' };
+    if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+    const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: cors });
+    try {
+      const jwt = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+      const { data: u } = jwt ? await admin.auth.getUser(jwt) : { data: { user: null } };
+      if (!u?.user) return reply(401, { error: 'not signed in' });
+      const { data: line } = await admin.from('team_log').select('id, source, author_user_id, created_at, party_id').eq('id', notifyId).maybeSingle();
+      if (!line || line.source !== 'system' || line.author_user_id !== u.user.id || !line.party_id) return reply(403, { error: 'not allowed' });
+      if (Date.now() - Date.parse(line.created_at) > 10 * 60 * 1000) return reply(400, { error: 'too old' });
+      const { count } = await admin.from('team_bot_notices').select('wa_message_id', { count: 'exact', head: true }).eq('log_id', line.id);
+      if (count) return reply(200, { sent: 0, already: true });
+      return reply(200, { sent: await notify(admin, [line.id]) });
+    } catch (e) {
+      console.error('team-bot notify route', (e as Error).message);
+      return reply(500, { error: 'failed' });
     }
   }
   // The team bot's WhatsApp form (decision 313): Meta's encrypted requests, answered encrypted.

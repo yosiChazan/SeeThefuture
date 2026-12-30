@@ -45,7 +45,7 @@ const covers = (v: Pick<Versioned, 'valid_from' | 'valid_to'>, period: string) =
 
 export async function loadUnits(cfg: ManualConfig, managerId: string, period: string): Promise<AreaUnit[]> {
   const rows = must(await supabase.from('properties')
-    .select(`id, unit_no, building:buildings(name, project:projects(name), city:cities(name_en)),
+    .select(`id, unit_no, building:buildings(name, name_he, project:projects(name, name_he), city:cities(name_en)),
       ownerships(valid_from, valid_to, party:parties(display_name)),
       management_agreements(id, manager_party_id, fee_pct, valid_from, valid_to, manager:parties(display_name)),
       rent_schedule(id, amount, currency, valid_from, valid_to)`)

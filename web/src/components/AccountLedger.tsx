@@ -171,7 +171,7 @@ function VoidTxn({ e, onClose }: { e: EntryRow; onClose: () => void }) {
 function Voided({ accountIds }: { accountIds: string[] }) {
   const q = useQuery({
     queryKey: ['voided', accountIds],
-    queryFn: async () => must(await supabase.from('entries').select('id, amount, currency, memo, property:properties(id, unit_no, building:buildings(name, project:projects(name), city:cities(name_en))), transaction:transactions!inner(id, occurred_on, category, description, status, voided_at, void_reason, voided_by)')
+    queryFn: async () => must(await supabase.from('entries').select('id, amount, currency, memo, property:properties(id, unit_no, building:buildings(name, name_he, project:projects(name, name_he), city:cities(name_en))), transaction:transactions!inner(id, occurred_on, category, description, status, voided_at, void_reason, voided_by)')
       .in('account_id', accountIds).eq('transaction.status', 'void').order('id').limit(1000)) as unknown as
       { id: string; amount: number; currency: string; memo: string | null; property: EntryRow['property']; transaction: { id: string; occurred_on: string; category: string; description: string | null; voided_at: string | null; void_reason: string | null } }[],
   });

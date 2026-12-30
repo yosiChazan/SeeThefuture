@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askPeriod, chooseApartment, chooseCity, chooseCityClient, firstMenu, chooseClient, history, idsOf, inConversation, continueOf, withHistory, isHistory, isMenu, isRecent, payload, pinMenu, privateAuthor, privateNotice, privateOf, recentList, searchOf, splitCode, type Apartment } from './bot-logic.ts';
+import { askPeriod, chooseApartment, chooseCity, chooseCityClient, firstMenu, chooseClient, history, idsOf, inConversation, matchApartments, continueOf, withHistory, isHistory, isMenu, isRecent, payload, pinMenu, privateAuthor, privateNotice, privateOf, recentList, searchOf, splitCode, type Apartment } from './bot-logic.ts';
 
 const apt = (i: number, city = 'בוקרשט', code: string | null = null): Apartment => ({
   property_id: `p${i}`, short_code: code, label: `Calea Victoriei ${i}, דירה ${i} · ${city}`, city, party_id: 'c1', party_name: 'אהרון לוי', country_code: 'RO',
@@ -171,4 +171,20 @@ test('entering a conversation offers the client history', () => {
   assert.deepEqual(idsOf(o), ['h:1', 'h:7', 'h:30']);
   const t = inConversation('מנחם', 'ד 2113 · Courtyard by Marriott Batumi', 1);
   assert.ok(t.kind === 'text' && t.text.split('\n').some((l) => l === '📍 Courtyard by Marriott Batumi') && t.text.includes('\u200f📍 ד 2113'));
+});
+
+test('search words: a country, a city or a project, in Hebrew or English (decision 334)', () => {
+  const ua = { ...apt(1, 'קייב'), country_code: 'UA', party_name: 'משה כהן' };
+  const ro = { ...apt(2), party_name: 'דוד לוי' };
+  const ge = { ...apt(3, 'בטומי'), country_code: 'GE', party_name: 'משה כהן' };
+  const names = (a: Apartment) => (a === ge ? 'Alliance - Meroit Card yard' : '');
+  const ids = (q: string) => matchApartments([ua, ro, ge], q, names).map((a) => a.property_id);
+  assert.deepEqual(ids('אוקראינה'), ['p1']);
+  assert.deepEqual(ids('Romania'), ['p2']);
+  assert.deepEqual(ids('kyiv'), ['p1']);
+  assert.deepEqual(ids('אליאנס'), ['p3']);
+  assert.deepEqual(ids('alliance'), ['p3']);
+  assert.deepEqual(ids('כהן גאורגיה'), ['p3']);
+  assert.deepEqual(ids('כהן'), ['p1', 'p3']);
+  assert.deepEqual(ids('שום דבר'), []);
 });

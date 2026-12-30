@@ -34,9 +34,10 @@ export interface Ownership {
 export interface Building {
   id: string;
   name: string;
+  name_he?: string | null;   // shown when set (decision 335)
   address: string | null;
   city: { name_he: string; name_en: string };
-  project: { id?: string; name: string } | null;
+  project: { id?: string; name: string; name_he?: string | null } | null;
 }
 
 export interface Property {

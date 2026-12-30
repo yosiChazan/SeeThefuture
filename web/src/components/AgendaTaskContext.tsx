@@ -43,7 +43,7 @@ export function useAgendaTaskContext(items: AgendaItem[]) {
       const partyIds = [...new Set([...idsOf('client'), ...idsOf('contact'), ...ts.flatMap((t) => t.office_task_assignees.map((a) => a.party_id).filter((p): p is string => !!p))])];
       const [parties, props, cities, projects] = await Promise.all([
         partyIds.length ? supabase.from('parties').select('id, display_name').in('id', partyIds) : null,
-        idsOf('property').length ? supabase.from('properties').select('id, unit_no, building:buildings(name, project:projects(name))').in('id', idsOf('property')) : null,
+        idsOf('property').length ? supabase.from('properties').select('id, unit_no, building:buildings(name, name_he, project:projects(name, name_he))').in('id', idsOf('property')) : null,
         idsOf('city').length ? supabase.from('cities').select('id, name_he').in('id', idsOf('city')) : null,
         idsOf('project').length ? supabase.from('projects').select('id, name').in('id', idsOf('project')) : null,
       ]);

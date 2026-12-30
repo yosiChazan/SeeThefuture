@@ -26,8 +26,8 @@ interface Assignment {
   city: { id: string; name_he: string; country_code: Country } | null;
   party?: { id: string; display_name: string; phone: string | null };
 }
-const ASSIGNMENT_COLS = `id, role, country_code, property:properties(id, unit_no, building:buildings(name, project:projects(name))),
-  building:buildings(id, name, city:cities(name_he)), project:projects(id, name, city:cities(name_he)), city:cities(id, name_he, country_code)`;
+const ASSIGNMENT_COLS = `id, role, country_code, property:properties(id, unit_no, building:buildings(name, name_he, project:projects(name, name_he))),
+  building:buildings(id, name, name_he, city:cities(name_he)), project:projects(id, name, city:cities(name_he)), city:cities(id, name_he, country_code)`;
 const scopeOf = (a: Assignment): Scope => (a.property ? 'property' : a.building ? 'building' : a.project ? 'project' : a.city ? 'city' : 'country');
 const placeOf = (a: Assignment) => a.property ? <PropertyAnchor id={a.property.id} size="sm">{propertyTitle(a.property)}</PropertyAnchor>
   : a.building ? <>{a.building.name}, <CityLink city={a.building.city.name_he} fz="inherit" /></>
@@ -39,7 +39,7 @@ function useGeo() {
     queryKey: ['geo'],
     queryFn: async () => ({
       cities: must(await supabase.from('cities').select('id, country_code, name_he').order('name_he')) as { id: string; country_code: Country; name_he: string }[],
-      buildings: must(await supabase.from('buildings').select('id, city_id, name, address, project:projects(name)').order('name')) as unknown as
+      buildings: must(await supabase.from('buildings').select('id, city_id, name, address, project:projects(name, name_he)').order('name')) as unknown as
         { id: string; city_id: string; name: string; address: string | null; project: { name: string } | null }[],
       projects: must(await supabase.from('projects').select('id, city_id, name').order('name')) as { id: string; city_id: string; name: string }[],
     }),

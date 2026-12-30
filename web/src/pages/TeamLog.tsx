@@ -23,7 +23,7 @@ interface Line {
   property: { id: string; unit_no: string; short_code: string | null; building: { name: string; address: string | null; city: { name_he: string } } } | null;
 }
 const COLS = `id, created_at, source, author_user_id, author_phone, author_name, body, media_path, media_kind, party_id, property_id, country_code,
-  assigned_at, reply_to, done_at, party:parties(id, display_name), property:properties(id, unit_no, short_code, building:buildings(name, address, city:cities(name_he)))`;
+  assigned_at, reply_to, done_at, party:parties(id, display_name), property:properties(id, unit_no, short_code, building:buildings(name, name_he, address, city:cities(name_he)))`;
 
 const aptName = (p: NonNullable<Line['property']>) => `${p.short_code ? p.short_code + ' · ' : ''}${p.building.address || p.building.name}, דירה ${p.unit_no} · ${p.building.city.name_he}`;
 
@@ -171,7 +171,7 @@ function Pending({ lines }: { lines: Line[] }) {
   const [pick, setPick] = useState<Record<string, string | null>>({});
   const props = useQuery({
     queryKey: ['team-log-apartments'],
-    queryFn: async () => must(await supabase.from('properties').select('id, unit_no, short_code, country_code, building:buildings(name, address, city:cities(name_he)), ownerships(party_id, valid_to, share_pct, party:parties(id, display_name))')) as unknown as
+    queryFn: async () => must(await supabase.from('properties').select('id, unit_no, short_code, country_code, building:buildings(name, name_he, address, city:cities(name_he)), ownerships(party_id, valid_to, share_pct, party:parties(id, display_name))')) as unknown as
       { id: string; unit_no: string; short_code: string | null; country_code: string; building: { name: string; address: string | null; city: { name_he: string } }; ownerships: { party_id: string; valid_to: string | null; share_pct: number; party: { id: string; display_name: string } }[] }[],
   });
   const options = useMemo(() => (props.data ?? []).flatMap((p) => {
@@ -271,7 +271,7 @@ function ApartmentCodes() {
   const qc = useQueryClient();
   const props = useQuery({
     queryKey: ['team-log-apartments'],
-    queryFn: async () => must(await supabase.from('properties').select('id, unit_no, short_code, country_code, building:buildings(name, address, city:cities(name_he)), ownerships(party_id, valid_to, share_pct, party:parties(id, display_name))')) as unknown as
+    queryFn: async () => must(await supabase.from('properties').select('id, unit_no, short_code, country_code, building:buildings(name, name_he, address, city:cities(name_he)), ownerships(party_id, valid_to, share_pct, party:parties(id, display_name))')) as unknown as
       { id: string; unit_no: string; short_code: string | null; building: { name: string; address: string | null; city: { name_he: string } } }[],
   });
   const [prop, setProp] = useState<string | null>(null);

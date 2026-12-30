@@ -45,7 +45,7 @@ export function PropertyForm({ ownerId, onClose }: { ownerId?: string; onClose: 
     queryKey: ['geo'],
     queryFn: async () => ({
       cities: must(await supabase.from('cities').select('id, country_code, name_he').order('name_he')) as { id: string; country_code: Country; name_he: string }[],
-      buildings: must(await supabase.from('buildings').select('id, city_id, name, address, project:projects(name)').order('name')) as unknown as
+      buildings: must(await supabase.from('buildings').select('id, city_id, name, address, project:projects(name, name_he)').order('name')) as unknown as
         { id: string; city_id: string; name: string; address: string | null; project: { name: string } | null }[],
     }),
   });
