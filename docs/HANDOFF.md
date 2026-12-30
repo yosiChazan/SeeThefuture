@@ -79,6 +79,7 @@
   התג בכרטיס החשבון `components/TransferVerified.tsx`. מיגרציה 121.
 - **הלוואות מהמשרד ללקוחות (החלטה 305):** בקופת המשרד (`OfficeLoans` ב-`pages/CashBoxes.tsx`), החזר בחלוקה של קופת מנהל; `app.cash_loan_give`, `app.cash_loan_repay`, חשבונות `loan` כפולים (לקוח ומשרד). מיגרציה 126.
 - **כללים אוטומטיים לכסף של המשרד (החלטה 324):** `app.office_auto_rules` (מיגרציה 137): העברה ללקוח שהוא החברה נרשמת גם בקופת המשרד (`payout_to_office`), והכנסה של לקוח שחייב למשרד עוברת אליו כ"החזר חוב שיפוץ" (`income_to_office`, קטגוריה `debt_repay`). בקופת המשרד: `OfficeAutoRules` ב-`pages/CashBoxes.tsx`.
+- **פריט שכבר נקנה לאותה דירה (החלטה 328):** אזהרה כתומה בקליטת דוח (`components/RepeatItems.tsx`, פונקציית Edge `supabase/functions/repeat-items`, מיגרציה 138) וחיפוש פריט בכל השפות בטאב "תנועות" של כרטיס הנכס (`components/PropertyItemSearch.tsx`, `lib/items.ts`).
 - **סדר יום אישי (החלטה 294):** `pages/Agenda.tsx` (`/agenda`, ו-`/agenda/mini` בלי התפריט), `components/Agenda.tsx` (הלוח, "הוסף לסדר יום", החלון הצף),
   הסדר ב-`lib/agenda.ts` (עם בדיקות), ה-AI ב-`supabase/functions/agenda-ai`. מיגרציה 122. "המשך אחר כך" (החלטה 295, מיגרציה 123). פגישה = שעת התחלה, ועריכת שורה (החלטה 296). תצוגת צ'ק ליסט (החלטה 299). מחובר למשימות בטריגרים (החלטה 310, מיגרציה 129). מחובר ליומן הצוות, עם שעות עבודה ושיבוץ אישי (החלטה 314, מיגרציה 132: `lib/calendarData.ts`, `lib/workHours.ts`, `lib/dayPlan.ts`).
 - **יומן צוות (החלטה 308):** `pages/TeamCalendar.tsx` (`/calendar`), הלוגיקה ב-`lib/calendar.ts` (עם בדיקות): אירועים, משתתפים, חזרה, ביטול מועד, זמן פנוי משותף. מיגרציה 127.
