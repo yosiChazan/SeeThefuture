@@ -203,7 +203,30 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     if (st.options.mode === 'history') return menu(askPeriod(name), 'history_period', { client: party, client_name: name });
     const list = await some({ party });
     if (list.length === 1 && st.options.mode !== 'go') return assign(party, list[0], null, name);
-    return menu(chooseApartment(list, `איזו דירה של ${name}?`, { party_id: party }), 'pick_apartment', { client: party, client_name: name, client_country: list[0]?.country_code ?? null });
+    return menu(chooseApartment(list, `איזו דירה של ${name}?`), 'pick_apartment', { client: party, client_name: name, client_country: list[0]?.country_code ?? null });
+  };
+
+  // A typed search shows apartments, not clients (decision 334): the apartments of the clients
+  // whose name matches, and the apartments whose code, address or city match.
+  const findApartments = async (q: string): Promise<Apartment[]> => {
+    const { data: found } = await admin.rpc('team_bot_clients', { p_user: member.user_id, p_q: q });
+    const clients = ((found ?? []) as Client[]).slice(0, 10);
+    const lists = await Promise.all(clients.map((c) => some({ party: c.party_id }).then((l) => l.map((a) => ({ ...a, party_id: c.party_id, party_name: c.name })))));
+    const n = q.trim().toLowerCase().replace(/^ד\s+/, '');
+    const more = n.length >= 2 ? (await all()).filter((a) => (a.short_code ?? '').toLowerCase() === n || a.label.toLowerCase().includes(n) || a.city.toLowerCase().includes(n)) : [];
+    const seen = new Map<string, Apartment>();
+    for (const a of [...lists.flat(), ...more]) if (!seen.has(a.property_id)) seen.set(a.property_id, a);
+    return [...seen.values()];
+  };
+  const showFound = async (q: string) => {
+    const mode = st.options.mode;
+    const list = await findApartments(q);
+    if (!list.length) {
+      await save({ step: 'search', options: { mode } });
+      return say({ kind: 'text', text: `לא נמצאה דירה עם "${q.slice(0, 40)}". אפשר להקליד שוב שם לקוח, קוד דירה או כתובת, או "ביטול".` });
+    }
+    if (list.length === 1) return assign(list[0].party_id!, list[0], null, list[0].party_name ?? undefined);
+    return menu(chooseApartment(list, `נמצאו ${list.length} דירות:`), 'pick_apartment', { q });
   };
 
   const sendHistory = async (party: string, name: string, days: number) => {
@@ -260,13 +283,16 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
       return menu(chooseApartment(list, 'הדירות שלך:'), 'pick_apartment', { mine: true });
     }
     if (replyId === 'city') return menu(chooseCity(await all()), 'pick_city');
-    if (replyId === 'search') { await save({ step: 'search', options: { mode: st.options.mode } }); return say({ kind: 'text', text: 'הקלד חלק משם הלקוח' }); }
+    if (replyId === 'search') { await save({ step: 'search', options: { mode: st.options.mode } }); return say({ kind: 'text', text: st.options.mode === 'history' ? 'הקלד חלק משם הלקוח' : 'הקלד חלק משם הלקוח, קוד דירה או כתובת' }); }
     if (replyId.startsWith('city:')) {
       const city = replyId.slice(5);
       if (st.options.mine || st.options.client) {
         const list = (await some(st.options.client ? { party: st.options.client } : { manager: member.party_id })).filter((a) => a.city === city);
-        return menu(chooseApartment(list, `${city}:`, st.options.client ? { party_id: st.options.client } : undefined), 'pick_apartment');
+        return menu(chooseApartment(list, `${city}:`), 'pick_apartment');
       }
+      // Up to 10 apartments in the city: the apartments themselves (decision 334).
+      const inCity = (await all()).filter((a) => a.city === city);
+      if (inCity.length <= 10) return menu(chooseApartment(inCity, `${city}:`), 'pick_apartment');
       return menu(chooseCityClient(city, await all()), 'pick_client', { city });
     }
     if (replyId.startsWith('cg:')) {
@@ -383,17 +409,13 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
   // "חיפוש נימני" or "ח נימני", from the menu's search link: the conversation to go into.
   const q = isText ? searchOf(text) : null;
   if (q !== null) {
-    if (!q) { await save({ step: 'search', options: { mode: 'go' } }); return say({ kind: 'text', text: 'הקלד חלק משם הלקוח' }); }
+    if (!q) { await save({ step: 'search', options: { mode: 'go' } }); return say({ kind: 'text', text: 'הקלד חלק משם הלקוח, קוד דירה או כתובת' }); }
     st.options = { mode: 'go' };
-    const { data: found } = await admin.rpc('team_bot_clients', { p_user: member.user_id, p_q: q });
-    const list = (found ?? []) as Client[];
-    if (list.length === 1) return showClient(list[0].party_id, list[0].name);
-    const o = chooseClient(list, q);
-    if (o.kind === 'text') { await save({ step: 'search', options: { mode: 'go' } }); return say(o); }
-    return menu(o, 'pick_client', { q });
+    return showFound(q);
   }
 
   // Typed letters of a client's name.
+  if (isText && st.step === 'search' && st.options.mode !== 'history') return showFound(text);
   if (isText && st.step === 'search') {
     const { data: found } = await admin.rpc('team_bot_clients', { p_user: member.user_id, p_q: text });
     const list = (found ?? []) as Client[];
