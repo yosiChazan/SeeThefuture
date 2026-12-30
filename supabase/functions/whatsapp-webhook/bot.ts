@@ -143,12 +143,14 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
     const name = partyName ?? property?.party_name ?? st.options.client_name ?? 'הלקוח';
     // A conversation chosen from the pinned menu (search or recent, decision 329), or with nothing waiting: the member is now in it.
     if (st.options.mode === 'go' || !ids.length) return enter(party, property, property?.country_code ?? generalCountry, name);
-    await Promise.all([
+    const [, wamid] = await Promise.all([
       ids.length ? admin.from('team_log').update({
         party_id: party, property_id: property?.property_id ?? null, country_code: property?.country_code ?? generalCountry, assigned_at: new Date().toISOString(),
       }).in('id', ids) : Promise.resolve(),
       say(ids.length ? saved(name, property ? apartmentTitle(property) : 'כללי ללקוח', ids.length) : { kind: 'text', text: 'אין הודעה שממתינה לשיוך.' }),
     ]);
+    // A swipe-reply to "נשמר על …" goes on the same apartment (decision 333).
+    if (wamid && ids.length) await admin.from('team_bot_notices').insert({ wa_message_id: wamid, log_id: ids[0], phone: member.phone });
     await save({ step: 'idle', pending: [], options: {}, last_party_id: party, last_property_id: property?.property_id ?? null, last_at: new Date().toISOString() });
     if (ids.length) await notify(admin, ids);
   };
@@ -494,7 +496,8 @@ export async function pickPost(admin: SupabaseClient<any, any, any>, token: stri
   const where = apt ? apartmentTitle(apt) : 'כללי ללקוח';
   const confirm = (async () => {
     const { data: conv } = await admin.from('conversations').select('id').eq('wa_phone', member.phone).maybeSingle();
-    if (conv) await send(admin, member, conv.id, saved(mine[0].party_name, where, ids.length), {});
+    const wamid = conv ? await send(admin, member, conv.id, saved(mine[0].party_name, where, ids.length), {}) : null;
+    if (wamid) await admin.from('team_bot_notices').insert({ wa_message_id: wamid, log_id: ids[0], phone: member.phone });
     await notify(admin, ids);
   })().catch((e) => console.error('team-bot pick', (e as Error).message));
   if (later) later(confirm); else await confirm;
@@ -622,7 +625,7 @@ export async function flowSetup(admin: SupabaseClient<any, any, any>, endpoint: 
 const DAY_MS = 24 * 3600 * 1000;
 export async function notify(admin: SupabaseClient<any, any, any>, ids: string[]): Promise<number> {
   if (!ids.length) return 0;
-  const { data: lines } = await admin.from('team_log').select('id, author_name, author_phone, body, media_kind, media_path, party_id, property_id')
+  const { data: lines } = await admin.from('team_log').select('id, author_name, author_phone, author_user_id, body, media_kind, media_path, party_id, property_id')
     .in('id', ids).not('party_id', 'is', null).order('created_at');
   let count = 0;
   const reached = new Set<string>();
@@ -636,7 +639,7 @@ export async function notify(admin: SupabaseClient<any, any, any>, ids: string[]
     let place = 'כללי';
     if (l.property_id) place = (prop as any)?.short_code ? codeName((prop as any).short_code) : ((await admin.rpc('team_bot_label', { p_property: l.property_id })).data as string | null) ?? 'דירה';
     const client = (party as any)?.display_name ?? 'הלקוח';
-    for (const m of ((who ?? []) as Member[]).filter((x) => x.phone !== l.author_phone)) {
+    for (const m of ((who ?? []) as Member[]).filter((x) => x.phone !== l.author_phone && !(l.author_user_id && x.user_id === l.author_user_id))) {
       try {
         const { data: conv } = await admin.from('conversations').select('id').eq('wa_phone', m.phone).maybeSingle();
         if (!conv) continue;

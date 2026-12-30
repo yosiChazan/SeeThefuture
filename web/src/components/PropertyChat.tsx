@@ -65,12 +65,22 @@ export function PropertyChat({ propertyId, country, ownerId }: { propertyId: str
   const write = useMutation({
     mutationFn: async (body: string) => {
       const { data: u } = await supabase.auth.getUser();
-      must(await supabase.from('team_log').insert({
+      const row = must(await supabase.from('team_log').insert({
         source: 'system', author_user_id: u.user?.id, author_name: access.displayName || 'המשרד', body,
         party_id: ownerId, property_id: propertyId, country_code: country, assigned_at: new Date().toISOString(),
-      }));
+      }).select('id').single()) as { id: string };
+      // To the conversation's members on WhatsApp too (decision 333).
+      const { data, error } = await supabase.functions.invoke(`whatsapp-webhook?notify=${row.id}`, { body: {} });
+      if (error) return { sent: -1 };
+      return { sent: Number((data as { sent?: number })?.sent ?? 0) };
     },
-    onSuccess: () => { setText(''); qc.invalidateQueries({ queryKey: ['property-chat', propertyId] }); qc.invalidateQueries({ queryKey: ['team-log'] }); },
+    onSuccess: (r) => {
+      notifications.show(r.sent > 0
+        ? { color: 'green', message: `נשמר ונשלח בוואטסאפ ל-${r.sent === 1 ? 'אדם אחד' : `${r.sent} אנשים`}.` }
+        : r.sent === 0
+          ? { color: 'yellow', message: 'נשמר, אבל לא נשלח בוואטסאפ: אין בשיחה מישהו אחר עם מספר, או שלא כתב לבוט ב-24 השעות האחרונות.' }
+          : { color: 'red', message: 'נשמר, אבל השליחה בוואטסאפ נכשלה.' });
+      setText(''); qc.invalidateQueries({ queryKey: ['property-chat', propertyId] }); qc.invalidateQueries({ queryKey: ['team-log'] }); },
   });
 
   const data = lines.data ?? [];
