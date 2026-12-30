@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Badge, Box, Button, Checkbox, Group, Loader, Menu, Modal, NumberInput, Paper, Progress, SegmentedControl, Stack, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Checkbox, CloseButton, Group, Loader, Menu, Modal, NumberInput, Paper, Progress, SegmentedControl, Stack, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconArrowsMaximize, IconArrowsMinimize, IconCalendarCheck, IconCalendarEvent, IconCalendarPlus, IconCheck, IconDotsVertical, IconExternalLink, IconPencil, IconPinnedOff, IconPlus, IconSubtask, IconPlayerPause, IconPlayerPlay, IconSparkles, IconTrash } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -261,6 +261,7 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
   const [planning, setPlanning] = useState(false);
   const [showLater, setShowLater] = useState(false);
   const [pausing, setPausing] = useState<string | null>(null);
+  const [pastOpen, setPastOpen] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const editor = (i: AgendaItem) => editingId === i.id && (
     <Paper withBorder p="xs" mt={6} bg="white"><LineEditor compact={compact} item={i} src={{ source: 'text' }} onDone={() => setEditingId(null)} onCancel={() => setEditingId(null)} /></Paper>);
@@ -335,7 +336,17 @@ export function AgendaBoard({ compact = false, onOpenPath }: { compact?: boolean
             {!compact && first && splitPauses(r.item.details).text && <Text size="xs" c="dimmed" mt={2} style={{ whiteSpace: 'pre-wrap' }}>{splitPauses(r.item.details).text}</Text>}
             {/* The last "continue later" note, small, on every line (decision 300); all of them in the edit form. */}
             {splitPauses(r.item.details).last && <Text size="xs" c="orange.8" mt={2} style={{ overflowWrap: 'anywhere' }}>
-              {splitPauses(r.item.details).last}{splitPauses(r.item.details).count > 1 ? ` (+${splitPauses(r.item.details).count - 1} קודמות)` : ''}</Text>}
+              {splitPauses(r.item.details).last}
+              {/* "+N קודמות" opens the earlier notes, with a close button (decision 327). */}
+              {splitPauses(r.item.details).count > 1 && pastOpen !== r.item.id && <Text span size="xs" c="orange.7" ms={4}
+                style={{ cursor: 'pointer', textDecoration: 'underline dotted' }} onClick={() => setPastOpen(r.item.id)}>(+{splitPauses(r.item.details).count - 1} קודמות)</Text>}</Text>}
+            {pastOpen === r.item.id && <Paper withBorder p={6} mt={4} bg="orange.0">
+              <Group justify="space-between" mb={2} wrap="nowrap">
+                <Text size="xs" fw={600} c="orange.9">הערות קודמות ({splitPauses(r.item.details).earlier.length})</Text>
+                <CloseButton size="xs" aria-label="סגירה" onClick={() => setPastOpen(null)} />
+              </Group>
+              {splitPauses(r.item.details).earlier.map((p, k) => <Text key={k} size="xs" c="orange.8" style={{ overflowWrap: 'anywhere' }}>{p}</Text>)}
+            </Paper>}
             {pausing === r.item.id && <ContinueEditor item={r.item} compact={compact} onDone={() => setPausing(null)} />}
             {editor(r.item)}
           </Box>

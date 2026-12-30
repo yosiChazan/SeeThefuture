@@ -103,6 +103,7 @@ test('a meeting, a call or a visit is recognised as an appointment', () => {
 
 test('the last "continue later" note is found apart from the details', () => {
   assert.deepEqual(splitPauses('פרטים\n⏸ 21.12 11:40: נשאר הקובץ\nעוד שורה\n⏸ 22.12 09:00: חיכיתי לתשובה'),
-    { text: 'פרטים\nעוד שורה', last: '⏸ 22.12 09:00: חיכיתי לתשובה', count: 2 });
-  assert.deepEqual(splitPauses(null), { text: '', last: null, count: 0 });
+    { text: 'פרטים\nעוד שורה', last: '⏸ 22.12 09:00: חיכיתי לתשובה', count: 2, earlier: ['⏸ 21.12 11:40: נשאר הקובץ'] });
+  assert.deepEqual(splitPauses(null), { text: '', last: null, count: 0, earlier: [] });
+  assert.deepEqual(splitPauses('⏸ a\n⏸ b\n⏸ c\n⏸ d').earlier, ['⏸ c', '⏸ b', '⏸ a'], 'the earlier notes, latest first');
 });
