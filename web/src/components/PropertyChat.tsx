@@ -45,6 +45,11 @@ export function PropertyChat({ propertyId, country, ownerId }: { propertyId: str
       .order('created_at', { ascending: false }).limit(LIMIT)) as unknown as Line[]).reverse(),
   });
   useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [lines.data?.length]);
+  // Who is in the conversation (decision 331): the team-bot members who get its lines in WhatsApp.
+  const members = useQuery({
+    queryKey: ['property-chat-members', propertyId],
+    queryFn: async () => must(await supabase.rpc('property_chat_members', { p_property: propertyId })) as { name: string; user_id: string }[],
+  });
 
   const write = useMutation({
     mutationFn: async (body: string) => {
@@ -64,6 +69,14 @@ export function PropertyChat({ propertyId, country, ownerId }: { propertyId: str
         <Text size="sm" c="dimmed">כל מה שנכתב על הדירה: מבוט הצוות בוואטסאפ, מהמערכת, ומהקבוצה הישנה שיובאה.</Text>
         {canEdit && ownerId && <Button size="xs" variant="light" leftSection={<IconFileZip size={14} />} onClick={() => setImporting(true)}>ייבוא שיחה מקבוצת וואטסאפ</Button>}
       </Group>
+      {members.data && (
+        <Group gap={6}>
+          <Text size="sm" fw={600}>בשיחה בוואטסאפ:</Text>
+          {members.data.length
+            ? members.data.map((m) => <Badge key={m.user_id} variant="light" color={colorOf(m.name)} radius="sm">{m.name}</Badge>)
+            : <Text size="sm" c="dimmed">אף חבר בבוט הצוות עוד לא מקבל את ההודעות על הדירה הזו</Text>}
+        </Group>
+      )}
       <Paper withBorder radius="md" p="sm" bg="var(--mantine-color-gray-0)" style={{ height: 'calc(100vh - 340px)', minHeight: 320, overflowY: 'auto' }}>
         {lines.isLoading ? <Center h="100%"><Loader size="sm" /></Center>
           : !data.length ? <Center h="100%"><Text c="dimmed" size="sm">אין עדיין הודעות על הדירה</Text></Center>
