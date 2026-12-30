@@ -213,7 +213,9 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
       admin.from('team_log').select('id, created_at, author_name, body, media_kind, media_path, property_id').eq('party_id', party).gte('created_at', since).order('created_at').limit(200),
     ]);
     const labels = new Map(list.map((a) => [a.property_id, a]));
-    const lines = (data ?? []).filter((l: any) => !l.property_id || labels.has(l.property_id))
+    // Inside an apartment's conversation, only that apartment (decision 333).
+    const only: string | null = st.options.cont?.party === party ? (st.options.cont?.property ?? null) : null;
+    const lines = (data ?? []).filter((l: any) => only ? l.property_id === only : (!l.property_id || labels.has(l.property_id)))
       .map((l: any) => ({ ...l, short_code: labels.get(l.property_id)?.short_code ?? null, label: labels.get(l.property_id)?.label ?? null }));
     // Each line as its own message, in order (decision 316); a picture or file as itself.
     const shown = [...lines].sort((x: any, y: any) => x.created_at.localeCompare(y.created_at)).slice(-HISTORY_MAX);
@@ -221,7 +223,8 @@ async function step(admin: SupabaseClient<any, any, any>, member: Member, msg: a
       const { data: signed } = await admin.storage.from('whatsapp').createSignedUrl(l.media_path, 3600);
       l.media_url = signed?.signedUrl ?? null;
     }));
-    const outs = history(name, days, lines, `${APP()}/messages?tab=team&client=${party}`);
+    const code = only ? labels.get(only)?.short_code : null;
+    const outs = history(code ? `${name} · ${codeName(code)}` : name, days, lines, `${APP()}/messages?tab=team&client=${party}`);
     // After the heading, one message per line; a recording is followed by its heading as text.
     let j = -1;
     for (const [k, o] of outs.entries()) {
