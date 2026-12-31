@@ -47,7 +47,8 @@ export interface Statement {
 
 const DATE = /^(\d{2})\/(\d{2})\/(\d{4})$/;
 const AMOUNT = /^-?[\d,]+\.\d{2}$/;
-const FOOTER = /LIBRA INTERNET BANK S\.A\.|^Pagina \d+ din \d+|Phoenix Tower|^Swift:|^Aut\. BNR|^Capital social|^Data Descriere operatiune|^Operare$/i;
+// Anchored: a transfer's own details can name the bank ("... in fata Libra Internet Bank S.A.").
+const FOOTER = /^LIBRA INTERNET BANK S\.A\.|^Pagina \d+ din \d+|Phoenix Tower|^Swift:|^Aut\. BNR|^Capital social|^Data Descriere operatiune|^Operare$/i;
 const CURRENCIES: Currency[] = ['RON', 'EUR', 'USD'] as Currency[];
 
 const iso = (d: string) => { const m = DATE.exec(d.trim()); if (!m) throw new FormatError(`תאריך לא צפוי בדף החשבון: ${d}`); return `${m[3]}-${m[2]}-${m[1]}`; };
