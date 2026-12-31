@@ -2282,4 +2282,19 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
 select pg_temp.check(not exists (select 1 from app.property_chat_members('30000000-0000-0000-0000-000000000001')), 'a client sees no members');
 reset role;
 
+-- Daily exchange rates for the calculator (decision 338)
+insert into app.fx_rates (rate_date, base, quote, rate, source) values
+  ('2026-12-30', 'EUR', 'UAH', 44, 'NBU'), ('2026-12-31', 'EUR', 'UAH', 45, 'NBU'), ('2026-12-31', 'EUR', 'UAH', 46, 'manual'),
+  ('2026-12-31', 'ILS', 'UAH', 11.5, 'NBU')
+on conflict do nothing;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select rate from app.latest_fx_rates() where base = 'EUR') = 45, 'the calculator takes the latest rate, the NBU''s before a manual one');
+select pg_temp.check((select rate_date from app.latest_fx_rates() where base = 'ILS') = '2026-12-31', 'every currency has its own latest date');
+do $$ begin
+  perform app.request_fx_rates(current_date);
+  raise exception 'FAILED: staff asked the bank for rates';
+exception when insufficient_privilege then raise notice 'ok - only the schedule asks the bank for rates';
+end $$;
+reset role;
+
 \echo ALL TESTS PASSED
