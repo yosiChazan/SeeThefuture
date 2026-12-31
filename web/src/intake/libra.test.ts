@@ -156,3 +156,13 @@ test('xls: a changed amount in the export reads nothing', () => {
   row[row.indexOf(592)] = 529;
   assert.throws(() => parseLibra(linesFromRows(rows)), FormatError);
 });
+
+test('xls: a transfer whose details name the bank is still a movement, not the page footer', () => {
+  const rows = xlsFixture();
+  const row = rows.find((r) => r.includes(592))!;
+  const i = row.findIndex((v) => typeof v === 'string' && /ctr\. 583/.test(v));
+  row[i] = `${row[i]} Reprezentare in fata Libra Internet Bank S.A.`;
+  const s = parseLibra(linesFromRows(rows));
+  assert.equal(s.lines.length, 15);
+  assert.match(s.lines.find((l) => l.date === '2024-05-20')!.description, /Libra Internet Bank/);
+});
