@@ -8,6 +8,7 @@ import { useAccess } from '../lib/access';
 import { COUNTRY_HE } from '../lib/format';
 import { WhatsAppHeartbeat } from './WhatsAppHeartbeat';
 import { AskAi } from './AskAi';
+import { FxCalc } from './FxCalc';
 import { AgendaFloatProvider, useAgendaFloat } from './Agenda';
 import { supabase } from '../lib/supabase';
 import { usePropertyStatuses } from '../lib/usePropertyStatuses';
@@ -122,6 +123,7 @@ function Shell() {
       <AppShell.Main bg="gray.0">
         <WhatsAppHeartbeat />
         {!access.isClient && <AskAi />}
+        {!access.isClient && <FxCalc />}
         {statuses.isLoading || txnCats.isLoading ? <Center p="xl"><Loader /></Center> : <Outlet />}
       </AppShell.Main>
     </AppShell>
