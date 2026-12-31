@@ -56,7 +56,8 @@ export const daysBetween = (a: string, b: string) => Math.abs(dayNo(a) - dayNo(b
 
 export function reconcile(lines: StatementLine[], transfers: Transfer[], period: { from: string; to: string }, isManager: (l: StatementLine) => boolean = (l) => ITAI_PAYER.test(l.payer ?? l.description)): Reconciliation {
   const usedRefs = new Set(transfers.map((t) => t.bankRef).filter(Boolean));
-  const credits = lines.filter((l) => l.amount > 0);
+  // A currency exchange between the owner's own accounts is not a transfer to them.
+  const credits = lines.filter((l) => l.amount > 0 && !l.internal);
   const already = credits.filter((l) => l.ref && usedRefs.has(l.ref));
   const open = credits.filter((l) => !already.includes(l));
   const candidates = transfers.filter((t) => !t.verified);

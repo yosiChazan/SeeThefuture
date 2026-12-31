@@ -1,8 +1,9 @@
 import type { Currency } from '../lib/types';
 import { lineText, type PdfLine } from './pdflines.ts';
 import { FormatError } from './types.ts';
+import type { XlsValue } from './xls.ts';
 
-// A Libra Internet Bank account statement ("EXTRAS CONT", PDF from Libra Internet Banking),
+// A Libra Internet Bank account statement ("EXTRAS CONT", PDF or the .xls export of Libra Internet Banking),
 // read to verify transfers to an owner (SPEC decision 293). Nothing is posted from it: each
 // credit is evidence that a transfer the manager reported reached the owner's account.
 //
@@ -30,6 +31,7 @@ export interface StatementLine {
   payerIban: string | null;
   details: string | null;// "Detalii: ..." without the bank reference
   ref: string | null;    // the bank's reference, e.g. FT261601TNW2
+  internal: boolean;     // a currency exchange between the owner's own accounts ("... din vanzare FX")
 }
 
 export interface Statement {
@@ -97,7 +99,7 @@ export function parseLibra(lines: PdfLine[]): Statement {
   const header = lines.slice(start, rulaj).find((l) => l.cells.some((c) => /^Descriere/.test(c.s)));
   if (!header) throw new FormatError('חסרה כותרת הטבלה (Descriere operatiune).');
   const descX = header.cells.find((c) => /^Descriere/.test(c.s))!.x;
-  const opX = header.cells.find((c, i) => i > 0 && c.s === 'Data')?.x ?? Infinity;
+  const opX = header.cells.find((c, i) => i > 0 && /^Data( Operare)?$/.test(c.s))?.x ?? Infinity;
 
   const out: StatementLine[] = [];
   let balance = cents(opening);
@@ -115,6 +117,7 @@ export function parseLibra(lines: PdfLine[]): Statement {
     l.payerIban = payer ? payer[2] : null;
     const det = /Detalii:\s*(.+?)\s*(?:\(FT[0-9A-Z]+\))?\s*$/.exec(text);
     l.details = det ? det[1].trim() : null;
+    l.internal = /^(Creditare|Debitare) din (vanzare|cumparare) FX/i.test(text);
     out.push(l);
     current = null;
   };
@@ -136,7 +139,7 @@ export function parseLibra(lines: PdfLine[]): Statement {
       const d = cents(num(amounts[0].s)); const c = cents(num(amounts[1].s));
       debit += d; credit += c; balance += c - d;
       const desc = line.cells.filter((x) => x.x >= descX - 2 && x.x < opX - 2 && !AMOUNT.test(x.s)).map((x) => x.s);
-      current = { line: { date: iso(first.s), amount: (c - d) / 100, description: '', payer: null, payerIban: null, details: null, ref: null }, text: desc };
+      current = { line: { date: iso(first.s), amount: (c - d) / 100, description: '', payer: null, payerIban: null, details: null, ref: null, internal: false }, text: desc };
       continue;
     }
     // A continuation of the description: only text in the description column.
@@ -148,4 +151,13 @@ export function parseLibra(lines: PdfLine[]): Statement {
   if (balance !== cents(closing)) throw new FormatError(`סכום התנועות בדף החשבון לא מגיע ליתרת הסגירה (${closing}). לא נקרא כלום.`);
   if (debit !== cents(totals[0]) || credit !== cents(totals[1])) throw new FormatError('סך החובה והזכות שנקראו לא תואם לשורת RULAJ בדף החשבון. לא נקרא כלום.');
   return { iban, holder, currency, from, to, opening, closing, lines: out };
+}
+
+// The .xls export has the same rows and columns as the PDF, one cell per column. Each row
+// becomes a line, its cells placed by column, numbers written as the PDF prints them.
+export function linesFromRows(rows: XlsValue[][]): PdfLine[] {
+  return rows.map((row, r) => ({
+    page: 1, y: -r,
+    cells: row.flatMap((v, c) => (v == null || v === '' ? [] : [{ x: c * 20, s: typeof v === 'number' ? v.toFixed(2) : String(v).trim() }])),
+  })).filter((l) => l.cells.length);
 }
